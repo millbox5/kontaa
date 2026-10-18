@@ -104,6 +104,7 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
       builder: (licence) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _ExpiryBanner(state: licence),
           _StatusCard(licence: licence),
           if (licence.payload case final LicencePayload payload)
             _DetailsCard(payload: payload),
@@ -119,6 +120,104 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
       ),
     );
   }
+}
+
+/// Colour-coded warning about the licence's remaining life.
+///
+/// Quiet when there is time, and louder as the clock runs down, so a school
+/// can see at a glance whether it has to act. Lifetime keys show nothing at
+/// all — a permanent licence has nothing to nag about.
+class _ExpiryBanner extends StatelessWidget {
+  const _ExpiryBanner({required this.state});
+
+  final LicenceState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    final (colour, icon, title) = _lookFor(state.urgency);
+    if (colour == null) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        color: colour.withValues(alpha: 0.12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.zero,
+          side: BorderSide(color: colour.withValues(alpha: 0.35)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Icon(icon, color: colour, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: colour,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(state.message, style: theme.textTheme.bodySmall),
+                    if (state.remainingLabel.isNotEmpty &&
+                        state.urgency != LicenceUrgency.unlicensed) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '${state.remainingLabel} remaining',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Colour, icon and heading for each level of urgency.
+  (Color?, IconData, String) _lookFor(LicenceUrgency urgency) =>
+      switch (urgency) {
+        LicenceUrgency.none => (null, LucideIcons.info, ''),
+        LicenceUrgency.warning => (
+            AppColors.accent,
+            LucideIcons.triangleAlert,
+            'Renew soon',
+          ),
+        LicenceUrgency.critical => (
+            AppColors.danger,
+            LucideIcons.clockAlert,
+            'Expiring shortly',
+          ),
+        LicenceUrgency.expired => (
+            AppColors.danger,
+            LucideIcons.shieldAlert,
+            'Read-only',
+          ),
+        LicenceUrgency.unlicensed => (
+            AppColors.info,
+            LucideIcons.keyRound,
+            'No licence activated',
+          ),
+        LicenceUrgency.invalid => (
+            AppColors.danger,
+            LucideIcons.shieldX,
+            'Licence not valid here',
+          ),
+      };
 }
 
 class _StatusCard extends StatelessWidget {
@@ -234,7 +333,11 @@ class _DetailsCard extends StatelessWidget {
           ),
           EntryRow(
             title: 'Expires',
-            trailing: Text(formatStamp(payload.expiresAt)),
+            trailing: Text(
+              payload.isLifetime
+                  ? 'Never (lifetime)'
+                  : formatStamp(payload.expiresAt),
+            ),
           ),
           if (payload.issuedTo.isNotEmpty)
             EntryRow(title: 'Issued to', trailing: Text(payload.issuedTo)),

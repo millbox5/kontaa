@@ -51,19 +51,13 @@ class LicenceEvaluator {
 
     // Still inside the expiry day.
     if (!today.isAfter(expiryDay)) {
-      final message = daysRemaining <= warningThresholdDays
-          ? 'The licence expires in $daysRemaining day'
-              '${daysRemaining == 1 ? '' : 's'} '
-              '(${_date(expiresAt)}). Plan the renewal now.'
-          : 'Licensed until ${_date(expiresAt)}.';
-
       return LicenceState(
         status: LicenseStatus.active,
         daysRemaining: daysRemaining,
         graceDaysUsed: 0,
         graceDaysRemaining: graceDays,
         payload: payload,
-        message: message,
+        message: _activeMessage(payload, expiresAt, daysRemaining, now),
       );
     }
 
@@ -137,6 +131,40 @@ class LicenceEvaluator {
   /// Whether the plan includes a feature.
   static bool planIncludes(LicencePayload? payload, String feature) =>
       payload?.plan.features.contains(feature) ?? false;
+
+  /// Wording for a licence that is still active.
+  ///
+  /// A demo key can be issued for a single minute, so the usual "expires in
+  /// 0 days" would be both wrong and alarming. Anything under a day is
+  /// counted in hours or minutes instead.
+  static String _activeMessage(
+    LicencePayload payload,
+    DateTime expiresAt,
+    int daysRemaining,
+    DateTime now,
+  ) {
+    if (payload.isLifetime) {
+      return 'Licensed permanently. This key never expires.';
+    }
+
+    final exact = expiresAt.difference(now.toUtc());
+    if (exact <= const Duration(hours: 1)) {
+      final minutes = exact.inMinutes.clamp(0, 60);
+      return 'The licence expires in $minutes minute'
+          '${minutes == 1 ? '' : 's'}. Renew it now to keep working.';
+    }
+    if (exact < const Duration(days: 1)) {
+      final hours = exact.inHours;
+      return 'The licence expires in $hours hour'
+          '${hours == 1 ? '' : 's'}. Plan the renewal now.';
+    }
+
+    return daysRemaining <= warningThresholdDays
+        ? 'The licence expires in $daysRemaining day'
+            '${daysRemaining == 1 ? '' : 's'} '
+            '(${_date(expiresAt)}). Plan the renewal now.'
+        : 'Licensed until ${_date(expiresAt)}.';
+  }
 
   /// Midnight UTC starting the day [value] falls on.
   static DateTime _startOfDay(DateTime value) {

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Thin launcher so `rssms-license` works from anywhere.
+#
+# Picks the first interpreter that can actually import `cryptography` — the
+# backend's venv python is a symlink to one that cannot, and a licence tool
+# that dies on import is worse than no tool at all.
+set -e
+here="$(cd "$(dirname "$0")" && pwd)"
+for py in python3 python "$here/../../backend/.venv/bin/python"; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c "import cryptography" >/dev/null 2>&1; then
+    exec "$py" "$here/rssms_license.py" "$@"
+  fi
+done
+echo "rssms-license: no python with the 'cryptography' package found." >&2
+echo "  install it with:  pip install cryptography" >&2
+exit 127

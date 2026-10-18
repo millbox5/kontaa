@@ -4,6 +4,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/network/dio_client.dart';
 import '../../data/local/sync_target.dart';
 import '../../data/remote/sync_api.dart';
+import '../../data/remote/sync_mock.dart';
 import '../../domain/models/sync.dart';
 import '../../services/sync/sync_engine.dart';
 import '../shell/providers/shell_providers.dart' hide SyncHealth;
@@ -11,7 +12,6 @@ import '../shell/providers/shell_providers.dart' hide SyncHealth;
 /// Builds a sync engine bound to this installation's database and server.
 final syncEngineProvider = FutureProvider<SyncEngine>((ref) async {
   final data = await ref.watch(appDataProvider.future);
-  final config = ref.watch(appConfigProvider);
   return SyncEngine(
     outbox: data.outbox,
     syncDao: data.sync,
@@ -27,10 +27,25 @@ final syncEngineProvider = FutureProvider<SyncEngine>((ref) async {
       roles: data.roles,
       users: data.users,
     ),
-    transport: SyncApi(
-      client: DioClient(config: config, timeout: const Duration(seconds: 10)),
-      config: config,
-    ),
+    transport: await ref.read(_syncTransportProvider.future),
+  );
+});
+
+final _syncTransportProvider = FutureProvider<SyncTransport>((ref) async {
+  final data = await ref.watch(appDataProvider.future);
+  final config = ref.watch(appConfigProvider);
+  try {
+    final mock = await data.school.setting('sync.mock');
+    final flag = mock?.toLowerCase() ?? '';
+    if (flag == '1' || flag == 'true' || flag == 'yes') {
+      return const MockSyncTransport();
+    }
+  } on Object {
+    // If reading settings fails at startup, fall through to the real transport.
+  }
+  return SyncApi(
+    client: DioClient(config: config, timeout: const Duration(seconds: 10)),
+    config: config,
   );
 });
 

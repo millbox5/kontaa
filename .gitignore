@@ -56,3 +56,11 @@ backend/releases/*
 !backend/releases/.gitkeep
 /tmp
 tmp/
+
+# Ed25519 licence signing key. NEVER commit this: anyone holding it can
+# issue keys for any school, forever. The matching public key lives in
+# assets/keys/public.pem and is safe to commit — it only verifies.
+tools/rssms-license/keys/private.pem
+tools/rssms-license/keys/*.pem
+!tools/rssms-license/keys/.gitkeep
+license_keypair/private.pem

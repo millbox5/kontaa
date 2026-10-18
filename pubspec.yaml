@@ -41,6 +41,10 @@ dependencies:
   # Crypto (license signature verification, password hashing)
   crypto: ^3.0.3
 
+  # Offline licence verification (Ed25519). Pure Dart, so it builds on every
+  # target without a platform channel; the vendor's private key never ships.
+  cryptography: ^2.9.0
+
   # Identifiers
   uuid: ^4.5.1
 
@@ -68,6 +72,9 @@ flutter:
   assets:
     - assets/images/
     - assets/images/illustrations/
+    # Ed25519 public key used to verify offline licence keys. Public by
+    # design: it can only check a signature, never issue one.
+    - assets/keys/
     - assets/legal/
 
   fonts:

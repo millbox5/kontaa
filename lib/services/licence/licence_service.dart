@@ -7,6 +7,7 @@ import '../../domain/enums.dart';
 import '../../domain/models/licence.dart';
 import 'licence_codec.dart';
 import 'licence_evaluator.dart';
+import 'offline_licence.dart';
 
 /// Outcome of an activation attempt.
 class LicenceActivationResult {
@@ -77,6 +78,7 @@ class LicenceService {
     required this.licences,
     required this.school,
     required this.codec,
+    this.offlineCodec,
     this.evaluator = const LicenceEvaluator(),
     this.validationClient,
     Uuid? uuid,
@@ -92,6 +94,12 @@ class LicenceService {
 
   /// Reads and verifies licence keys.
   final LicenceCodec codec;
+
+  /// Verifies Ed25519 keys issued by `rssms-license`, entirely offline.
+  ///
+  /// Null when the public key asset is unavailable, in which case only the
+  /// older [codec] keys can be activated.
+  final OfflineLicenceCodec? offlineCodec;
 
   /// Decides what a licence permits right now.
   final LicenceEvaluator evaluator;
@@ -137,12 +145,27 @@ class LicenceService {
     final identity = await school.installIdentity();
     final currentSchool = await school.current();
 
-    final result = codec.read(
-      key,
-      // Only enforce the school once onboarding has recorded one.
-      expectedSchoolCode: currentSchool?.code,
-      machineId: identity.machineId,
-    );
+    // Offline keys are self-verifying and never call home; anything else goes
+    // through the older codec, which may then confirm online as before.
+    final offline = offlineCodec;
+    final isOfflineKey = offline != null &&
+        OfflineLicenceCodec.looksLikeOfflineKey(key);
+
+    final LicenceKeyResult result;
+    if (isOfflineKey) {
+      result = await offline.read(
+        key,
+        // Only enforce the school once onboarding has recorded one.
+        expectedSchoolCode: currentSchool?.code,
+        machineId: identity.machineId,
+      );
+    } else {
+      result = codec.read(
+        key,
+        expectedSchoolCode: currentSchool?.code,
+        machineId: identity.machineId,
+      );
+    }
 
     if (!result.isValid) {
       AppLogger.warning('Licence activation refused: ${result.error?.name}');
@@ -150,10 +173,11 @@ class LicenceService {
     }
 
     final now = _clock().toUtc();
+    final payload = result.payload!;
     final licence = Licence(
       id: _uuid.v4(),
       key: key.trim(),
-      payload: result.payload!,
+      payload: payload,
       signature: result.signature!,
       activatedAt: now,
       installId: identity.installId,
@@ -162,14 +186,21 @@ class LicenceService {
 
     await licences.install(licence);
     AppLogger.success(
-      'Licence ${licence.payload.licenceId} activated until '
-      '${licence.payload.expiresAt.toIso8601String()}',
+      payload.isLifetime
+          ? 'Licence ${payload.licenceId} activated (lifetime)'
+          : 'Licence ${payload.licenceId} activated until '
+              '${payload.expiresAt.toIso8601String()}',
     );
 
-    // Online confirmation is best-effort and awaited on purpose: a detached
-    // future here would keep writing to the database after the caller has moved
-    // on (and after a test's teardown), which is a race the app does not need.
-    await _confirmOnline();
+    // An offline key has no server to confirm against, and asking would only
+    // produce a pointless network error in the log.
+    if (!isOfflineKey) {
+      // Online confirmation is best-effort and awaited on purpose: a detached
+      // future here would keep writing to the database after the caller has
+      // moved on (and after a test's teardown), which is a race the app does
+      // not need.
+      await _confirmOnline();
+    }
 
     return LicenceActivationResult.success(await currentState());
   }

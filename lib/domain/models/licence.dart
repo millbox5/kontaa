@@ -36,6 +36,7 @@ class LicencePayload {
     required this.seats,
     required this.issuedAt,
     required this.expiresAt,
+    this.durationLabel = '',
     this.machineId,
     this.issuedTo = '',
     this.notes = '',
@@ -51,11 +52,24 @@ class LicencePayload {
   final DateTime issuedAt;
   final DateTime expiresAt;
 
+  /// How the vendor labelled the term, e.g. `30 days` or `lifetime`.
+  ///
+  /// Kept for display only; the authoritative end date is [expiresAt]. Empty
+  /// for keys issued before this field existed.
+  final String durationLabel;
+
   /// Hardware/installation fingerprint the licence is bound to. Null means the
   /// licence may be activated on any single machine.
   final String? machineId;
   final String issuedTo;
   final String notes;
+
+  /// True for a key issued without an end date.
+  ///
+  /// Those are stored against a far-future [expiresAt] so the rest of the
+  /// licence code — which has always assumed a real date — keeps working
+  /// unchanged.
+  bool get isLifetime => durationLabel.toLowerCase() == 'lifetime';
 
   Duration get validity => expiresAt.difference(issuedAt);
 
@@ -83,6 +97,7 @@ class LicencePayload {
         seats: readInt(json, 'seats'),
         issuedAt: readDateTime(json, 'issuedAt'),
         expiresAt: readDateTime(json, 'expiresAt'),
+        durationLabel: readString(json, 'durationLabel'),
         machineId: readStringOrNull(json, 'machineId'),
         issuedTo: readString(json, 'issuedTo'),
         notes: readString(json, 'notes'),
@@ -96,10 +111,35 @@ class LicencePayload {
         'seats': seats,
         'issuedAt': issuedAt.toUtc().toIso8601String(),
         'expiresAt': expiresAt.toUtc().toIso8601String(),
+        'durationLabel': durationLabel,
         'machineId': machineId,
         'issuedTo': issuedTo,
         'notes': notes,
       };
+}
+
+/// How urgently a licence needs the administrator's attention.
+///
+/// Drives the banner colour: quiet when there is time, loud as the clock runs
+/// down, and a different message entirely once writes stop.
+enum LicenceUrgency {
+  /// Plenty of time left, or a lifetime key.
+  none,
+
+  /// Expires within three days.
+  warning,
+
+  /// Expires within the hour.
+  critical,
+
+  /// Past its end date; the app is read-only.
+  expired,
+
+  /// No licence has been activated.
+  unlicensed,
+
+  /// Installed, but issued elsewhere or moved to another computer.
+  invalid,
 }
 
 /// The outcome of evaluating an installed licence against the current clock.
@@ -136,6 +176,57 @@ class LicenceState {
   bool get allowsWrite => status.allowsWrite;
   bool get isActive => status == LicenseStatus.active;
   bool get isUsable => allowsWrite;
+
+  /// True for a key issued without an end date; those never nag.
+  bool get isLifetime => payload?.isLifetime ?? false;
+
+  /// How the licence should be banner-ed at [now].
+  ///
+  /// Takes the clock as an argument so the whole matrix stays testable, the
+  /// same way [LicenceEvaluator] does.
+  LicenceUrgency urgencyAt(DateTime now) {
+    switch (status) {
+      case LicenseStatus.unlicensed:
+        return LicenceUrgency.unlicensed;
+      case LicenseStatus.invalid:
+        return LicenceUrgency.invalid;
+      case LicenseStatus.expired:
+        return LicenceUrgency.expired;
+      case LicenseStatus.inGrace:
+        return LicenceUrgency.warning;
+      case LicenseStatus.active:
+        if (isLifetime) return LicenceUrgency.none;
+        final remaining = payload!.expiresAt.toUtc().difference(now.toUtc());
+        if (remaining <= const Duration(hours: 1)) {
+          return LicenceUrgency.critical;
+        }
+        if (remaining <= const Duration(days: 3)) {
+          return LicenceUrgency.warning;
+        }
+        return LicenceUrgency.none;
+    }
+  }
+
+  /// [urgencyAt] against the wall clock, for display code that has no injected
+  /// time of its own.
+  LicenceUrgency get urgency => urgencyAt(DateTime.now());
+
+  /// Human wording for how long is left, e.g. `45 minutes` or `Lifetime`.
+  String get remainingLabel {
+    if (isLifetime) return 'Lifetime';
+    final expiresAt = payload?.expiresAt;
+    if (expiresAt == null) return '';
+    final remaining = expiresAt.toUtc().difference(DateTime.now().toUtc());
+    if (remaining.isNegative) return 'Expired';
+    final totalMinutes = remaining.inMinutes;
+    if (totalMinutes < 60) return '$totalMinutes minute${totalMinutes == 1 ? '' : 's'}';
+    final totalHours = remaining.inHours;
+    if (totalHours < 48) {
+      return '$totalHours hour${totalHours == 1 ? '' : 's'}';
+    }
+    final days = remaining.inDays;
+    return '$days day${days == 1 ? '' : 's'}';
+  }
 
   /// Show a renewal banner in the last 30 days.
   bool get isExpiringSoon =>
