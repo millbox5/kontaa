@@ -1,0 +1,146 @@
+name: Build
+
+# Compiles a ready-to-ship desktop app for Windows and Linux.
+#
+# - Every push to main (and every pull request) builds and uploads the
+#   installers as workflow artifacts, so a downloadable build always exists.
+# - Pushing a tag like v1.0.0 additionally publishes a GitHub Release with both
+#   builds attached.
+# - Can also be triggered by hand from the Actions tab.
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.44.5'
+  # The signing secret must match the backend and the kontaa CLI. Set it as a
+  # repository secret before shipping; the development default is used otherwise.
+  LICENCE_SECRET: ${{ secrets.RSSMS_LICENCE_SECRET || 'kontaa-dev-licence-secret-change-me' }}
+  # Point a build at a specific server with a repository variable; leave unset
+  # to use the production URL baked into the app.
+  API_BASE_URL: ${{ vars.RSSMS_API_BASE_URL }}
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev || true
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build release
+        run: |
+          flutter build linux --release \
+            --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
+            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
+
+      - name: Package
+        run: |
+          cd build/linux/x64/release
+          tar -czf rssms-linux-x64.tar.gz bundle
+          mv rssms-linux-x64.tar.gz "$GITHUB_WORKSPACE/"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rssms-linux-x64
+          path: rssms-linux-x64.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build release
+        shell: bash
+        run: |
+          flutter build windows --release \
+            --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
+            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $src = "build/windows/x64/runner/Release"
+          $dst = "$env:GITHUB_WORKSPACE/rssms-windows-x64"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item -Path "$src/*" -Destination $dst -Recurse -Force
+          Compress-Archive -Path $dst -DestinationPath "$env:GITHUB_WORKSPACE/rssms-windows-x64.zip" -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rssms-windows-x64
+          path: rssms-windows-x64.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: rssms-linux-x64
+          path: dist
+
+      - name: Download Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: rssms-windows-x64
+          path: dist
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/rssms-linux-x64.tar.gz
+            dist/rssms-windows-x64.zip
+          generate_release_notes: true

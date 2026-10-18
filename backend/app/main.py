@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app import db
+from app.api.auth import router as auth_router
+from app.api.health import router as health_router
+from app.api.licence import router as licence_router
+from app.api.sync import router as sync_router
+from app.api.update import router as update_router
+from app.settings import settings
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Prepare durable storage as soon as the server starts.
+
+    There is no degraded mode: if MySQL is not configured or cannot be
+    reached, refuse to start rather than accept data that would only live in
+    memory and vanish on restart.
+    """
+    if not db.enabled():
+        raise RuntimeError(
+            "MYSQL_HOST / MYSQL_USER are not configured. This server stores "
+            "all synced data in MySQL; set them in backend/.env and restart."
+        )
+    if not db.ensure_schema():
+        raise RuntimeError(
+            "MySQL is unreachable (see the logged error above). Refusing to "
+            "start without cloud storage."
+        )
+    yield
+
+
+app = FastAPI(
+    title="RSSMS API",
+    version=settings.app_version,
+    docs_url="/docs",
+    redoc_url="/redoc",
+    lifespan=lifespan,
+)
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    # `flutter run -d chrome` serves from an ephemeral localhost port, so allow
+    # any local development origin. Production origins stay explicit above.
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+app.include_router(health_router)
+app.include_router(auth_router)
+app.include_router(licence_router)
+app.include_router(sync_router)
+app.include_router(update_router)
+
+
+@app.get("/health")
+def legacy_health() -> dict[str, str]:
+    """Keep a plain health check at the root for load balancers / probes."""
+    return {"status": "ok", "version": settings.app_version}
+
+
+def _version_from_settings(_: FastAPI) -> str:
+    return settings.app_version
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        "app.main:app",
+        host=settings.uvicorn_host,
+        port=settings.uvicorn_port,
+        reload=settings.uvicorn_reload,
+    )

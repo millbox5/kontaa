@@ -1,0 +1,363 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_flutter/lucide_flutter.dart';
+import 'package:rssms/core/theme/app_colors.dart';
+import 'package:rssms/domain/enums.dart';
+import 'package:rssms/domain/models/licence.dart';
+import 'package:rssms/features/common/ui.dart';
+import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:rssms/services/licence/licence_providers.dart';
+
+/// Shows the installed licence and lets an administrator activate or renew it.
+///
+/// The licence governs whether the app may write. Reads and navigation keep
+/// working when it is missing or expired, so a school can always look at its
+/// own records.
+class LicenceScreen extends ConsumerStatefulWidget {
+  const LicenceScreen({super.key});
+
+  @override
+  ConsumerState<LicenceScreen> createState() => _LicenceScreenState();
+}
+
+class _LicenceScreenState extends ConsumerState<LicenceScreen> {
+  final _key = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> _activate() async {
+    final key = _key.text.trim();
+    if (key.isEmpty) {
+      _snack('Paste the licence key you were given first.');
+      return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      final service = await ref.read(licenceServiceProvider.future);
+      final result = await service.activate(key);
+      if (!mounted) return;
+
+      if (!result.succeeded) {
+        _snack(result.message.isEmpty
+            ? 'This licence key could not be used.'
+            : result.message);
+        return;
+      }
+
+      ref.invalidate(licenceStateProvider);
+      ref.read(sessionProvider.notifier).applyLicence(result.state!);
+      _key.clear();
+      _snack('Licence activated. Writes are now enabled.');
+    } catch (error) {
+      if (mounted) _snack('Activation failed. Please try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deactivate() async {
+    final confirmed = await showConfirmSheet(
+      context,
+      title: 'Remove this licence?',
+      message:
+          'The app will return to read-only until a licence is activated again.',
+      confirmLabel: 'Remove',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      final service = await ref.read(licenceServiceProvider.future);
+      await service.deactivate();
+      final state = await service.currentState();
+      if (!mounted) return;
+      ref.invalidate(licenceStateProvider);
+      ref.read(sessionProvider.notifier).applyLicence(state);
+      _snack('Licence removed from this installation.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ref.watch(sessionProvider);
+    final state = ref.watch(licenceStateProvider);
+    final canActivate = session.can('licence.activate');
+
+    return AsyncPanel(
+      value: state,
+      onRetry: () => ref.invalidate(licenceStateProvider),
+      builder: (licence) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _StatusCard(licence: licence),
+          if (licence.payload case final LicencePayload payload)
+            _DetailsCard(payload: payload),
+          _ActivateCard(
+            controller: _key,
+            busy: _busy,
+            canActivate: canActivate,
+            hasLicence: licence.payload != null,
+            onActivate: _activate,
+            onDeactivate: _deactivate,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({required this.licence});
+
+  final LicenceState licence;
+
+  Color get _colour {
+    if (licence.allowsWrite) {
+      return licence.status == LicenseStatus.inGrace
+          ? AppColors.warning
+          : AppColors.success;
+    }
+    return licence.status == LicenseStatus.unlicensed
+        ? AppColors.textSecondary
+        : AppColors.danger;
+  }
+
+  IconData get _icon {
+    if (licence.status == LicenseStatus.unlicensed) {
+      return LucideIcons.lockOpen;
+    }
+    if (licence.allowsWrite) return LucideIcons.shieldCheck;
+    return LucideIcons.lock;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return SectionCard(
+      title: 'Licence status',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(_icon, size: 28, color: _colour),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      licence.status.label,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: _colour,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (licence.allowsWrite && licence.daysRemaining >= 0)
+                      Text(
+                        licence.daysRemaining == 0
+                            ? 'Expires today'
+                            : '${licence.daysRemaining} days remaining',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      )
+                    else if (licence.status == LicenseStatus.inGrace)
+                      Text(
+                        '${licence.graceDaysRemaining} grace days remaining',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Chip(
+                label: Text(licence.allowsWrite ? 'Writes on' : 'Read-only'),
+                backgroundColor: _colour.withValues(alpha: 0.14),
+                side: BorderSide.none,
+                labelStyle: theme.textTheme.labelSmall?.copyWith(
+                  color: _colour,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          if (licence.message.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(licence.message, style: theme.textTheme.bodyMedium),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailsCard extends StatelessWidget {
+  const _DetailsCard({required this.payload});
+
+  final LicencePayload payload;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return SectionCard(
+      title: 'Licence details',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          EntryRow(title: 'Licence ID', trailing: Text(payload.licenceId)),
+          EntryRow(title: 'Plan', trailing: Text(payload.plan.label)),
+          EntryRow(title: 'Seats', trailing: Text('${payload.seats}')),
+          EntryRow(title: 'School', trailing: Text(payload.schoolName)),
+          EntryRow(title: 'School code', trailing: Text(payload.schoolCode)),
+          EntryRow(
+            title: 'Issued',
+            trailing: Text(formatStamp(payload.issuedAt)),
+          ),
+          EntryRow(
+            title: 'Expires',
+            trailing: Text(formatStamp(payload.expiresAt)),
+          ),
+          if (payload.issuedTo.isNotEmpty)
+            EntryRow(title: 'Issued to', trailing: Text(payload.issuedTo)),
+          EntryRow(
+            title: 'Machine bound',
+            trailing: Text(
+              payload.machineId == null || payload.machineId!.isEmpty
+                  ? 'Any machine'
+                  : 'This machine only',
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final feature in payload.plan.features)
+                Chip(
+                  label: Text(feature.replaceAll('_', ' ')),
+                  visualDensity: VisualDensity.compact,
+                  labelStyle: theme.textTheme.labelSmall,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActivateCard extends StatelessWidget {
+  const _ActivateCard({
+    required this.controller,
+    required this.busy,
+    required this.canActivate,
+    required this.hasLicence,
+    required this.onActivate,
+    required this.onDeactivate,
+  });
+
+  final TextEditingController controller;
+  final bool busy;
+  final bool canActivate;
+  final bool hasLicence;
+  final Future<void> Function() onActivate;
+  final Future<void> Function() onDeactivate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return SectionCard(
+      title: hasLicence ? 'Renew or replace' : 'Activate this installation',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Paste the licence key from your admin. It is one long code that '
+            'looks like a random string with a dot in the middle.',
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: controller,
+            enabled: canActivate && !busy,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Licence key',
+              hintText: 'Paste the whole key here',
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (!canActivate)
+            Row(
+              children: [
+                const Icon(LucideIcons.info, size: 16, color: AppColors.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Only an administrator can activate the licence. '
+                    'Ask your admin to sign in.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: busy ? null : onActivate,
+                    icon: busy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.surface,
+                            ),
+                          )
+                        : const Icon(LucideIcons.shieldCheck),
+                    label: Text(hasLicence ? 'Renew licence' : 'Activate'),
+                  ),
+                ),
+                if (hasLicence) ...[
+                  const SizedBox(width: 12),
+                  TextButton.icon(
+                    onPressed: busy ? null : onDeactivate,
+                    icon: const Icon(LucideIcons.trash2,
+                        size: 18, color: AppColors.danger),
+                    label: const Text(
+                      'Remove',
+                      style: TextStyle(color: AppColors.danger),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}

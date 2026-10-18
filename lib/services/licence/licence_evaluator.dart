@@ -1,0 +1,153 @@
+import '../../domain/enums.dart';
+import '../../domain/models/licence.dart';
+
+/// Decides what a licence permits *right now*.
+///
+/// Deliberately pure — no database, no clock, no I/O — so the whole expiry and
+/// grace matrix can be tested by passing a date. [LicenceService] supplies the
+/// stored licence and the current time.
+class LicenceEvaluator {
+  const LicenceEvaluator({this.graceDays = defaultGraceDays});
+
+  /// How long a school may keep working after expiry.
+  ///
+  /// A school whose licence lapses on a Friday must not be locked out of its
+  /// own stock records on Monday morning while the bursar chases a renewal, so
+  /// the app keeps working read-write for a fortnight and warns throughout.
+  static const int defaultGraceDays = 14;
+
+  /// The expiry date itself counts as licensed, so a licence never dies in the
+  /// middle of a working day.
+  static const int _expiryDayIsIncluded = 1;
+
+  /// Warn on the dashboard from this many days before expiry.
+  static const int warningThresholdDays = 30;
+
+  /// Refuse to write once the grace period has also elapsed.
+  final int graceDays;
+
+  /// Evaluates [licence] at [now]. Pass null for a never-activated install.
+  ///
+  /// Counts in whole **calendar days**, not elapsed hours. A bursar who is told
+  /// "you have 13 days left" and finds the app locked the next afternoon would
+  /// rightly call it a bug, so the day boundary is what counts.
+  LicenceState evaluate(Licence? licence, {required DateTime now}) {
+    if (licence == null) return const LicenceState.unlicensed();
+
+    final payload = licence.payload;
+    final expiresAt = payload.expiresAt.toUtc();
+
+    // The expiry day and the `graceDays` whole days after it are all licensed,
+    // so grace ends at midnight starting the day after the last grace day.
+    final expiryDay = _startOfDay(expiresAt);
+    final graceEnds = expiryDay.add(
+      Duration(days: graceDays + _expiryDayIsIncluded),
+    );
+
+    final today = _startOfDay(now.toUtc());
+    // `a.difference(b)` is `a - b`, so subtracting the other way round would
+    // report every licence as already expired.
+    final daysRemaining = expiryDay.difference(today).inDays;
+
+    // Still inside the expiry day.
+    if (!today.isAfter(expiryDay)) {
+      final message = daysRemaining <= warningThresholdDays
+          ? 'The licence expires in $daysRemaining day'
+              '${daysRemaining == 1 ? '' : 's'} '
+              '(${_date(expiresAt)}). Plan the renewal now.'
+          : 'Licensed until ${_date(expiresAt)}.';
+
+      return LicenceState(
+        status: LicenseStatus.active,
+        daysRemaining: daysRemaining,
+        graceDaysUsed: 0,
+        graceDaysRemaining: graceDays,
+        payload: payload,
+        message: message,
+      );
+    }
+
+    if (today.isBefore(graceEnds)) {
+      final graceRemaining = graceEnds.difference(today).inDays;
+      return LicenceState(
+        status: LicenseStatus.inGrace,
+        daysRemaining: daysRemaining,
+        graceDaysUsed: graceDays - graceRemaining,
+        graceDaysRemaining: graceRemaining,
+        payload: payload,
+        message: 'The licence expired on ${_date(expiresAt)}. You have '
+            '$graceRemaining day${graceRemaining == 1 ? '' : 's'} left to '
+            'renew. Please contact your supplier.',
+      );
+    }
+
+    return LicenceState(
+      status: LicenseStatus.expired,
+      daysRemaining: daysRemaining,
+      graceDaysUsed: graceDays,
+      graceDaysRemaining: 0,
+      payload: payload,
+      message: 'The licence expired on ${_date(expiresAt)} and the '
+          '$graceDays-day grace period has ended. Stock records are '
+          'read-only until the licence is renewed.',
+    );
+  }
+
+  /// Checks the stored licence still matches this installation.
+  ///
+  /// Run on every start-up: a database copied to another school's computer
+  /// carries the original school's licence with it.
+  LicenceState validateBinding(
+    Licence licence, {
+    required String schoolCode,
+    required String machineId,
+    required DateTime now,
+  }) {
+    final payload = licence.payload;
+
+    if (schoolCode.isNotEmpty && payload.schoolCode != schoolCode) {
+      return LicenceState(
+        status: LicenseStatus.invalid,
+        daysRemaining: 0,
+        graceDaysUsed: 0,
+        graceDaysRemaining: 0,
+        payload: payload,
+        message: 'This licence was issued to school ${payload.schoolCode}, '
+            'but this installation is configured for $schoolCode.',
+      );
+    }
+
+    if (payload.machineId != null &&
+        payload.machineId!.isNotEmpty &&
+        payload.machineId != machineId) {
+      return LicenceState(
+        status: LicenseStatus.invalid,
+        daysRemaining: 0,
+        graceDaysUsed: 0,
+        graceDaysRemaining: 0,
+        payload: payload,
+        message: 'This licence is activated on a different computer. '
+            'Contact your supplier to move it.',
+      );
+    }
+
+    return evaluate(licence, now: now);
+  }
+
+  /// Whether the plan includes a feature.
+  static bool planIncludes(LicencePayload? payload, String feature) =>
+      payload?.plan.features.contains(feature) ?? false;
+
+  /// Midnight UTC starting the day [value] falls on.
+  static DateTime _startOfDay(DateTime value) {
+    final utc = value.toUtc();
+    return DateTime.utc(utc.year, utc.month, utc.day);
+  }
+
+  static String _date(DateTime value) {
+    final local = value.toLocal();
+    final month = local.month.toString().padLeft(2, '0');
+    final day = local.day.toString().padLeft(2, '0');
+    return '${local.year}-$month-$day';
+  }
+}

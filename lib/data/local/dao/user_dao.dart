@@ -1,0 +1,236 @@
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../domain/enums.dart';
+import '../../../domain/models/user.dart';
+import 'base_dao.dart';
+
+/// Roles and their permission bundles.
+class RoleDao extends BaseDao<Role> {
+  RoleDao(super.db, super.outbox) : super(table: 'roles', syncPriority: 0);
+
+  @override
+  Role fromMap(Map<String, Object?> map) => Role.fromMap(map);
+
+  @override
+  Map<String, Object?> toMap(Role entity) => entity.toMap();
+
+  Future<Role?> findByCode(String code) => findOneBy('code', code);
+
+  /// Roles a user may be assigned: built-in roles first, then custom ones.
+  Future<List<Role>> assignable() => findAll(orderBy: 'is_system DESC, name ASC');
+
+  /// Replaces a role's permission bundle.
+  ///
+  /// The built-in matrix is only a default: once an administrator edits a role
+  /// the stored bundle becomes authoritative.
+  Future<void> setPermissions(String roleId, Set<String> permissions) async {
+    final role = await findById(roleId);
+    if (role == null) return;
+    await save(role.copyWith(
+      permissions: permissions,
+      updatedAt: DateTime.now().toUtc(),
+    ));
+  }
+
+  Future<Set<String>> permissionsForRole(String roleId) async {
+    final role = await findById(roleId);
+    return role?.permissions ?? const {};
+  }
+}
+
+/// User accounts.
+class UserDao extends BaseDao<AppUser> {
+  UserDao(super.db, super.outbox, {Uuid? uuid})
+      : _uuid = uuid ?? const Uuid(),
+        super(table: 'users', syncPriority: 1);
+
+  final Uuid _uuid;
+
+  @override
+  AppUser fromMap(Map<String, Object?> map) => AppUser.fromMap(map);
+
+  @override
+  Map<String, Object?> toMap(AppUser entity) => entity.toMap(includeSecrets: true);
+
+  /// Password material is device-local: it must never be uploaded.
+  @override
+  Map<String, Object?> remotePayload(AppUser entity) => entity.toRemoteJson();
+
+  /// A pulled user row carries no password columns, so the locally stored hash
+  /// is kept — otherwise syncing would silently disable every account.
+  @override
+  Future<void> applyRemote(
+    Map<String, Object?> row, {
+    DatabaseExecutor? executor,
+  }) async {
+    final id = row['id'];
+    final exec = executor ?? await db.database;
+    final existing = id == null
+        ? const <Map<String, Object?>>[]
+        : await exec.query(
+            'users',
+            columns: ['password_hash', 'password_salt'],
+            where: 'id = ?',
+            whereArgs: [id],
+            limit: 1,
+          );
+
+    await super.applyRemote(
+      {
+        ...row,
+        if (existing.isNotEmpty) ...{
+          'password_hash':
+              row['password_hash'] ?? existing.single['password_hash'],
+          'password_salt':
+              row['password_salt'] ?? existing.single['password_salt'],
+        },
+      },
+      executor: executor,
+    );
+  }
+
+  Future<AppUser?> findByUsername(String username) =>
+      findOneBy('username', username);
+
+  Future<List<AppUser>> activeUsers() =>
+      findAll(where: 'is_active = 1', orderBy: 'full_name ASC');
+
+  Future<List<AppUser>> search(String term) {
+    final pattern = '%${term.trim()}%';
+    return findAll(
+      where: 'full_name LIKE ? OR username LIKE ? OR email LIKE ?',
+      whereArgs: [pattern, pattern, pattern],
+      orderBy: 'full_name ASC',
+      limit: 50,
+    );
+  }
+
+  Future<List<AppUser>> byRole(String roleId) =>
+      findAll(where: 'role_id = ?', whereArgs: [roleId], orderBy: 'full_name ASC');
+
+  /// Number of accounts that can still sign in, used to enforce licence seats.
+  Future<int> activeCount() async {
+    final result = await raw(
+      'SELECT COUNT(*) AS total FROM users WHERE is_active = 1 AND deleted_at IS NULL',
+    );
+    return (result.single['total'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Every permission code granted to a user through their role.
+  Future<Set<String>> permissionsFor(String userId) async {
+    final result = await raw(
+      '''
+      SELECT r.permissions AS permissions
+      FROM users u
+      JOIN roles r ON r.id = u.role_id
+      WHERE u.id = ? AND u.deleted_at IS NULL AND r.deleted_at IS NULL
+      ''',
+      [userId],
+    );
+    if (result.isEmpty) return const {};
+    final encoded = result.single['permissions'] as String? ?? '[]';
+    return Role.fromMap({'id': 'x', 'permissions': encoded}).permissions;
+  }
+
+  Future<void> setPassword(
+    String userId, {
+    required String passwordHash,
+    required String passwordSalt,
+    bool mustChange = false,
+  }) async {
+    final user = await findById(userId);
+    if (user == null) return;
+    await save(user.copyWith(
+      passwordHash: passwordHash,
+      passwordSalt: passwordSalt,
+      mustChangePassword: mustChange,
+      updatedAt: DateTime.now().toUtc(),
+    ));
+  }
+
+  Future<void> recordLogin(String userId) async {
+    final handle = await db.database;
+    // Local bookkeeping only: the login timestamp is not worth a sync round
+    // trip, so the row is updated without touching the outbox.
+    await handle.update(
+      'users',
+      {
+        'last_login_at': DateTime.now().toUtc().toIso8601String(),
+        'must_change_password': 0,
+      },
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
+  }
+
+  Future<void> setActive(String userId, bool isActive) async {
+    final user = await findById(userId);
+    if (user == null) return;
+    await save(user.copyWith(
+      isActive: isActive,
+      updatedAt: DateTime.now().toUtc(),
+    ));
+  }
+
+  /// Users other than [exceptUserId], used when the last administrator must be
+  /// protected from being disabled or deleted.
+  Future<int> otherActiveAdmins(String roleId, {required String exceptUserId}) async {
+    final result = await raw(
+      '''
+      SELECT COUNT(*) AS total FROM users
+      WHERE role_id = ? AND is_active = 1 AND deleted_at IS NULL AND id <> ?
+      ''',
+      [roleId, exceptUserId],
+    );
+    return (result.single['total'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Seeds the first administrator during onboarding.
+  Future<AppUser> createUser({
+    required String username,
+    required String fullName,
+    required String roleId,
+    required String passwordHash,
+    required String passwordSalt,
+    String email = '',
+    String phone = '',
+    String department = '',
+  }) async {
+    final now = DateTime.now().toUtc();
+    final user = AppUser(
+      id: _uuid.v4(),
+      username: username.trim().toLowerCase(),
+      fullName: fullName,
+      roleId: roleId,
+      email: email,
+      phone: phone,
+      department: department,
+      passwordHash: passwordHash,
+      passwordSalt: passwordSalt,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await save(user);
+    return user;
+  }
+
+  /// Role code for a user, used by the login screen to seed the session.
+  Future<UserRoleCode?> roleCodeFor(AppUser user) async {
+    final result = await raw(
+      'SELECT code FROM roles WHERE id = ? AND deleted_at IS NULL',
+      [user.roleId],
+    );
+    if (result.isEmpty) return null;
+    return UserRoleCode.tryFromStorage(result.single['code']! as String);
+  }
+
+  /// Full role row for a user, so the session can hold its permission set.
+  Future<Role?> roleFor(AppUser user) async {
+    final result = await raw(
+      'SELECT * FROM roles WHERE id = ? AND deleted_at IS NULL',
+      [user.roleId],
+    );
+    return result.isEmpty ? null : Role.fromMap(result.single);
+  }
+}

@@ -1,0 +1,240 @@
+import 'package:uuid/uuid.dart';
+
+import '../../core/logging/app_logger.dart';
+import '../../data/local/dao/licence_dao.dart';
+import '../../data/local/dao/school_dao.dart';
+import '../../domain/enums.dart';
+import '../../domain/models/licence.dart';
+import 'licence_codec.dart';
+import 'licence_evaluator.dart';
+
+/// Outcome of an activation attempt.
+class LicenceActivationResult {
+  const LicenceActivationResult.success(this.state)
+      : error = null,
+        succeeded = true;
+
+  const LicenceActivationResult.failure(LicenceKeyError this.error)
+      : state = null,
+        succeeded = false;
+
+  final bool succeeded;
+  final LicenceState? state;
+  final LicenceKeyError? error;
+
+  String get message => state?.message ?? error?.message ?? '';
+}
+
+/// Optional online confirmation with the licence server.
+///
+/// Activation works fully offline; this only refreshes the picture when a
+/// connection happens to be available. A failure here must never stop a school
+/// from working — see [LicenceService.refreshFromServer].
+abstract class LicenceValidationClient {
+  /// Returns the nonce the server issued, or null when it could not be reached.
+  Future<LicenceValidationResponse> validate({
+    required String licenceKey,
+    required String schoolCode,
+    required String installId,
+    required String machineId,
+    required String appVersion,
+  });
+}
+
+/// Response from the licence server.
+class LicenceValidationResponse {
+  const LicenceValidationResponse({
+    required this.reachable,
+    this.accepted = false,
+    this.nonce,
+    this.graceDays,
+    this.message = '',
+    this.serverVersion,
+  });
+
+  const LicenceValidationResponse.unreachable(String reason)
+      : reachable = false,
+        accepted = false,
+        nonce = null,
+        graceDays = null,
+        message = reason,
+        serverVersion = null;
+
+  final bool reachable;
+  final bool accepted;
+  final String? nonce;
+  final int? graceDays;
+  final String message;
+  final String? serverVersion;
+}
+
+/// Activation, storage and evaluation of the school's licence.
+///
+/// This is the single place that decides whether the app may write. Everything
+/// else asks [LicenceState.allowsWrite].
+class LicenceService {
+  LicenceService({
+    required this.licences,
+    required this.school,
+    required this.codec,
+    this.evaluator = const LicenceEvaluator(),
+    this.validationClient,
+    Uuid? uuid,
+    DateTime Function()? clock,
+  })  : _uuid = uuid ?? const Uuid(),
+        _clock = clock ?? DateTime.now;
+
+  /// Storage for the installed licence.
+  final LicenceDao licences;
+
+  /// School details and the installation identity the licence binds to.
+  final SchoolDao school;
+
+  /// Reads and verifies licence keys.
+  final LicenceCodec codec;
+
+  /// Decides what a licence permits right now.
+  final LicenceEvaluator evaluator;
+
+  /// Optional online confirmation. Null means activation is purely local.
+  final LicenceValidationClient? validationClient;
+
+  final Uuid _uuid;
+  final DateTime Function() _clock;
+
+  /// The stored licence, if any. Used by the licence screen for details.
+  Future<Licence?> installed() => licences.current();
+
+  /// Current state, with the machine and school binding re-checked.
+  ///
+  /// Called on start-up and before any write that matters, so a licence moved
+  /// to another computer stops working immediately rather than at expiry.
+  Future<LicenceState> currentState() async {
+    final licence = await licences.current();
+    if (licence == null) return const LicenceState.unlicensed();
+
+    final identity = await school.installIdentity();
+    final currentSchool = await school.current();
+
+    return evaluator.validateBinding(
+      licence,
+      schoolCode: currentSchool?.code ?? licence.payload.schoolCode,
+      machineId: identity.machineId,
+      now: _clock(),
+    );
+  }
+
+  /// Evaluates a licence without the binding checks — used by tests and by the
+  /// "what happens when this expires" preview on the licence screen.
+  LicenceState evaluate(Licence? licence) =>
+      evaluator.evaluate(licence, now: _clock());
+
+  /// Activates [key] on this installation.
+  ///
+  /// Replaces any previous licence: a school renewing early should not have to
+  /// deactivate first.
+  Future<LicenceActivationResult> activate(String key) async {
+    final identity = await school.installIdentity();
+    final currentSchool = await school.current();
+
+    final result = codec.read(
+      key,
+      // Only enforce the school once onboarding has recorded one.
+      expectedSchoolCode: currentSchool?.code,
+      machineId: identity.machineId,
+    );
+
+    if (!result.isValid) {
+      AppLogger.warning('Licence activation refused: ${result.error?.name}');
+      return LicenceActivationResult.failure(result.error!);
+    }
+
+    final now = _clock().toUtc();
+    final licence = Licence(
+      id: _uuid.v4(),
+      key: key.trim(),
+      payload: result.payload!,
+      signature: result.signature!,
+      activatedAt: now,
+      installId: identity.installId,
+      machineId: identity.machineId,
+    );
+
+    await licences.install(licence);
+    AppLogger.success(
+      'Licence ${licence.payload.licenceId} activated until '
+      '${licence.payload.expiresAt.toIso8601String()}',
+    );
+
+    // Online confirmation is best-effort and awaited on purpose: a detached
+    // future here would keep writing to the database after the caller has moved
+    // on (and after a test's teardown), which is a race the app does not need.
+    await _confirmOnline();
+
+    return LicenceActivationResult.success(await currentState());
+  }
+
+  /// Removes the licence from this computer.
+  Future<void> deactivate() async {
+    await licences.clear();
+    AppLogger.info('Licence removed from this installation');
+  }
+
+  /// Asks the server whether this key is still good.
+  ///
+  /// Returns the current state unchanged when there is no client, no licence or
+  /// no connection — a school must never lose access to its own data because a
+  /// server was down.
+  Future<LicenceState> refreshFromServer() async {
+    final client = validationClient;
+    final licence = await licences.current();
+    if (client == null || licence == null) return currentState();
+
+    final identity = await school.installIdentity();
+    final response = await client.validate(
+      licenceKey: licence.key,
+      schoolCode: licence.payload.schoolCode,
+      installId: identity.installId,
+      machineId: identity.machineId,
+      appVersion: '1.0.0',
+    );
+
+    if (!response.reachable) {
+      AppLogger.info(
+        'Licence server unreachable (${response.message}); '
+        'keeping the locally stored licence.',
+      );
+      return currentState();
+    }
+
+    if (!response.accepted) {
+      // The server positively refused the key: it was revoked or moved on.
+      AppLogger.warning('Licence refused by server: ${response.message}');
+      return LicenceState(
+        status: LicenseStatus.invalid,
+        daysRemaining: 0,
+        graceDaysUsed: 0,
+        graceDaysRemaining: 0,
+        payload: licence.payload,
+        message: response.message.isEmpty
+            ? 'The licence server rejected this licence.'
+            : response.message,
+      );
+    }
+
+    await licences.recordValidation(
+      validatedAt: _clock(),
+      serverNonce: response.nonce,
+    );
+    return currentState();
+  }
+
+  Future<void> _confirmOnline() async {
+    try {
+      await refreshFromServer();
+    } on Object catch (error) {
+      // Activation already succeeded locally; a network error changes nothing.
+      AppLogger.debug('Post-activation licence refresh failed: $error');
+    }
+  }
+}

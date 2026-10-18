@@ -1,0 +1,938 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_flutter/lucide_flutter.dart';
+import 'package:rssms/core/config/constants.dart';
+import 'package:rssms/core/config/env.dart';
+import 'package:rssms/core/errors/exceptions.dart';
+import 'package:rssms/core/logging/app_logger.dart';
+import 'package:rssms/core/network/dio_client.dart';
+import 'package:rssms/core/session/session.dart';
+import 'package:rssms/core/theme/app_colors.dart';
+import 'package:rssms/domain/models/user.dart';
+import 'package:rssms/features/audit/audit_screen.dart';
+import 'package:rssms/features/auth/sign_in_screen.dart';
+import 'package:rssms/features/common/app_background.dart';
+import 'package:rssms/features/common/pattern_top_bar.dart';
+import 'package:rssms/features/dashboard/dashboard_screen.dart';
+import 'package:rssms/features/inventory/inventory_screen.dart';
+import 'package:rssms/features/licence/licence_screen.dart';
+import 'package:rssms/features/movements/movements_screen.dart';
+import 'package:rssms/features/reports/reports_screen.dart';
+import 'package:rssms/features/requisitions/requisitions_screen.dart';
+import 'package:rssms/features/settings/settings_screen.dart';
+import 'package:rssms/features/shell/destinations.dart';
+import 'package:rssms/features/suppliers/suppliers_screen.dart';
+import 'package:rssms/features/sync/sync_health_screen.dart';
+import 'package:rssms/features/users/users_screen.dart';
+import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:rssms/services/licence/licence_providers.dart';
+import 'package:rssms/domain/enums.dart';
+
+/// Root widget: splash while the app initializes, then the app shell or an
+/// error screen if initialization fails.
+class AppShell extends ConsumerStatefulWidget {
+  const AppShell({super.key, this.bootstrap});
+
+  /// Optional startup probe override. Tests pass a stub so boot is
+  /// deterministic; a real run leaves this null and [AppShell] probes the API.
+  final Future<String?> Function()? bootstrap;
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  bool _booting = true;
+  String? _startupError;
+  String? _fatalError;
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  /// Runs the startup probe, then always leaves the splash screen.
+  ///
+  /// A school with no connection must still be able to open the app, so a
+  /// failed probe degrades to an offline banner instead of blocking boot.
+  Future<void> _boot() async {
+    String? startupError;
+    String? fatalError;
+
+    // The local database is the one thing the app cannot work without, so a
+    // failure here is fatal and surfaced with a retry. The server is optional.
+    try {
+      final data = await ref.read(appDataProvider.future);
+      final school = await data.school.current();
+      if (mounted) ref.read(schoolProvider.notifier).state = school;
+
+      // A cloud account that has signed in on this machine before is restored
+      // from the local database, so the app opens with no server in sight.
+      final accounts = await ref.read(cloudAccountRepositoryProvider.future);
+      final restored = await accounts.restore();
+      if (restored != null && mounted) {
+        ref.read(sessionProvider.notifier).signIn(
+              restored.user!,
+              restored.role!,
+            );
+      }
+
+      // Evaluate the installed licence so the write gate and the banner are
+      // correct from the first frame. A failure here must never block boot.
+      try {
+        final licence = await ref.read(licenceStateProvider.future);
+        if (mounted) ref.read(sessionProvider.notifier).applyLicence(licence);
+      } catch (e) {
+        AppLogger.warning('Licence evaluation failed at startup: $e');
+      }
+    } catch (e, stack) {
+      AppLogger.error('Local database failed to open', error: e, stackTrace: stack);
+      fatalError = 'The local database could not be opened. $e';
+    }
+
+    if (fatalError == null) {
+      try {
+        final probe = widget.bootstrap ?? _probeBackend;
+        startupError = await probe();
+      } catch (e) {
+        startupError = e.toString();
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _booting = false;
+      _startupError = startupError;
+      _fatalError = fatalError;
+    });
+
+    if (fatalError == null) {
+      ref.read(syncCoordinatorProvider);
+    }
+  }
+
+  /// One bounded health request; never throws, never blocks boot for long.
+  Future<String?> _probeBackend() async {
+    final config = ref.read(appConfigProvider);
+    final client = DioClient(
+      config: config,
+      timeout: const Duration(seconds: 4),
+    );
+    final sync = ref.read(syncHealthProvider.notifier);
+
+    try {
+      await client
+          .getJson(config.environment.healthPath)
+          .timeout(const Duration(seconds: 6));
+      sync.record(
+        lastRunAt: DateTime.now(),
+        status: SyncHealthStatus.ok,
+      );
+      return null;
+    } on AppException catch (e) {
+      sync.record(
+        lastRunAt: DateTime.now(),
+        status: SyncHealthStatus.failed,
+        lastError: e.message,
+      );
+      return e.message;
+    } catch (e) {
+      sync.record(
+        lastRunAt: DateTime.now(),
+        status: SyncHealthStatus.failed,
+        lastError: e.toString(),
+      );
+      return e.toString();
+    }
+  }
+
+  void _retry() {
+    if (_booting) return;
+    setState(() {
+      _booting = true;
+      _startupError = null;
+      _fatalError = null;
+    });
+    _boot();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_booting) return const SplashScreen();
+
+    final fatal = _fatalError;
+    if (fatal != null) {
+      return _FatalErrorScreen(message: fatal, onRetry: _retry);
+    }
+
+    final session = ref.watch(sessionProvider);
+    final sync = ref.watch(syncHealthProvider);
+    final school = ref.watch(schoolProvider);
+    final config = ref.watch(appConfigProvider);
+
+    // A destination the current role cannot open falls back to the dashboard,
+    // so signing out and back in as someone else never strands the sidebar.
+    var destination = ref.watch(shellDestinationProvider);
+    if (!session.isSignedIn || !session.can(destination.permission)) {
+      destination = ShellDestination.dashboard;
+    }
+
+    return Scaffold(
+      key: _scaffoldKey,
+      appBar: AppShellAppBar(
+        title: session.isSignedIn ? destination.label : AppConstants.appName,
+        schoolName: school?.name ?? AppConstants.appName,
+        user: session.user,
+        roleName: session.roleName,
+        isSignedIn: session.isSignedIn,
+        onMenuPressed: () => _scaffoldKey.currentState?.openDrawer(),
+      ),
+      drawer: const AppShellDrawer(),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: AppBackground()),
+          Column(
+            children: [
+              const PatternTopBar(),
+              if (session.isSignedIn &&
+                  (session.isLicenceWarning || !session.licenceAllowsWrite))
+                _LicenceBanner(session: session),
+              if (_startupError != null)
+                _StartupBanner(message: _startupError!, onRetry: _retry),
+              Expanded(
+                child: session.isSignedIn
+                    ? _destinationBody(destination)
+                    : const _AuthGate(),
+              ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: BottomStatus(
+        sync: sync,
+        displayName: session.displayName,
+        user: session.user,
+        config: config,
+      ),
+    );
+  }
+
+  Widget _destinationBody(ShellDestination destination) => switch (destination) {
+        ShellDestination.dashboard => const DashboardScreen(),
+        ShellDestination.inventory => const InventoryScreen(),
+        ShellDestination.movements => const MovementsScreen(),
+        ShellDestination.suppliers => const SuppliersScreen(),
+        ShellDestination.requisitions => const RequisitionsScreen(),
+        ShellDestination.reports => const ReportsScreen(),
+        ShellDestination.users => const UsersScreen(),
+        ShellDestination.licence => const LicenceScreen(),
+        ShellDestination.settings => const SettingsScreen(),
+        ShellDestination.audit => const AuditScreen(),
+        ShellDestination.sync => const SyncHealthScreen(),
+      };
+}
+
+/// Decides between the first-run setup form and the ordinary sign-in form.
+class _AuthGate extends ConsumerWidget {
+  const _AuthGate();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasUsers = ref.watch(hasUsersProvider);
+
+    return hasUsers.when(
+      loading: () => const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 32,
+              height: 32,
+              child: CircularProgressIndicator(strokeWidth: 3),
+            ),
+            SizedBox(height: 18),
+            Text('Opening the school database…'),
+          ],
+        ),
+      ),
+      error: (error, _) => _FatalErrorScreen(
+        message: 'The local database could not be read. $error',
+        onRetry: () => ref.invalidate(appDataProvider),
+      ),
+      data: (exists) => SignInScreen(setupMode: !exists),
+    );
+  }
+}
+
+/// Shown when the app cannot start at all (the database would not open).
+class _FatalErrorScreen extends StatelessWidget {
+  const _FatalErrorScreen({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  LucideIcons.circleAlert,
+                  size: 64,
+                  color: AppColors.danger,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Could not start RSSMS',
+                  style: Theme.of(context).textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  message,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(LucideIcons.refreshCw),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when the startup health probe failed; the app keeps working offline.
+class _StartupBanner extends StatelessWidget {
+  const _StartupBanner({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.warning.withValues(alpha: 0.12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            const Icon(LucideIcons.cloudOff, size: 18, color: AppColors.warning),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Working offline — $message',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+              ),
+            ),
+            TextButton(onPressed: onRetry, child: const Text('Retry')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SplashScreen extends StatelessWidget {
+  const SplashScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      backgroundColor: AppColors.primary,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset(
+              AppConstants.logoAsset,
+              height: 96,
+              fit: BoxFit.contain,
+            ),
+            const SizedBox(height: 24),
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'kont',
+                    style: const TextStyle(color: AppColors.logoGreen),
+                  ),
+                  TextSpan(
+                    text: 'aa',
+                    style: const TextStyle(color: AppColors.surface),
+                  ),
+                ],
+              ),
+              style: theme.textTheme.headlineLarge?.copyWith(
+                fontSize: 56,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -1,
+                height: 1,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              AppConstants.appNameLong,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: AppColors.surface.withValues(alpha: 0.85),
+              ),
+            ),
+            const SizedBox(height: 32),
+            SizedBox(
+              width: 200,
+              child: LinearProgressIndicator(
+                backgroundColor:
+                    AppColors.surface.withValues(alpha: 0.2),
+                valueColor: const AlwaysStoppedAnimation<Color>(
+                  AppColors.accent,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LicenceBanner extends ConsumerWidget {
+  const _LicenceBanner({required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final licence = session.licence;
+    final blocked = !session.licenceAllowsWrite;
+
+    final String message;
+    final String action;
+    if (licence == null || licence.status == LicenseStatus.unlicensed) {
+      message = 'This installation is not activated. '
+          'Activate the licence or contact your admin.';
+      action = 'Activate';
+    } else if (licence.status == LicenseStatus.invalid) {
+      message = licence.message.isEmpty
+          ? 'This licence is not valid for this installation. '
+              'Contact your admin.'
+          : licence.message;
+      action = 'Activate';
+    } else if (blocked) {
+      message = licence.message.isEmpty
+          ? 'The licence has expired. Activate a new licence or contact '
+              'your admin.'
+          : licence.message;
+      action = 'Renew';
+    } else if (licence.status == LicenseStatus.inGrace) {
+      message = 'Licence expired — using grace period '
+          '(${licence.graceDaysRemaining} days left).';
+      action = 'Renew';
+    } else {
+      message = 'Licence expires in ${licence.daysRemaining} '
+          'day${licence.daysRemaining == 1 ? '' : 's'}.';
+      action = 'Renew';
+    }
+
+    final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: blocked
+              ? Theme.of(context).colorScheme.onError
+              : AppColors.textPrimary,
+        );
+
+    return Container(
+      color: blocked
+          ? AppColors.danger.withValues(alpha: 0.92)
+          : AppColors.warning.withValues(alpha: 0.18),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        children: [
+          Icon(
+            blocked ? LucideIcons.lock : LucideIcons.triangleAlert,
+            size: 18,
+            color: blocked ? AppColors.surface : AppColors.warning,
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(message, style: textStyle)),
+          TextButton(
+            onPressed: () {
+              ref.read(shellDestinationProvider.notifier).state =
+                  ShellDestination.licence;
+            },
+            style: TextButton.styleFrom(
+              foregroundColor:
+                  blocked ? AppColors.surface : AppColors.primary,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class BottomStatus extends ConsumerWidget {
+  final SyncHealth sync;
+  final String displayName;
+  final AppUser? user;
+  final AppConfig config;
+
+  const BottomStatus({
+    super.key,
+    required this.sync,
+    required this.displayName,
+    required this.user,
+    required this.config,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme.bodySmall;
+
+    return Container(
+      color: scheme.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          Text(
+            'v${AppConstants.appVersion} · ${config.environment.label}',
+            style: text?.copyWith(color: AppColors.textDisabled),
+          ),
+          const SizedBox(width: 16),
+          if (sync.hasEverRun)
+            InkWell(
+              borderRadius: BorderRadius.zero,
+              onTap: () {
+                ref.read(shellDestinationProvider.notifier).state =
+                    ShellDestination.sync;
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _syncIconData,
+                      size: 16,
+                      color: sync.isHealthy
+                          ? AppColors.success
+                          : (sync.lastError != null
+                              ? AppColors.danger
+                              : AppColors.warning),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _syncLabel,
+                      style: text?.copyWith(
+                        color: sync.isHealthy
+                            ? AppColors.textSecondary
+                            : AppColors.danger,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            const SizedBox(width: 16),
+          const Spacer(),
+          if (user != null) ...[
+            CircleAvatar(
+              backgroundColor: AppColors.primary,
+              foregroundColor: AppColors.surface,
+              child: Text(
+                user!.initials,
+                style: text?.copyWith(
+                  color: AppColors.surface,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              displayName,
+              style: text?.copyWith(color: AppColors.textPrimary),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  IconData get _syncIconData {
+    return switch (sync.lastStatus) {
+      SyncHealthStatus.ok => LucideIcons.checkCircle,
+      SyncHealthStatus.inFlight => LucideIcons.refreshCw,
+      SyncHealthStatus.failed => LucideIcons.circleAlert,
+      SyncHealthStatus.unknown => LucideIcons.helpCircle,
+    };
+  }
+
+  String get _syncLabel {
+    final base = switch (sync.lastStatus) {
+      SyncHealthStatus.ok => 'Synced',
+      SyncHealthStatus.inFlight => 'Syncing',
+      SyncHealthStatus.failed => 'Sync failed',
+      SyncHealthStatus.unknown => 'Not synced',
+    };
+    if (sync.pendingCount > 0) {
+      return '$base · ${sync.pendingCount} pending';
+    }
+    return base;
+  }
+}
+
+class AppShellAppBar extends ConsumerWidget implements PreferredSizeWidget {
+  final String title;
+  final String schoolName;
+  final AppUser? user;
+  final String roleName;
+  final bool isSignedIn;
+  final VoidCallback? onMenuPressed;
+
+  const AppShellAppBar({
+    super.key,
+    required this.title,
+    required this.schoolName,
+    required this.user,
+    required this.roleName,
+    required this.isSignedIn,
+    this.onMenuPressed,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sync = ref.watch(syncHealthProvider);
+    final isSyncing = sync.lastStatus == SyncHealthStatus.inFlight;
+
+    return AppBar(
+      backgroundColor: AppColors.primary,
+      foregroundColor: AppColors.surface,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      leading: IconButton(
+        icon: const Icon(LucideIcons.menu),
+        onPressed: onMenuPressed,
+        color: AppColors.surface,
+      ),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: AppColors.surface,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          Text(
+            isSignedIn && roleName.isNotEmpty
+                ? '$schoolName · $roleName'
+                : schoolName,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.surface.withValues(alpha: 0.85),
+                ),
+          ),
+        ],
+      ),
+      actions: [
+        if (isSignedIn) ...[
+          const SizedBox(width: 16),
+          _UserPill(
+            displayName: user?.fullName ?? 'Not signed in',
+            initials: user?.initials ?? '?',
+          ),
+          const SizedBox(width: 8),
+        ],
+        IconButton(
+          icon: Badge(
+            isLabelVisible: sync.pendingCount > 0,
+            label: Text('${sync.pendingCount}'),
+            backgroundColor: sync.lastStatus == SyncHealthStatus.failed
+                ? AppColors.danger
+                : AppColors.accent,
+            child: isSyncing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.surface,
+                    ),
+                  )
+                : const Icon(LucideIcons.refreshCw),
+          ),
+          tooltip: isSyncing
+              ? 'Sync in progress…'
+              : (sync.pendingCount > 0
+                  ? 'Sync now (${sync.pendingCount} pending)'
+                  : 'Sync now'),
+          onPressed: isSyncing
+              ? null
+              : () async {
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    const SnackBar(
+                      content: Text('Starting synchronisation…'),
+                      duration: Duration(seconds: 1),
+                    ),
+                  );
+                  final coordinator = ref.read(syncCoordinatorProvider);
+                  final result = await coordinator.syncNow();
+                  if (!context.mounted) return;
+                  final String msg;
+                  if (result.error != null) {
+                    msg = 'Sync error: ${result.error}';
+                  } else if (result.pushed > 0 || result.pulled > 0) {
+                    msg =
+                        'Synced ${result.pushed} uploaded, ${result.pulled} downloaded.';
+                  } else {
+                    msg = 'Everything is up to date.';
+                  }
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(
+                      content: Text(msg),
+                      backgroundColor: result.error != null
+                          ? AppColors.danger
+                          : AppColors.primary,
+                    ),
+                  );
+                },
+          color: AppColors.surface,
+        ),
+        const SizedBox(width: 8),
+      ],
+    );
+  }
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+}
+
+class _UserPill extends StatelessWidget {
+  final String displayName;
+  final String initials;
+
+  const _UserPill({
+    required this.displayName,
+    required this.initials,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.zero,
+        border: Border.all(
+            color: AppColors.surface.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(
+            radius: 12,
+            backgroundColor: AppColors.surface,
+            foregroundColor: AppColors.primary,
+            child: Text(
+              initials,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            displayName,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: AppColors.surface,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class AppShellDrawer extends ConsumerWidget {
+  const AppShellDrawer({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final config = ref.watch(appConfigProvider);
+    final session = ref.watch(sessionProvider);
+    final selected = ref.watch(shellDestinationProvider);
+
+    final items = [
+      for (final destination in ShellDestination.values)
+        if (session.can(destination.permission)) destination,
+    ];
+
+    return Drawer(
+      child: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              color: AppColors.primary,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Image.asset(
+                    AppConstants.logoAsset,
+                    height: 44,
+                    fit: BoxFit.contain,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    AppConstants.appName,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: AppColors.surface,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    AppConstants.appNameLong,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color:
+                          AppColors.surface.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final destination in items)
+                    DrawerListItem(
+                      icon: destination.icon,
+                      label: destination.label,
+                      selected: destination == selected,
+                      onTap: () {
+                        ref.read(shellDestinationProvider.notifier).state =
+                            destination;
+                        Navigator.of(context).maybePop();
+                      },
+                    ),
+                ],
+              ),
+            ),
+            if (ref.watch(sessionProvider).isSignedIn)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: TextButton.icon(
+                  onPressed: () async {
+                    // Clearing the cached cloud account is what makes the next
+                    // launch ask for a code again.
+                    final accounts =
+                        await ref.read(cloudAccountRepositoryProvider.future);
+                    await accounts.signOut();
+                    ref.read(sessionProvider.notifier).signOut();
+                    if (context.mounted) Navigator.of(context).maybePop();
+                  },
+                  icon: const Icon(LucideIcons.logOut, size: 20),
+                  label: const Text('Sign out'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.danger,
+                    alignment: Alignment.centerLeft,
+                  ),
+                ),
+              ),
+            Container(
+              padding: const EdgeInsets.all(12),
+              color: theme.colorScheme.surface,
+              child: Text(
+                'v${AppConstants.appVersion} · '
+                '${config.environment.label}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class DrawerListItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const DrawerListItem({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.selected = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colour = selected ? AppColors.primary : theme.colorScheme.onSurface;
+
+    return Padding(
+      padding:
+          const EdgeInsets.symmetric(horizontal: 16, vertical: 1),
+      child: TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(
+              horizontal: 12, vertical: 12),
+          foregroundColor: colour,
+          backgroundColor:
+              selected ? AppColors.primary.withValues(alpha: 0.10) : null,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 22, color: colour),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colour,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

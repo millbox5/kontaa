@@ -1,0 +1,682 @@
+"""MySQL storage for the school server.
+
+This is the durable home for everything the app syncs. It is deliberately
+small and dependency-light: plain pymysql with hand-written SQL, no ORM.
+
+Configuration comes from the environment (see `.env`). The defaults point at a
+local MariaDB/MySQL server (`127.0.0.1`, user `root`, password `admin`) so a
+fresh checkout works out of the box. Point `MYSQL_*` at the production server
+when it is ready — nothing here needs to change.
+
+The database is the single source of truth for synced data. Callers refuse to
+serve sync traffic when it is unreachable (the API answers 503) rather than
+pretending a write succeeded, so no installation can diverge from the cloud.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import zlib
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from typing import Any, Iterator, Sequence
+
+from app.settings import settings
+
+log = logging.getLogger("rssms.db")
+
+try:  # pymysql is in requirements.txt; degrade cleanly if it is missing.
+    import pymysql
+    from pymysql.cursors import DictCursor
+
+    _HAS_PYMYSQL = True
+except Exception:  # pragma: no cover - depends on environment
+    pymysql = None  # type: ignore
+    DictCursor = None  # type: ignore
+    _HAS_PYMYSQL = False
+
+
+# --------------------------------------------------------------------------- #
+# Schema
+# --------------------------------------------------------------------------- #
+
+SCHEMA_STATEMENTS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS sync_records (
+        entity      VARCHAR(64)  NOT NULL,
+        record_id   VARCHAR(128) NOT NULL,
+        install_id  VARCHAR(64)  NOT NULL,
+        operation   VARCHAR(16)  NOT NULL,
+        queued_at   DATETIME(6)  NOT NULL,
+        remote_id   BIGINT       NULL,
+        payload     LONGTEXT     NULL,
+        PRIMARY KEY (entity, record_id),
+        KEY idx_sync_pull (queued_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS schools (
+        code       VARCHAR(64)  NOT NULL,
+        name       VARCHAR(255) NOT NULL,
+        created_at DATETIME(6)  NOT NULL,
+        PRIMARY KEY (code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        record_id            VARCHAR(64)  NOT NULL,
+        install_id           VARCHAR(64)  NOT NULL,
+        email                VARCHAR(255) NOT NULL,
+        username             VARCHAR(255) NOT NULL DEFAULT '',
+        full_name            VARCHAR(255) NOT NULL DEFAULT '',
+        role                 VARCHAR(64)  NOT NULL DEFAULT '',
+        phone                VARCHAR(64)  NOT NULL DEFAULT '',
+        department           VARCHAR(128) NOT NULL DEFAULT '',
+        is_active            TINYINT(1)   NOT NULL DEFAULT 1,
+        must_change_password TINYINT(1)   NOT NULL DEFAULT 0,
+        last_login_at        DATETIME(6)  NULL,
+        synced_at            DATETIME(6)  NOT NULL,
+        PRIMARY KEY (record_id),
+        KEY idx_users_email (email),
+        KEY idx_users_role (role)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS licences (
+        licence_id      VARCHAR(64)  NOT NULL,
+        school_code     VARCHAR(64)  NOT NULL,
+        school_name     VARCHAR(255) NOT NULL,
+        plan            VARCHAR(32)  NOT NULL,
+        seats           INT          NOT NULL,
+        issued_at       DATETIME(6)  NOT NULL,
+        expires_at      DATETIME(6)  NOT NULL,
+        machine_id      VARCHAR(128) NULL,
+        issued_to       VARCHAR(255) NULL,
+        notes           TEXT         NULL,
+        `key`           LONGTEXT     NULL,
+        status          VARCHAR(32)  NOT NULL DEFAULT 'active',
+        created_at      DATETIME(6)  NOT NULL,
+        revoked_at      DATETIME(6)  NULL,
+        revoked_reason  VARCHAR(255) NULL,
+        bound_install_id VARCHAR(128) NULL,
+        bound_machine_id VARCHAR(128) NULL,
+        PRIMARY KEY (licence_id),
+        KEY idx_schools_licence (school_code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE OR REPLACE VIEW activations AS
+    SELECT l.licence_id,
+           l.school_code,
+           l.school_name,
+           l.plan,
+           l.seats,
+           l.bound_install_id AS install_id,
+           l.bound_machine_id AS machine_id,
+           l.issued_at,
+           l.expires_at,
+           l.status
+    FROM licences l
+    WHERE l.bound_install_id IS NOT NULL
+    """,
+)
+
+
+# --------------------------------------------------------------------------- #
+# Connection handling
+# --------------------------------------------------------------------------- #
+
+
+def enabled() -> bool:
+    """Whether a MySQL server has been configured at all."""
+    return _HAS_PYMYSQL and bool(settings.mysql_host and settings.mysql_user)
+
+
+@contextmanager
+def connection(*, with_database: bool = True) -> Iterator[Any]:
+    """Yield a fresh connection and close it afterwards.
+
+    A connection per call keeps things thread-safe: FastAPI runs sync handlers
+    in a worker thread pool, and a single shared connection would corrupt its
+    protocol when two requests interleave.
+    """
+    if pymysql is None:
+        raise RuntimeError("pymysql is not installed")
+
+    conn = pymysql.connect(
+        host=settings.mysql_host,
+        port=settings.mysql_port,
+        user=settings.mysql_user,
+        password=settings.mysql_password,
+        database=settings.mysql_database if with_database else None,
+        charset="utf8mb4",
+        cursorclass=DictCursor,
+        autocommit=True,
+        connect_timeout=5,
+    )
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def _migrate_sync_records(conn: Any) -> None:
+    """Move an old per-install ``sync_records`` to the shared cloud layout.
+
+    Older databases keyed rows by ``(install_id, entity, record_id)``, which
+    kept every installation's data private: another user pulling from the
+    cloud could never see it. The shared layout keys rows by
+    ``(entity, record_id)`` so one canonical row serves every install, and
+    ``install_id`` simply records who last wrote it.
+
+    The migration is idempotent: a table in the new shape is left alone, and
+    a backup copy of the old rows is taken before any change.
+    """
+    with conn.cursor() as cur:
+        cur.execute("SHOW KEYS FROM sync_records WHERE Key_name='PRIMARY'")
+        pk = [row["Column_name"] for row in sorted(
+            cur.fetchall(), key=lambda row: row["Seq_in_index"]
+        )]
+        if pk == ["entity", "record_id"]:
+            pass  # already the shared layout
+        elif pk == ["install_id", "entity", "record_id"] or pk == ["entity", "record_id", "install_id"]:
+            # Keep the newest row per record before dropping the install scoping.
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS sync_records_bak AS "
+                "SELECT * FROM sync_records"
+            )
+            cur.execute(
+                "DELETE t FROM sync_records t "
+                "JOIN sync_records r "
+                "  ON t.entity = r.entity AND t.record_id = r.record_id "
+                " AND (r.queued_at > t.queued_at "
+                "      OR (r.queued_at = t.queued_at "
+                "          AND r.install_id > t.install_id))"
+            )
+            dropped = cur.rowcount
+            cur.execute(
+                "ALTER TABLE sync_records DROP PRIMARY KEY, "
+                "ADD PRIMARY KEY (entity, record_id)"
+            )
+            log.info(
+                "sync_records migrated to the shared cloud layout "
+                "(%s duplicate rows collapsed)",
+                dropped,
+            )
+        else:  # pragma: no cover - unexpected custom schema
+            raise RuntimeError(
+                f"sync_records has an unexpected primary key: {pk}"
+            )
+
+        cur.execute("SHOW KEYS FROM sync_records WHERE Key_name='idx_sync_pull'")
+        pull_key = [
+            row["Column_name"]
+            for row in sorted(
+                cur.fetchall(), key=lambda row: row["Seq_in_index"]
+            )
+        ]
+        if pull_key != ["queued_at"]:
+            if pull_key:
+                cur.execute("ALTER TABLE sync_records DROP KEY idx_sync_pull")
+            cur.execute(
+                "ALTER TABLE sync_records ADD KEY idx_sync_pull (queued_at)"
+            )
+
+        # remote_id must be identical for a record whichever install writes
+        # it, so refresh every row with the shared hash.
+        cur.execute("SELECT entity, record_id FROM sync_records")
+        for row in cur.fetchall():
+            cur.execute(
+                "UPDATE sync_records SET remote_id=%s "
+                "WHERE entity=%s AND record_id=%s",
+                (remote_id(row["entity"], row["record_id"]),
+                 row["entity"], row["record_id"]),
+            )
+
+
+def _backfill_mirrors(conn: Any) -> None:
+    """Fill the readable tables (users, schools) from what already synced.
+
+    Older deployments kept accounts only as JSON payloads inside
+    ``sync_records``; this makes the database legible from the first boot
+    after the upgrade without waiting for new pushes. Idempotent.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT entity, record_id, install_id, payload FROM sync_records "
+            "WHERE entity IN ('users', 'schools') AND payload IS NOT NULL"
+        )
+        rows = cur.fetchall()
+        users = schools = 0
+        for row in rows:
+            try:
+                data = json.loads(row["payload"])
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            if row["entity"] == "users":
+                record_id = str(data.get("id") or row["record_id"])
+                email = str(data.get("email") or "").strip().lower()
+                if not record_id or not email:
+                    continue
+                data.setdefault("id", record_id)
+                cur.execute(
+                    "REPLACE INTO users (record_id, install_id, email, "
+                    "username, full_name, role, phone, department, is_active, "
+                    "must_change_password, last_login_at, synced_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        record_id,
+                        row["install_id"],
+                        email,
+                        str(data.get("username") or ""),
+                        str(data.get("full_name") or ""),
+                        str(data.get("role_id") or data.get("role") or ""),
+                        str(data.get("phone") or ""),
+                        str(data.get("department") or ""),
+                        1 if data.get("is_active", 1) in (1, True, "1") else 0,
+                        1 if data.get("must_change_password", 0) in (1, True, "1")
+                        else 0,
+                        _parse_dt(data.get("last_login_at")),
+                        _to_naive_utc(now_utc()),
+                    ),
+                )
+                users += 1
+            else:
+                code = str(data.get("code") or row["record_id"]).strip()
+                name = str(data.get("name") or "").strip()
+                if not code:
+                    continue
+                cur.execute(
+                    "REPLACE INTO schools (code, name, created_at) "
+                    "VALUES (%s, %s, %s)",
+                    (code, name or code, _to_naive_utc(now_utc())),
+                )
+                schools += 1
+        if users or schools:
+            log.info(
+                "Backfilled readable mirrors: %s users, %s schools", users, schools
+            )
+
+
+def ensure_schema() -> bool:
+    """Create the database, tables and migrations. Returns True on success."""
+    if not enabled():
+        return False
+    try:
+        # Create the database first, connecting without selecting one.
+        with connection(with_database=False) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"CREATE DATABASE IF NOT EXISTS `{settings.mysql_database}` "
+                    "DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                )
+        with connection() as conn:
+            with conn.cursor() as cur:
+                for statement in SCHEMA_STATEMENTS:
+                    cur.execute(statement)
+            _migrate_sync_records(conn)
+            _backfill_mirrors(conn)
+        log.info(
+            "MySQL ready: %s@%s:%s/%s",
+            settings.mysql_user,
+            settings.mysql_host,
+            settings.mysql_port,
+            settings.mysql_database,
+        )
+        return True
+    except Exception:  # pragma: no cover - network/credential errors
+        log.exception("MySQL schema preparation failed")
+        return False
+
+
+def ping() -> bool:
+    """Cheap liveness check used by the health endpoint."""
+    if not enabled():
+        return False
+    try:
+        with connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+        return True
+    except Exception:
+        return False
+
+
+# --------------------------------------------------------------------------- #
+# Helpers
+# --------------------------------------------------------------------------- #
+
+
+def remote_id(entity: str, record_id: str) -> int:
+    """A stable positive integer the client can remember for a record.
+
+    Keyed by entity + record id only: the same cloud record must present the
+    same remote id to every installation that writes or reads it.
+
+    Python's built-in ``hash`` is salted per process, so it must not be used
+    for anything that is stored or compared across restarts.
+    """
+    material = f"{entity}:{record_id}".encode("utf-8")
+    return zlib.crc32(material) % 1_000_000_000
+
+
+def _to_naive_utc(value: datetime) -> datetime:
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# --------------------------------------------------------------------------- #
+# Sync store
+# --------------------------------------------------------------------------- #
+
+
+def find_record(
+    entity: str, record_id: str
+) -> dict[str, Any] | None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT operation, queued_at, remote_id, payload, install_id "
+                "FROM sync_records "
+                "WHERE entity=%s AND record_id=%s",
+                (entity, record_id),
+            )
+            return cur.fetchone()
+
+
+def replace_record(
+    install_id: str,
+    *,
+    entity: str,
+    record_id: str,
+    operation: str,
+    queued_at: datetime,
+    payload: dict[str, Any] | None,
+) -> int:
+    rid = remote_id(entity, record_id)
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "REPLACE INTO sync_records "
+                "(install_id, entity, record_id, operation, queued_at, remote_id, payload) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (
+                    install_id,
+                    entity,
+                    record_id,
+                    operation,
+                    _to_naive_utc(queued_at),
+                    rid,
+                    json.dumps(payload) if payload is not None else None,
+                ),
+            )
+    return rid
+
+
+def delete_record(entity: str, record_id: str) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM sync_records "
+                "WHERE entity=%s AND record_id=%s",
+                (entity, record_id),
+            )
+
+
+def pull_records(
+    *,
+    since: datetime | None,
+    entities: Sequence[str] | None,
+    limit: int,
+) -> tuple[list[dict[str, Any]], bool, datetime | None]:
+    """Return changed cloud rows (up to ``limit`` + 1), whether more remain,
+    cursor.
+
+    The cloud store is shared: every installation pulls the same records,
+    whichever install wrote them.
+
+    Fetches one extra row so the caller can tell whether the client should come
+    back for a second page without a second count query.
+    """
+    clauses: list[str] = []
+    params: list[Any] = []
+    if since is not None:
+        clauses.append("queued_at > %s")
+        params.append(_to_naive_utc(since))
+    if entities:
+        placeholders = ", ".join(["%s"] * len(entities))
+        clauses.append(f"entity IN ({placeholders})")
+        params.extend(entities)
+
+    params.append(limit + 1)
+    where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
+    sql = (
+        "SELECT entity, record_id, operation, queued_at, payload "
+        "FROM sync_records "
+        f"{where}"
+        "ORDER BY queued_at ASC LIMIT %s"
+    )
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            rows = cur.fetchall()
+
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    cursor: datetime | None = None
+    for row in rows:
+        stamp = _aware(row["queued_at"])
+        cursor = stamp if cursor is None else max(cursor, stamp)
+    return rows, has_more, cursor
+
+
+# --------------------------------------------------------------------------- #
+# Schools (used by the kontaa admin CLI)
+# --------------------------------------------------------------------------- #
+
+
+def list_schools() -> list[dict[str, Any]]:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT code, name, created_at FROM schools ORDER BY name")
+            return list(cur.fetchall())
+
+
+def upsert_school(code: str, name: str) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "REPLACE INTO schools (code, name, created_at) VALUES (%s, %s, %s)",
+                (code.strip(), name.strip(), _to_naive_utc(now_utc())),
+            )
+
+
+def delete_school(code: str) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM schools WHERE code=%s", (code,))
+
+
+# --------------------------------------------------------------------------- #
+# Users (mirrored from synced account records)
+# --------------------------------------------------------------------------- #
+
+
+def upsert_user(source_install_id: str, data: dict[str, Any]) -> None:
+    """Store an account as a real row instead of a JSON blob.
+
+    ``data`` is the payload the app pushed (its keys mirror the app's local
+    ``users`` table); ``record_id`` is the app-side user id.
+    """
+    record_id = str(data.get("id") or data.get("record_id") or "").strip()
+    if not record_id:
+        return
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                REPLACE INTO users (
+                    record_id, install_id, email, username, full_name, role,
+                    phone, department, is_active, must_change_password,
+                    last_login_at, synced_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    record_id,
+                    source_install_id,
+                    str(data.get("email") or "").strip().lower(),
+                    str(data.get("username") or "").strip(),
+                    str(data.get("full_name") or "").strip(),
+                    str(data.get("role_id") or data.get("role") or "").strip(),
+                    str(data.get("phone") or "").strip(),
+                    str(data.get("department") or "").strip(),
+                    1 if data.get("is_active", 1) in (1, True, "1") else 0,
+                    1 if data.get("must_change_password", 0) in (1, True, "1") else 0,
+                    _parse_dt(data.get("last_login_at")),
+                    _to_naive_utc(now_utc()),
+                ),
+            )
+
+
+def delete_user(record_id: str) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM users WHERE record_id=%s", (record_id,))
+
+
+def list_users() -> list[dict[str, Any]]:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT record_id, email, username, full_name, role, "
+                "is_active, install_id, synced_at "
+                "FROM users ORDER BY full_name"
+            )
+            return list(cur.fetchall())
+
+
+def list_activations() -> list[dict[str, Any]]:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM activations ORDER BY issued_at DESC")
+            return list(cur.fetchall())
+
+
+# --------------------------------------------------------------------------- #
+# Licences (used by the kontaa admin CLI and backend)
+# --------------------------------------------------------------------------- #
+
+
+def find_licence(licence_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM licences WHERE licence_id=%s",
+                (licence_id,),
+            )
+            return cur.fetchone()
+
+
+def list_licences() -> list[dict[str, Any]]:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM licences ORDER BY expires_at ASC")  # nosec B608
+            return list(cur.fetchall())
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    """Turn an ISO-8601 string (or datetime) into a naive UTC DATETIME value."""
+    if value is None or isinstance(value, datetime):
+        return _to_naive_utc(value) if value is not None else None
+    text = str(value).strip().replace("Z", "+00:00")
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return _to_naive_utc(parsed)
+
+
+def upsert_licence(licence_data: dict[str, Any]) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO licences (
+                    licence_id, school_code, school_name, plan, seats,
+                    issued_at, expires_at, machine_id, issued_to, notes,
+                    `key`, status, created_at, revoked_at, revoked_reason,
+                    bound_install_id, bound_machine_id
+                ) VALUES (
+                    %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s,
+                    %s, %s
+                )
+                ON DUPLICATE KEY UPDATE
+                    school_code      = VALUES(school_code),
+                    school_name      = VALUES(school_name),
+                    plan             = VALUES(plan),
+                    seats            = VALUES(seats),
+                    issued_at        = VALUES(issued_at),
+                    expires_at       = VALUES(expires_at),
+                    machine_id       = VALUES(machine_id),
+                    issued_to        = VALUES(issued_to),
+                    notes            = VALUES(notes),
+                    `key`            = VALUES(`key`),
+                    status           = VALUES(status),
+                    revoked_at       = VALUES(revoked_at),
+                    revoked_reason   = VALUES(revoked_reason),
+                    bound_install_id = COALESCE(VALUES(bound_install_id), bound_install_id),
+                    bound_machine_id = COALESCE(VALUES(bound_machine_id), bound_machine_id)
+                """,
+                (
+                    licence_data.get("licenceId"),
+                    licence_data.get("schoolCode"),
+                    licence_data.get("schoolName"),
+                    licence_data.get("plan"),
+                    licence_data.get("seats"),
+                    _parse_dt(licence_data.get("issuedAt")),
+                    _parse_dt(licence_data.get("expiresAt")),
+                    licence_data.get("machineId"),
+                    licence_data.get("issuedTo"),
+                    licence_data.get("notes"),
+                    licence_data.get("key"),
+                    licence_data.get("status", "active"),
+                    _parse_dt(licence_data.get("createdAt")) or now_utc(),
+                    _parse_dt(licence_data.get("revokedAt")),
+                    licence_data.get("revokedReason"),
+                    licence_data.get("boundInstallId"),
+                    licence_data.get("boundMachineId"),
+                ),
+            )
+
+
+def bind_licence_to_install(licence_id: str, install_id: str, machine_id: str) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE licences SET bound_install_id=%s, bound_machine_id=%s WHERE licence_id=%s",
+                (install_id, machine_id, licence_id),
+            )
+

@@ -1,0 +1,83 @@
+name: rssms
+description: "Rwandan Schools Stock Management System"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # State management
+  flutter_riverpod: ^2.5.1
+
+  # Routing
+  go_router: ^14.2.0
+
+  # Networking (sync to the school server)
+  dio: ^5.4.0
+
+  # Secrets / license key storage
+  flutter_secure_storage: ^9.2.2
+
+  # Local database (SQLite, desktop via FFI)
+  sqflite_common_ffi: ^2.3.3
+
+  # Paths
+
+  path_provider: ^2.1.4
+
+  # Localization / formatting
+  intl: ^0.20.2
+
+  # Logging
+  logger: ^2.4.0
+
+  # Crypto (license signature verification, password hashing)
+  crypto: ^3.0.3
+
+  # Identifiers
+  uuid: ^4.5.1
+
+  # Icons
+  cupertino_icons: ^1.0.8
+
+  # HTTP smoke tests against the backend
+  http: ^1.2.0
+
+  # Path manipulation in tests
+  path: ^1.9.0
+  lucide_flutter: ^1.47.0
+  flutter_svg: ^2.3.0
+  shimmer: ^4.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.4
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
+    - assets/images/illustrations/
+    - assets/legal/
+
+  fonts:
+    - family: Gilroy
+      fonts:
+        - asset: fonts/Gilroy-Light.otf
+          weight: 300
+        - asset: fonts/Gilroy-Light.otf
+          weight: 400
+        - asset: fonts/Gilroy-Light.otf
+          weight: 500
+        - asset: fonts/Gilroy-ExtraBold.otf
+          weight: 700

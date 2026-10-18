@@ -1,0 +1,3 @@
+RSSMS – Rwandan Schools Stock Management System
+
+This software is licensed, not sold. Use is permitted only under an active licence issued to the purchasing school.
