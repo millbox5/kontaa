@@ -1,3 +1,7 @@
+# kontaa (Rwandan Schools Stock Management System)
+
+![logo](assets/images/logo.png)
+
 # rssms
 
 A new Flutter project.
