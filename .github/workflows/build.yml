@@ -48,7 +48,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev libstdc++-12-dev || true
+            libgtk-3-dev liblzma-dev libsecret-1-dev
+          # The exact libstdc++ dev package name varies across Ubuntu releases.
+          sudo apt-get install -y libstdc++-12-dev \
+            || sudo apt-get install -y libstdc++-14-dev \
+            || true
 
       - name: Resolve packages
         run: flutter pub get
