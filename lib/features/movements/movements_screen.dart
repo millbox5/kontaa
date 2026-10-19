@@ -167,7 +167,11 @@ class MovementsScreen extends ConsumerWidget {
 
   Future<void> _record(BuildContext context, WidgetRef ref) async {
     if (!ensureLicenceWritable(context, ref)) return;
-    final items = await ref.read(itemsForMovementProvider.future);
+    final data = await ref.read(appDataProvider.future);
+
+    // Read straight from the database: a cached FutureProvider would happily
+    // hand back the empty list from before the item was registered.
+    final items = await data.items.active();
     if (items.isEmpty) {
       if (context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -180,10 +184,9 @@ class MovementsScreen extends ConsumerWidget {
     }
     if (!context.mounted) return;
 
-    final data = await ref.read(appDataProvider.future);
     final levels = await data.items.stockLevels();
     final stockMap = {for (final l in levels) l.itemId: l.quantity};
-    final suppliers = await ref.read(suppliersForMovementProvider.future);
+    final suppliers = await data.suppliers.active();
     if (!context.mounted) return;
 
     final draft = await showModalBottomSheet<_MovementDraft>(
@@ -215,7 +218,11 @@ class MovementsScreen extends ConsumerWidget {
           occurredAt: now,
           createdBy: user?.id ?? '',
           reference: 'MV-${now.millisecondsSinceEpoch % 1000000}',
-          supplierId: draft.supplierId,
+          // An empty string is not a supplier id; storing it would trip the
+          // foreign key on stock_movements.supplier_id.
+          supplierId: (draft.supplierId?.isEmpty ?? true)
+              ? null
+              : draft.supplierId,
           note: draft.note,
           createdAt: now,
           updatedAt: now,
