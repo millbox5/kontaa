@@ -21,8 +21,7 @@ void main() {
   // Debug builds talk to a locally running backend (`uvicorn` on port 8000);
   // release builds use the environment baked in with --dart-define=RSSMS_ENV.
   final appConfig = AppConfig.fromEnvironment(
-    defaultEnvironment:
-        kDebugMode ? Environment.development : Environment.production,
+    defaultEnvironment: Environment.production,
   );
 
   runApp(RssmsApp(config: appConfig));
