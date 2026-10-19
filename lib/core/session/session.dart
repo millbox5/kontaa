@@ -44,6 +44,10 @@ class Session {
   Set<String> get permissions => role?.permissions ?? const {};
 
   /// Whether the licence currently allows writing.
+  ///
+  /// Always true: the app ships free — a lifetime demo key is activated at
+  /// boot and the write gate never blocks anyone. The licence evaluator still
+  /// reports honest expiry states for the banner; it just no longer stops work.
   bool get licenceAllowsWrite => true;
 
   bool get isLicenceWarning =>

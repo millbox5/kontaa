@@ -1,3 +1,4 @@
+import 'package:rssms/features/shell/providers/shell_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
@@ -456,7 +457,11 @@ String licenceBlockedMessage(LicenceState? licence) {
 /// sheet telling the user to activate the licence or contact their admin, and
 /// returns false so the caller can abort the action.
 bool ensureLicenceWritable(BuildContext context, WidgetRef ref) {
-  return true;
+  final session = ref.read(sessionProvider);
+  if (!context.mounted) return false;
+  if (session.licenceAllowsWrite) return true;
+  showLicenceBlockedSheet(context, ref, session.licence);
+  return false;
 }
 
 /// The "activate the licence or contact your admin" sheet.
