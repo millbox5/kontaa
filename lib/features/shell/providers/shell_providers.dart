@@ -12,7 +12,7 @@ import 'package:rssms/domain/models/user.dart';
 /// the shell, the API client and the drawer all agree on one base URL.
 final appConfigProvider = Provider<AppConfig>((ref) {
   return AppConfig.fromEnvironment(
-    defaultEnvironment: Environment.development,
+    defaultEnvironment: Environment.production,
   );
 });
 
