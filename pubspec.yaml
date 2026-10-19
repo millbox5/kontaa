@@ -75,6 +75,7 @@ flutter:
     # Ed25519 public key used to verify offline licence keys. Public by
     # design: it can only check a signature, never issue one.
     - assets/keys/
+    - assets/demo/
     - assets/legal/
 
   fonts:

@@ -26,6 +26,8 @@ import 'package:rssms/features/sync/sync_health_screen.dart';
 import 'package:rssms/features/users/users_screen.dart';
 import 'package:rssms/features/shell/providers/shell_providers.dart';
 import 'package:rssms/services/licence/licence_providers.dart';
+import 'package:rssms/services/licence/offline_licence.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:rssms/domain/enums.dart';
 
 /// Root widget: splash while the app initializes, then the app shell or an
@@ -83,7 +85,27 @@ class _AppShellState extends ConsumerState<AppShell> {
       // Evaluate the installed licence so the write gate and the banner are
       // correct from the first frame. A failure here must never block boot.
       try {
-        final licence = await ref.read(licenceStateProvider.future);
+        var licence = await ref.read(licenceStateProvider.future);
+        // If no licence is installed, auto-activate a lifetime demo licence
+        // so the app works fully offline with no activation prompt.
+        if (licence.payload == null || licence.status == LicenseStatus.unlicensed) {
+          try {
+            final pem = await rootBundle.loadString('assets/keys/public.pem');
+            final codec = OfflineLicenceCodec(publicKeyPem: pem);
+            final key = await rootBundle.loadString('assets/demo/demo.lic');
+            final res = await codec.read(key.trim());
+            if (res.isValid) {
+              final service = await ref.read(licenceServiceProvider.future);
+              final act = await service.activate(key.trim());
+              if (act.succeeded) {
+                licence = act.state ?? licence;
+                ref.invalidate(licenceStateProvider);
+              }
+            }
+          } catch (e) {
+            AppLogger.warning('Demo licence auto-activation failed: $e');
+          }
+        }
         if (mounted) ref.read(sessionProvider.notifier).applyLicence(licence);
       } catch (e) {
         AppLogger.warning('Licence evaluation failed at startup: $e');
