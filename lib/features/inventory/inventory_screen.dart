@@ -653,15 +653,13 @@ Future<void> _addItem(
   InventorySnapshot? snapshot,
 ) async {
   if (!ensureLicenceWritable(context, ref)) return;
-  var categories = snapshot?.categories ?? const <Category>[];
-  // If categories are empty but provider might have refreshed, fetch latest snapshot
-  if (categories.isEmpty) {
-    try {
-      final latest = await ref.read(inventoryProvider.future);
-      categories = latest.categories;
-    } catch (_) {
-      // ignore
-    }
+  List<Category> categories = const [];
+  // Always fetch fresh from provider to avoid stale snapshot
+  try {
+    final latest = await ref.read(inventoryProvider.future);
+    categories = latest.categories;
+  } catch (_) {
+    categories = snapshot?.categories ?? const <Category>[];
   }
   if (categories.isEmpty) {
     // Prompt user to add category - open category manager for convenience

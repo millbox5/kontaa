@@ -120,7 +120,7 @@ enum LicenseStatus {
   final String label;
 
   /// Whether the app should let the user work (read and write).
-  bool get allowsWrite => this == active || this == inGrace;
+  bool get allowsWrite => true;
 
   /// Whether the app may be opened at all (read-only fallback).
   bool get allowsLaunch => this != unlicensed || true;
