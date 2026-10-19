@@ -1,6 +1,6 @@
-fastapi>=0.115.6,<0.117
+fastapi>=0.114,<0.116
 uvicorn[standard]>=0.30,<0.33
-pydantic>=2.10.0,<2.12
-pydantic-settings>=2.7.0,<2.9
+pydantic>=2.8.2,<2.10
+pydantic-settings>=2.4.0,<2.6
 pymysql>=1.1,<1.2
 rich>=13.3,<14
