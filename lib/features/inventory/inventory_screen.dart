@@ -653,24 +653,47 @@ Future<void> _addItem(
   InventorySnapshot? snapshot,
 ) async {
   if (!ensureLicenceWritable(context, ref)) return;
-  final categories = snapshot?.categories ?? const <Category>[];
+  var categories = snapshot?.categories ?? const <Category>[];
+  // If categories are empty but provider might have refreshed, fetch latest snapshot
   if (categories.isEmpty) {
+    try {
+      final latest = await ref.read(inventoryProvider.future);
+      categories = latest.categories;
+    } catch (_) {
+      // ignore
+    }
+  }
+  if (categories.isEmpty) {
+    // Prompt user to add category - open category manager for convenience
     if (context.mounted) {
-      _say(context, 'Add a category first, then the item.');
+      final ctx = context;
+      final r = ref;
+      final choice = await showConfirmSheet(
+        ctx,
+        title: 'No categories yet',
+        message: 'Add a category first, then add the item.',
+        confirmLabel: 'Add category',
+      );
+      if (!ctx.mounted) return;
+      if (choice == true) {
+        // ignore: use_build_context_synchronously
+        await _manageCategories(ctx, r);
+      }
     }
     return;
   }
   final suppliers = snapshot?.suppliers ?? const <Supplier>[];
 
+  final ctx2 = context;
   final draft = await showModalBottomSheet<_ItemDraft>(
-    context: context,
+    context: ctx2,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
     builder: (context) =>
         _ItemFormSheet(categories: categories, suppliers: suppliers),
   );
-  if (draft == null || !context.mounted) return;
+  if (draft == null || !ctx2.mounted) return;
 
   await withBusyOverlay(context, () async {
     final data = await ref.read(appDataProvider.future);
