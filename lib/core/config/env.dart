@@ -11,7 +11,7 @@ enum Environment {
     label: 'Staging',
   ),
   production(
-    apiBaseUrl: 'https://api.rssms.rw',
+    apiBaseUrl: 'https://kontaa.fastapicloud.dev',
     label: 'Production',
   );
 
