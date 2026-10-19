@@ -239,15 +239,148 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
   ///
   /// Deliberately does *not* queue an outbox entry — the row came from the
   /// server, so echoing it back would create an infinite loop.
+  ///
+  /// A plain `INSERT OR REPLACE` would be wrong here: the server's row can
+  /// collide with a different local id on a unique column such as `code`, and
+  /// REPLACE would delete the local row — cascading into `FOREIGN KEY
+  /// constraint failed` whenever a child (an item, a movement) still points at
+  /// it. Instead:
+  ///
+  ///  * same id → update in place;
+  ///  * same unique key, different id → adopt the server id, repointing child
+  ///    references first inside a deferred-FK transaction;
+  ///  * otherwise → insert.
   @override
-  Future<void> applyRemote(Map<String, Object?> row, {DatabaseExecutor? executor}) async {
+  Future<void> applyRemote(
+    Map<String, Object?> row, {
+    DatabaseExecutor? executor,
+  }) async {
     final exec = executor ?? await db.database;
-    await exec.insert(
-      table,
-      {...row, 'sync_state': SyncState.synced.storageKey},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    final payload = <String, Object?>{
+      ...row,
+      'sync_state': (row['sync_state'] as String?) ?? SyncState.synced.storageKey,
+    };
+    final id = payload['id'];
+
+    if (id is String && id.isNotEmpty) {
+      final existing = await exec.query(
+        table,
+        columns: const ['id'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        await exec.update(table, payload, where: 'id = ?', whereArgs: [id]);
+        return;
+      }
+
+      final conflictColumn = _conflictColumns[table];
+      if (conflictColumn != null) {
+        final value = payload[conflictColumn];
+        if (value is String && value.isNotEmpty) {
+          final clash = await exec.query(
+            table,
+            columns: const ['id'],
+            where: '$conflictColumn = ? AND id <> ?',
+            whereArgs: [value, id],
+            limit: 1,
+          );
+          if (clash.isNotEmpty) {
+            final oldId = clash.single['id'] as String;
+            await _adoptRemoteRow(exec, payload, oldId: oldId, newId: id);
+            // The server's copy won, so the queued push under the old local id
+            // would re-send a row that no longer exists.
+            await outbox.discardFor(table, oldId);
+            return;
+          }
+        }
+      }
+    }
+
+    try {
+      await exec.insert(
+        table,
+        payload,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } on DatabaseException catch (_) {
+      // A unique conflict on a column this build does not model (or a race
+      // with a concurrent write): last resort, fall back to a plain replace
+      // rather than failing the whole sync run.
+      await exec.insert(
+        table,
+        payload,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
   }
+
+  /// Swaps a local row onto the server's id without ever orphaning children.
+  ///
+  /// Child foreign keys are repointed first and the parent id last, inside one
+  /// transaction with deferred constraints, so no intermediate state violates
+  /// a foreign key.
+  Future<void> _adoptRemoteRow(
+    DatabaseExecutor exec,
+    Map<String, Object?> payload, {
+    required String oldId,
+    required String newId,
+  }) async {
+    Future<void> work(DatabaseExecutor e) async {
+      await e.execute('PRAGMA defer_foreign_keys = ON');
+      for (final (childTable, column) in _childReferences[table] ?? const <(String, String)>[]) {
+        await e.update(
+          childTable,
+          {column: newId},
+          where: '$column = ?',
+          whereArgs: [oldId],
+        );
+      }
+      await e.update(table, payload, where: 'id = ?', whereArgs: [oldId]);
+    }
+
+    if (exec is Database) {
+      await exec.transaction(work);
+    } else {
+      await work(exec);
+    }
+  }
+
+  /// Unique column (other than the id) used to detect "same record, other id".
+  static const Map<String, String> _conflictColumns = {
+    'categories': 'code',
+    'items': 'code',
+    'stores': 'code',
+    'suppliers': 'code',
+    'roles': 'code',
+    'requisitions': 'code',
+    'stock_takes': 'code',
+    'users': 'username',
+  };
+
+  /// Child tables whose foreign keys point back at the parent, so a parent id
+  /// change can be repointed instead of orphaning them.
+  static const Map<String, List<(String, String)>> _childReferences = {
+    'roles': [('users', 'role_id')],
+    'categories': [('items', 'category_id')],
+    'items': [
+      ('stock_movements', 'item_id'),
+      ('requisition_lines', 'item_id'),
+      ('stock_take_lines', 'item_id'),
+    ],
+    'stores': [
+      ('stock_movements', 'store_id'),
+      ('stock_movements', 'destination_store_id'),
+      ('stock_takes', 'store_id'),
+    ],
+    'suppliers': [
+      ('items', 'supplier_id'),
+      ('stock_movements', 'supplier_id'),
+    ],
+    'requisitions': [('requisition_lines', 'requisition_id')],
+    'stock_takes': [('stock_take_lines', 'stock_take_id')],
+  };
 
   static String _combineWithAlive(String? where, bool includeDeleted) {
     if (includeDeleted) return where ?? '1 = 1';

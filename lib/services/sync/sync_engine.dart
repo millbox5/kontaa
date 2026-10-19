@@ -296,23 +296,35 @@ class SyncEngine {
   Future<int> _applyPage(PullPage page) async {
     var applied = 0;
 
-    for (final entry in page.records.entries) {
-      final target = targets[entry.key];
+    // Apply parents before children: a page is a flat map, and an item that
+    // lands before its category would violate a foreign key.
+    final orderedEntities = page.records.keys.toList()
+      ..sort((a, b) {
+        final order = targets.pullApplyOrder;
+        final ia = order.indexOf(a);
+        final ib = order.indexOf(b);
+        return (ia < 0 ? order.length : ia).compareTo(
+          ib < 0 ? order.length : ib,
+        );
+      });
+
+    for (final entityKey in orderedEntities) {
+      final target = targets[entityKey];
       if (target == null) {
         // An entity this build does not know about: ignore it rather than
         // crashing on a server that is ahead of the client.
-        AppLogger.debug('Ignoring unknown entity "${entry.key}" from server');
+        AppLogger.debug('Ignoring unknown entity "$entityKey" from server');
         continue;
       }
 
-      for (final record in entry.value) {
+      for (final record in page.records[entityKey] ?? const []) {
         final row = _flatRecord(record);
         final id = readString(row, 'id');
         if (id.isEmpty) continue;
 
         final remoteUpdatedAt = readDateTimeOrNull(row, 'updated_at');
         final localState = await target.localState(id);
-        final queued = await outbox.forRecord(entry.key, id);
+        final queued = await outbox.forRecord(entityKey, id);
 
         final localIsNewer = localState != null &&
             remoteUpdatedAt != null &&
@@ -323,7 +335,7 @@ class SyncEngine {
           // than silently discarding a storekeeper's work.
           await syncDao.recordConflict(
             SyncConflict(
-              entity: entry.key,
+              entity: entityKey,
               entityId: id,
               localUpdatedAt: localState.updatedAt,
               remoteUpdatedAt: remoteUpdatedAt,
@@ -338,10 +350,21 @@ class SyncEngine {
           continue;
         }
 
-        await target.applyRemote(row);
+        try {
+          await target.applyRemote(row);
+        } catch (error, stackTrace) {
+          // One bad record (a missing parent, a constraint the server does
+          // not model) must never fail the whole run: skip it, log it, and
+          // keep applying the rest of the page.
+          AppLogger.warning(
+            'Skipping $entityKey $id from pull: $error',
+          );
+          AppLogger.debug('Pull skip detail: $error $stackTrace');
+          continue;
+        }
         // The server's copy now wins, so any queued local change is obsolete.
         if (queued != null) {
-          await outbox.discardFor(entry.key, id);
+          await outbox.discardFor(entityKey, id);
         }
         applied++;
       }

@@ -127,6 +127,26 @@ class SyncTargetRegistry {
         for (final target in pushOrder) target.table,
       ];
 
+  /// Entities applied in this order when a pulled page arrives.
+  ///
+  /// A page is one flat map, so the server's key order decides nothing: child
+  /// rows must land after their parents or SQLite's foreign keys reject them.
+  /// This is the dependency order — roles before users, categories/stores/
+  /// suppliers before items, and every parent before its lines and movements.
+  List<String> get pullApplyOrder => [
+        roles.table,
+        categories.table,
+        stores.table,
+        suppliers.table,
+        items.table,
+        users.table,
+        requisitions.table,
+        stockTakes.table,
+        requisitionLines.table,
+        stockTakeLines.table,
+        movements.table,
+      ];
+
   /// Lookup by wire name.
   SyncTarget? operator [](String entity) {
     for (final target in pushOrder) {
