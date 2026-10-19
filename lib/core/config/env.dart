@@ -68,7 +68,14 @@ class AppConfig {
   /// build time without editing code.
   final String licenceSecret;
 
-  String get apiBaseUrl => apiBaseUrlOverride ?? environment.apiBaseUrl;
+  String get apiBaseUrl {
+    final base = apiBaseUrlOverride ?? environment.apiBaseUrl;
+    // If somehow pointing to localhost in non-dev context, prefer cloud endpoint
+    if (!isDevelopment && base.contains('localhost')) {
+      return 'https://kontaa.fastapicloud.dev';
+    }
+    return base;
+  }
 
   bool get isDevelopment => environment == Environment.development;
 
