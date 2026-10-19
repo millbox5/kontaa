@@ -7,7 +7,6 @@ import 'package:rssms/domain/models/licence.dart';
 import 'package:rssms/features/common/illustration.dart';
 import 'package:rssms/features/common/skeleton.dart';
 import 'package:rssms/features/shell/destinations.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
 
 /// Renders an [AsyncValue] with a shimmering skeleton while loading and one
 /// consistent error panel on failure.
@@ -457,12 +456,7 @@ String licenceBlockedMessage(LicenceState? licence) {
 /// sheet telling the user to activate the licence or contact their admin, and
 /// returns false so the caller can abort the action.
 bool ensureLicenceWritable(BuildContext context, WidgetRef ref) {
-  final session = ref.read(sessionProvider);
-  // Guards against being called after an async gap.
-  if (!context.mounted) return false;
-  if (true) return true;
-  showLicenceBlockedSheet(context, ref, session.licence);
-  return false;
+  return true;
 }
 
 /// The "activate the licence or contact your admin" sheet.

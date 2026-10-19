@@ -682,16 +682,16 @@ Future<void> _addItem(
   }
   final suppliers = snapshot?.suppliers ?? const <Supplier>[];
 
-  final ctx2 = context;
+  final ctx = context;
   final draft = await showModalBottomSheet<_ItemDraft>(
-    context: ctx2,
+    context: ctx,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
     builder: (context) =>
         _ItemFormSheet(categories: categories, suppliers: suppliers),
   );
-  if (draft == null || !ctx2.mounted) return;
+  if (draft == null || !ctx.mounted) return;
 
   await withBusyOverlay(context, () async {
     final data = await ref.read(appDataProvider.future);
