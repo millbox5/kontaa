@@ -18,7 +18,8 @@ class RoleDao extends BaseDao<Role> {
   Future<Role?> findByCode(String code) => findOneBy('code', code);
 
   /// Roles a user may be assigned: built-in roles first, then custom ones.
-  Future<List<Role>> assignable() => findAll(orderBy: 'is_system DESC, name ASC');
+  Future<List<Role>> assignable() =>
+      findAll(orderBy: 'is_system DESC, name ASC');
 
   /// Replaces a role's permission bundle.
   ///
@@ -27,10 +28,12 @@ class RoleDao extends BaseDao<Role> {
   Future<void> setPermissions(String roleId, Set<String> permissions) async {
     final role = await findById(roleId);
     if (role == null) return;
-    await save(role.copyWith(
-      permissions: permissions,
-      updatedAt: DateTime.now().toUtc(),
-    ));
+    await save(
+      role.copyWith(
+        permissions: permissions,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
   }
 
   Future<Set<String>> permissionsForRole(String roleId) async {
@@ -42,8 +45,8 @@ class RoleDao extends BaseDao<Role> {
 /// User accounts.
 class UserDao extends BaseDao<AppUser> {
   UserDao(super.db, super.outbox, {Uuid? uuid})
-      : _uuid = uuid ?? const Uuid(),
-        super(table: 'users', syncPriority: 1);
+    : _uuid = uuid ?? const Uuid(),
+      super(table: 'users', syncPriority: 1);
 
   final Uuid _uuid;
 
@@ -51,7 +54,8 @@ class UserDao extends BaseDao<AppUser> {
   AppUser fromMap(Map<String, Object?> map) => AppUser.fromMap(map);
 
   @override
-  Map<String, Object?> toMap(AppUser entity) => entity.toMap(includeSecrets: true);
+  Map<String, Object?> toMap(AppUser entity) =>
+      entity.toMap(includeSecrets: true);
 
   /// Password material is device-local: it must never be uploaded.
   @override
@@ -76,18 +80,15 @@ class UserDao extends BaseDao<AppUser> {
             limit: 1,
           );
 
-    await super.applyRemote(
-      {
-        ...row,
-        if (existing.isNotEmpty) ...{
-          'password_hash':
-              row['password_hash'] ?? existing.single['password_hash'],
-          'password_salt':
-              row['password_salt'] ?? existing.single['password_salt'],
-        },
+    await super.applyRemote({
+      ...row,
+      if (existing.isNotEmpty) ...{
+        'password_hash':
+            row['password_hash'] ?? existing.single['password_hash'],
+        'password_salt':
+            row['password_salt'] ?? existing.single['password_salt'],
       },
-      executor: executor,
-    );
+    }, executor: executor);
   }
 
   Future<AppUser?> findByUsername(String username) =>
@@ -106,8 +107,11 @@ class UserDao extends BaseDao<AppUser> {
     );
   }
 
-  Future<List<AppUser>> byRole(String roleId) =>
-      findAll(where: 'role_id = ?', whereArgs: [roleId], orderBy: 'full_name ASC');
+  Future<List<AppUser>> byRole(String roleId) => findAll(
+    where: 'role_id = ?',
+    whereArgs: [roleId],
+    orderBy: 'full_name ASC',
+  );
 
   /// Number of accounts that can still sign in, used to enforce licence seats.
   Future<int> activeCount() async {
@@ -141,12 +145,14 @@ class UserDao extends BaseDao<AppUser> {
   }) async {
     final user = await findById(userId);
     if (user == null) return;
-    await save(user.copyWith(
-      passwordHash: passwordHash,
-      passwordSalt: passwordSalt,
-      mustChangePassword: mustChange,
-      updatedAt: DateTime.now().toUtc(),
-    ));
+    await save(
+      user.copyWith(
+        passwordHash: passwordHash,
+        passwordSalt: passwordSalt,
+        mustChangePassword: mustChange,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
   }
 
   Future<void> recordLogin(String userId) async {
@@ -172,10 +178,7 @@ class UserDao extends BaseDao<AppUser> {
     final handle = await db.database;
     await handle.update(
       'users',
-      {
-        'password_hash': passwordHash,
-        'password_salt': '',
-      },
+      {'password_hash': passwordHash, 'password_salt': ''},
       where: 'id = ?',
       whereArgs: [userId],
     );
@@ -196,15 +199,17 @@ class UserDao extends BaseDao<AppUser> {
   Future<void> setActive(String userId, bool isActive) async {
     final user = await findById(userId);
     if (user == null) return;
-    await save(user.copyWith(
-      isActive: isActive,
-      updatedAt: DateTime.now().toUtc(),
-    ));
+    await save(
+      user.copyWith(isActive: isActive, updatedAt: DateTime.now().toUtc()),
+    );
   }
 
   /// Users other than [exceptUserId], used when the last administrator must be
   /// protected from being disabled or deleted.
-  Future<int> otherActiveAdmins(String roleId, {required String exceptUserId}) async {
+  Future<int> otherActiveAdmins(
+    String roleId, {
+    required String exceptUserId,
+  }) async {
     final result = await raw(
       '''
       SELECT COUNT(*) AS total FROM users

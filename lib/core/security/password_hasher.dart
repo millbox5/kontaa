@@ -109,11 +109,11 @@ class PasswordHasher {
   }
 
   static List<int> _int32BigEndian(int value) => [
-        (value >> 24) & 0xff,
-        (value >> 16) & 0xff,
-        (value >> 8) & 0xff,
-        value & 0xff,
-      ];
+    (value >> 24) & 0xff,
+    (value >> 16) & 0xff,
+    (value >> 8) & 0xff,
+    value & 0xff,
+  ];
 
   static Uint8List _randomBytes(int length) {
     final bytes = Uint8List(length);

@@ -24,19 +24,15 @@ class SyncDao {
 
   Future<void> recordConflict(SyncConflict conflict) async {
     final handle = await _handle;
-    await handle.insert(
-      'sync_conflicts',
-      {
-        'id': _uuid.v4(),
-        'entity': conflict.entity,
-        'entity_id': conflict.entityId,
-        'local_updated_at': conflict.localUpdatedAt.toUtc().toIso8601String(),
-        'remote_updated_at': conflict.remoteUpdatedAt.toUtc().toIso8601String(),
-        'local_payload': _encode(conflict.localPayload),
-        'remote_payload': _encode(conflict.remotePayload),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await handle.insert('sync_conflicts', {
+      'id': _uuid.v4(),
+      'entity': conflict.entity,
+      'entity_id': conflict.entityId,
+      'local_updated_at': conflict.localUpdatedAt.toUtc().toIso8601String(),
+      'remote_updated_at': conflict.remoteUpdatedAt.toUtc().toIso8601String(),
+      'local_payload': _encode(conflict.localPayload),
+      'remote_payload': _encode(conflict.remotePayload),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<List<SyncConflict>> openConflicts() async {
@@ -96,15 +92,11 @@ class SyncDao {
 
   Future<void> putMeta(String key, String value) async {
     final handle = await _handle;
-    await handle.insert(
-      'sync_meta',
-      {
-        'key': key,
-        'value': value,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await handle.insert('sync_meta', {
+      'key': key,
+      'value': value,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<DateTime?> lastSuccessAt() async {
@@ -157,7 +149,8 @@ class SyncDao {
     return const {};
   }
 
-  static SyncConflict _conflictFromRow(Map<String, Object?> row) => SyncConflict(
+  static SyncConflict _conflictFromRow(Map<String, Object?> row) =>
+      SyncConflict(
         entity: row['entity']! as String,
         entityId: row['entity_id']! as String,
         localUpdatedAt: DateTime.parse(row['local_updated_at']! as String),

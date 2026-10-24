@@ -4,7 +4,7 @@ import 'base_dao.dart';
 /// Suppliers the school buys from.
 class SupplierDao extends BaseDao<Supplier> {
   SupplierDao(super.db, super.outbox)
-      : super(table: 'suppliers', syncPriority: 1);
+    : super(table: 'suppliers', syncPriority: 1);
 
   @override
   Supplier fromMap(Map<String, Object?> map) => Supplier.fromMap(map);
@@ -20,7 +20,8 @@ class SupplierDao extends BaseDao<Supplier> {
   Future<List<Supplier>> search(String term, {int limit = 50}) {
     final pattern = '%${term.trim()}%';
     return findAll(
-      where: 'name LIKE ? OR code LIKE ? OR IFNULL(tin, \'\') LIKE ? '
+      where:
+          'name LIKE ? OR code LIKE ? OR IFNULL(tin, \'\') LIKE ? '
           'OR contact_person LIKE ?',
       whereArgs: [pattern, pattern, pattern, pattern],
       orderBy: 'name ASC',

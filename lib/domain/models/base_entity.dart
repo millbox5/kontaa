@@ -35,11 +35,11 @@ abstract class SyncableEntity {
 
   /// The shared columns, merged into each entity's own `toMap()`.
   Map<String, Object?> baseToMap() => {
-        'id': id,
-        'created_at': createdAt.toUtc().toIso8601String(),
-        'updated_at': updatedAt.toUtc().toIso8601String(),
-        'deleted_at': deletedAt?.toUtc().toIso8601String(),
-        'sync_state': syncState.storageKey,
-        'remote_id': remoteId,
-      };
+    'id': id,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    'deleted_at': deletedAt?.toUtc().toIso8601String(),
+    'sync_state': syncState.storageKey,
+    'remote_id': remoteId,
+  };
 }

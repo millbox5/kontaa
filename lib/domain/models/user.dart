@@ -46,8 +46,8 @@ class Role extends SyncableEntity {
       permissions: stored.isNotEmpty
           ? stored.toSet()
           : (UserRoleCode.tryFromStorage(code) != null
-              ? _defaultPermissions(code)
-              : const {}),
+                ? _defaultPermissions(code)
+                : const {}),
       isSystem: isSystem,
       createdAt: readDateTime(map, 'created_at'),
       updatedAt: readDateTime(map, 'updated_at'),
@@ -64,13 +64,13 @@ class Role extends SyncableEntity {
   }
 
   Map<String, Object?> toMap() => {
-        ...baseToMap(),
-        'code': code,
-        'name': name,
-        'description': description,
-        'is_system': isSystem ? 1 : 0,
-        'permissions': (permissions.toList()..sort()),
-      };
+    ...baseToMap(),
+    'code': code,
+    'name': name,
+    'description': description,
+    'is_system': isSystem ? 1 : 0,
+    'permissions': (permissions.toList()..sort()),
+  };
 
   Role copyWith({
     String? name,
@@ -78,20 +78,19 @@ class Role extends SyncableEntity {
     Set<String>? permissions,
     bool? isSystem,
     DateTime? updatedAt,
-  }) =>
-      Role(
-        id: id,
-        code: code,
-        name: name ?? this.name,
-        description: description ?? this.description,
-        permissions: permissions ?? this.permissions,
-        isSystem: isSystem ?? this.isSystem,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        deletedAt: deletedAt,
-        syncState: syncState,
-        remoteId: remoteId,
-      );
+  }) => Role(
+    id: id,
+    code: code,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    permissions: permissions ?? this.permissions,
+    isSystem: isSystem ?? this.isSystem,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt,
+    syncState: syncState,
+    remoteId: remoteId,
+  );
 }
 
 /// A person who signs in to the application.
@@ -140,39 +139,39 @@ class AppUser extends SyncableEntity {
   }
 
   factory AppUser.fromMap(Map<String, Object?> map) => AppUser(
-        id: readString(map, 'id'),
-        username: readString(map, 'username'),
-        fullName: readString(map, 'full_name'),
-        roleId: readString(map, 'role_id'),
-        email: readString(map, 'email'),
-        phone: readString(map, 'phone'),
-        department: readString(map, 'department'),
-        isActive: readBool(map, 'is_active', fallback: true),
-        mustChangePassword: readBool(map, 'must_change_password'),
-        lastLoginAt: readDateTimeOrNull(map, 'last_login_at'),
-        passwordHash: readStringOrNull(map, 'password_hash'),
-        passwordSalt: readStringOrNull(map, 'password_salt'),
-        createdAt: readDateTime(map, 'created_at'),
-        updatedAt: readDateTime(map, 'updated_at'),
-        deletedAt: readDateTimeOrNull(map, 'deleted_at'),
-        syncState: SyncState.fromStorage(readString(map, 'sync_state')),
-        remoteId: readIntOrNull(map, 'remote_id'),
-      );
+    id: readString(map, 'id'),
+    username: readString(map, 'username'),
+    fullName: readString(map, 'full_name'),
+    roleId: readString(map, 'role_id'),
+    email: readString(map, 'email'),
+    phone: readString(map, 'phone'),
+    department: readString(map, 'department'),
+    isActive: readBool(map, 'is_active', fallback: true),
+    mustChangePassword: readBool(map, 'must_change_password'),
+    lastLoginAt: readDateTimeOrNull(map, 'last_login_at'),
+    passwordHash: readStringOrNull(map, 'password_hash'),
+    passwordSalt: readStringOrNull(map, 'password_salt'),
+    createdAt: readDateTime(map, 'created_at'),
+    updatedAt: readDateTime(map, 'updated_at'),
+    deletedAt: readDateTimeOrNull(map, 'deleted_at'),
+    syncState: SyncState.fromStorage(readString(map, 'sync_state')),
+    remoteId: readIntOrNull(map, 'remote_id'),
+  );
 
   Map<String, Object?> toMap({bool includeSecrets = false}) => {
-        ...baseToMap(),
-        'username': username,
-        'full_name': fullName,
-        'role_id': roleId,
-        'email': email,
-        'phone': phone,
-        'department': department,
-        'is_active': isActive ? 1 : 0,
-        'must_change_password': mustChangePassword ? 1 : 0,
-        'last_login_at': encodeDateTimeOrNull(lastLoginAt),
-        if (includeSecrets) 'password_hash': passwordHash,
-        if (includeSecrets) 'password_salt': passwordSalt,
-      };
+    ...baseToMap(),
+    'username': username,
+    'full_name': fullName,
+    'role_id': roleId,
+    'email': email,
+    'phone': phone,
+    'department': department,
+    'is_active': isActive ? 1 : 0,
+    'must_change_password': mustChangePassword ? 1 : 0,
+    'last_login_at': encodeDateTimeOrNull(lastLoginAt),
+    if (includeSecrets) 'password_hash': passwordHash,
+    if (includeSecrets) 'password_salt': passwordSalt,
+  };
 
   /// Never include password material when sending a user to the server.
   Map<String, Object?> toRemoteJson() => toMap();
@@ -193,24 +192,23 @@ class AppUser extends SyncableEntity {
     DateTime? deletedAt,
     SyncState? syncState,
     int? remoteId,
-  }) =>
-      AppUser(
-        id: id,
-        username: username ?? this.username,
-        fullName: fullName ?? this.fullName,
-        roleId: roleId ?? this.roleId,
-        email: email ?? this.email,
-        phone: phone ?? this.phone,
-        department: department ?? this.department,
-        isActive: isActive ?? this.isActive,
-        mustChangePassword: mustChangePassword ?? this.mustChangePassword,
-        lastLoginAt: lastLoginAt ?? this.lastLoginAt,
-        passwordHash: passwordHash ?? this.passwordHash,
-        passwordSalt: passwordSalt ?? this.passwordSalt,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        deletedAt: deletedAt ?? this.deletedAt,
-        syncState: syncState ?? this.syncState,
-        remoteId: remoteId ?? this.remoteId,
-      );
+  }) => AppUser(
+    id: id,
+    username: username ?? this.username,
+    fullName: fullName ?? this.fullName,
+    roleId: roleId ?? this.roleId,
+    email: email ?? this.email,
+    phone: phone ?? this.phone,
+    department: department ?? this.department,
+    isActive: isActive ?? this.isActive,
+    mustChangePassword: mustChangePassword ?? this.mustChangePassword,
+    lastLoginAt: lastLoginAt ?? this.lastLoginAt,
+    passwordHash: passwordHash ?? this.passwordHash,
+    passwordSalt: passwordSalt ?? this.passwordSalt,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt ?? this.deletedAt,
+    syncState: syncState ?? this.syncState,
+    remoteId: remoteId ?? this.remoteId,
+  );
 }

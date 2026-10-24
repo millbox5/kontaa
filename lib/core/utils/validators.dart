@@ -15,7 +15,9 @@ bool isValidPassword(String password) {
 /// Validates a license key in the format RSSMS-XXXX-XXXX-XXXX-XXXX.
 /// Each group is 4 alphanumeric characters (upper-case).
 bool isValidLicenseKey(String licenseKey) {
-  final pattern = RegExp(r'^RSSMS-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$');
+  final pattern = RegExp(
+    r'^RSSMS-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$',
+  );
   return pattern.hasMatch(licenseKey.toUpperCase());
 }
 

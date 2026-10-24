@@ -25,27 +25,27 @@ class Category extends SyncableEntity {
   final bool isActive;
 
   factory Category.fromMap(Map<String, Object?> map) => Category(
-        id: readString(map, 'id'),
-        code: readString(map, 'code'),
-        name: readString(map, 'name'),
-        description: readString(map, 'description'),
-        iconName: readStringOrNull(map, 'icon_name'),
-        isActive: readBool(map, 'is_active', fallback: true),
-        createdAt: readDateTime(map, 'created_at'),
-        updatedAt: readDateTime(map, 'updated_at'),
-        deletedAt: readDateTimeOrNull(map, 'deleted_at'),
-        syncState: SyncState.fromStorage(readString(map, 'sync_state')),
-        remoteId: readIntOrNull(map, 'remote_id'),
-      );
+    id: readString(map, 'id'),
+    code: readString(map, 'code'),
+    name: readString(map, 'name'),
+    description: readString(map, 'description'),
+    iconName: readStringOrNull(map, 'icon_name'),
+    isActive: readBool(map, 'is_active', fallback: true),
+    createdAt: readDateTime(map, 'created_at'),
+    updatedAt: readDateTime(map, 'updated_at'),
+    deletedAt: readDateTimeOrNull(map, 'deleted_at'),
+    syncState: SyncState.fromStorage(readString(map, 'sync_state')),
+    remoteId: readIntOrNull(map, 'remote_id'),
+  );
 
   Map<String, Object?> toMap() => {
-        ...baseToMap(),
-        'code': code,
-        'name': name,
-        'description': description,
-        'icon_name': iconName,
-        'is_active': isActive ? 1 : 0,
-      };
+    ...baseToMap(),
+    'code': code,
+    'name': name,
+    'description': description,
+    'icon_name': iconName,
+    'is_active': isActive ? 1 : 0,
+  };
 
   Category copyWith({
     String? code,
@@ -57,20 +57,19 @@ class Category extends SyncableEntity {
     DateTime? deletedAt,
     SyncState? syncState,
     int? remoteId,
-  }) =>
-      Category(
-        id: id,
-        code: code ?? this.code,
-        name: name ?? this.name,
-        description: description ?? this.description,
-        iconName: iconName ?? this.iconName,
-        isActive: isActive ?? this.isActive,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        deletedAt: deletedAt ?? this.deletedAt,
-        syncState: syncState ?? this.syncState,
-        remoteId: remoteId ?? this.remoteId,
-      );
+  }) => Category(
+    id: id,
+    code: code ?? this.code,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    iconName: iconName ?? this.iconName,
+    isActive: isActive ?? this.isActive,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt ?? this.deletedAt,
+    syncState: syncState ?? this.syncState,
+    remoteId: remoteId ?? this.remoteId,
+  );
 }
 
 /// A stockable item held in a store.
@@ -116,39 +115,39 @@ class Item extends SyncableEntity {
   final bool isActive;
 
   factory Item.fromMap(Map<String, Object?> map) => Item(
-        id: readString(map, 'id'),
-        code: readString(map, 'code'),
-        name: readString(map, 'name'),
-        categoryId: readString(map, 'category_id'),
-        description: readString(map, 'description'),
-        barcode: readStringOrNull(map, 'barcode'),
-        supplierId: readStringOrNull(map, 'supplier_id'),
-        unit: ItemUnit.fromStorage(readString(map, 'unit')),
-        reorderLevel: readInt(map, 'reorder_level'),
-        reorderQuantity: readInt(map, 'reorder_quantity'),
-        unitCost: readDouble(map, 'unit_cost'),
-        isActive: readBool(map, 'is_active', fallback: true),
-        createdAt: readDateTime(map, 'created_at'),
-        updatedAt: readDateTime(map, 'updated_at'),
-        deletedAt: readDateTimeOrNull(map, 'deleted_at'),
-        syncState: SyncState.fromStorage(readString(map, 'sync_state')),
-        remoteId: readIntOrNull(map, 'remote_id'),
-      );
+    id: readString(map, 'id'),
+    code: readString(map, 'code'),
+    name: readString(map, 'name'),
+    categoryId: readString(map, 'category_id'),
+    description: readString(map, 'description'),
+    barcode: readStringOrNull(map, 'barcode'),
+    supplierId: readStringOrNull(map, 'supplier_id'),
+    unit: ItemUnit.fromStorage(readString(map, 'unit')),
+    reorderLevel: readInt(map, 'reorder_level'),
+    reorderQuantity: readInt(map, 'reorder_quantity'),
+    unitCost: readDouble(map, 'unit_cost'),
+    isActive: readBool(map, 'is_active', fallback: true),
+    createdAt: readDateTime(map, 'created_at'),
+    updatedAt: readDateTime(map, 'updated_at'),
+    deletedAt: readDateTimeOrNull(map, 'deleted_at'),
+    syncState: SyncState.fromStorage(readString(map, 'sync_state')),
+    remoteId: readIntOrNull(map, 'remote_id'),
+  );
 
   Map<String, Object?> toMap() => {
-        ...baseToMap(),
-        'code': code,
-        'name': name,
-        'category_id': categoryId,
-        'description': description,
-        'barcode': barcode,
-        'supplier_id': supplierId,
-        'unit': unit.storageKey,
-        'reorder_level': reorderLevel,
-        'reorder_quantity': reorderQuantity,
-        'unit_cost': unitCost,
-        'is_active': isActive ? 1 : 0,
-      };
+    ...baseToMap(),
+    'code': code,
+    'name': name,
+    'category_id': categoryId,
+    'description': description,
+    'barcode': barcode,
+    'supplier_id': supplierId,
+    'unit': unit.storageKey,
+    'reorder_level': reorderLevel,
+    'reorder_quantity': reorderQuantity,
+    'unit_cost': unitCost,
+    'is_active': isActive ? 1 : 0,
+  };
 
   Item copyWith({
     String? code,
@@ -166,26 +165,25 @@ class Item extends SyncableEntity {
     DateTime? deletedAt,
     SyncState? syncState,
     int? remoteId,
-  }) =>
-      Item(
-        id: id,
-        code: code ?? this.code,
-        name: name ?? this.name,
-        categoryId: categoryId ?? this.categoryId,
-        description: description ?? this.description,
-        barcode: barcode ?? this.barcode,
-        supplierId: supplierId ?? this.supplierId,
-        unit: unit ?? this.unit,
-        reorderLevel: reorderLevel ?? this.reorderLevel,
-        reorderQuantity: reorderQuantity ?? this.reorderQuantity,
-        unitCost: unitCost ?? this.unitCost,
-        isActive: isActive ?? this.isActive,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        deletedAt: deletedAt ?? this.deletedAt,
-        syncState: syncState ?? this.syncState,
-        remoteId: remoteId ?? this.remoteId,
-      );
+  }) => Item(
+    id: id,
+    code: code ?? this.code,
+    name: name ?? this.name,
+    categoryId: categoryId ?? this.categoryId,
+    description: description ?? this.description,
+    barcode: barcode ?? this.barcode,
+    supplierId: supplierId ?? this.supplierId,
+    unit: unit ?? this.unit,
+    reorderLevel: reorderLevel ?? this.reorderLevel,
+    reorderQuantity: reorderQuantity ?? this.reorderQuantity,
+    unitCost: unitCost ?? this.unitCost,
+    isActive: isActive ?? this.isActive,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt ?? this.deletedAt,
+    syncState: syncState ?? this.syncState,
+    remoteId: remoteId ?? this.remoteId,
+  );
 }
 
 /// A physical location where stock is kept (main store, kitchen, lab, ...).
@@ -211,27 +209,27 @@ class Store extends SyncableEntity {
   final bool isDefault;
 
   factory Store.fromMap(Map<String, Object?> map) => Store(
-        id: readString(map, 'id'),
-        code: readString(map, 'code'),
-        name: readString(map, 'name'),
-        location: readString(map, 'location'),
-        custodian: readString(map, 'custodian'),
-        isDefault: readBool(map, 'is_default'),
-        createdAt: readDateTime(map, 'created_at'),
-        updatedAt: readDateTime(map, 'updated_at'),
-        deletedAt: readDateTimeOrNull(map, 'deleted_at'),
-        syncState: SyncState.fromStorage(readString(map, 'sync_state')),
-        remoteId: readIntOrNull(map, 'remote_id'),
-      );
+    id: readString(map, 'id'),
+    code: readString(map, 'code'),
+    name: readString(map, 'name'),
+    location: readString(map, 'location'),
+    custodian: readString(map, 'custodian'),
+    isDefault: readBool(map, 'is_default'),
+    createdAt: readDateTime(map, 'created_at'),
+    updatedAt: readDateTime(map, 'updated_at'),
+    deletedAt: readDateTimeOrNull(map, 'deleted_at'),
+    syncState: SyncState.fromStorage(readString(map, 'sync_state')),
+    remoteId: readIntOrNull(map, 'remote_id'),
+  );
 
   Map<String, Object?> toMap() => {
-        ...baseToMap(),
-        'code': code,
-        'name': name,
-        'location': location,
-        'custodian': custodian,
-        'is_default': isDefault ? 1 : 0,
-      };
+    ...baseToMap(),
+    'code': code,
+    'name': name,
+    'location': location,
+    'custodian': custodian,
+    'is_default': isDefault ? 1 : 0,
+  };
 
   Store copyWith({
     String? code,
@@ -243,20 +241,19 @@ class Store extends SyncableEntity {
     DateTime? deletedAt,
     SyncState? syncState,
     int? remoteId,
-  }) =>
-      Store(
-        id: id,
-        code: code ?? this.code,
-        name: name ?? this.name,
-        location: location ?? this.location,
-        custodian: custodian ?? this.custodian,
-        isDefault: isDefault ?? this.isDefault,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        deletedAt: deletedAt ?? this.deletedAt,
-        syncState: syncState ?? this.syncState,
-        remoteId: remoteId ?? this.remoteId,
-      );
+  }) => Store(
+    id: id,
+    code: code ?? this.code,
+    name: name ?? this.name,
+    location: location ?? this.location,
+    custodian: custodian ?? this.custodian,
+    isDefault: isDefault ?? this.isDefault,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt ?? this.deletedAt,
+    syncState: syncState ?? this.syncState,
+    remoteId: remoteId ?? this.remoteId,
+  );
 }
 
 /// Current on-hand position for one item in one store.
@@ -307,19 +304,19 @@ class StockLevel {
   bool get isBelowReorder => reorderLevel > 0 && quantity <= reorderLevel;
 
   factory StockLevel.fromMap(Map<String, Object?> map) => StockLevel(
-        itemId: readString(map, 'item_id'),
-        storeId: readString(map, 'store_id'),
-        quantity: readInt(map, 'quantity'),
-        value: readDouble(map, 'value'),
-        itemCode: readString(map, 'item_code'),
-        itemName: readString(map, 'item_name'),
-        categoryId: readString(map, 'category_id'),
-        categoryName: readString(map, 'category_name'),
-        supplierId: readString(map, 'supplier_id'),
-        supplierName: readString(map, 'supplier_name'),
-        storeName: readString(map, 'store_name'),
-        unit: ItemUnit.fromStorage(readString(map, 'unit')),
-        reorderLevel: readInt(map, 'reorder_level'),
-        lastMovementAt: readDateTimeOrNull(map, 'last_movement_at'),
-      );
+    itemId: readString(map, 'item_id'),
+    storeId: readString(map, 'store_id'),
+    quantity: readInt(map, 'quantity'),
+    value: readDouble(map, 'value'),
+    itemCode: readString(map, 'item_code'),
+    itemName: readString(map, 'item_name'),
+    categoryId: readString(map, 'category_id'),
+    categoryName: readString(map, 'category_name'),
+    supplierId: readString(map, 'supplier_id'),
+    supplierName: readString(map, 'supplier_name'),
+    storeName: readString(map, 'store_name'),
+    unit: ItemUnit.fromStorage(readString(map, 'unit')),
+    reorderLevel: readInt(map, 'reorder_level'),
+    lastMovementAt: readDateTimeOrNull(map, 'last_movement_at'),
+  );
 }

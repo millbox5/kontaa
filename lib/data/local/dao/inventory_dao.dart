@@ -3,7 +3,8 @@ import 'base_dao.dart';
 
 /// Item categories.
 class CategoryDao extends BaseDao<Category> {
-  CategoryDao(super.db, super.outbox) : super(table: 'categories', syncPriority: 0);
+  CategoryDao(super.db, super.outbox)
+    : super(table: 'categories', syncPriority: 0);
 
   @override
   Category fromMap(Map<String, Object?> map) => Category.fromMap(map);
@@ -56,10 +57,10 @@ class ItemDao extends BaseDao<Item> {
       findAll(where: 'is_active = 1', orderBy: 'name ASC');
 
   Future<List<Item>> byCategory(String categoryId) => findAll(
-        where: 'category_id = ?',
-        whereArgs: [categoryId],
-        orderBy: 'name ASC',
-      );
+    where: 'category_id = ?',
+    whereArgs: [categoryId],
+    orderBy: 'name ASC',
+  );
 
   /// Free-text search over name, code and barcode.
   Future<List<Item>> search(String term, {int limit = 50}) {
@@ -105,7 +106,7 @@ class ItemDao extends BaseDao<Item> {
     // A reorder level of zero means "not tracked", so it is never flagged.
     final havingClause = lowStockOnly
         ? 'HAVING i.reorder_level > 0 '
-            'AND IFNULL(SUM(m.quantity * $stockEffectSql), 0) <= i.reorder_level'
+              'AND IFNULL(SUM(m.quantity * $stockEffectSql), 0) <= i.reorder_level'
         : '';
 
     final rows = await raw('''
@@ -173,7 +174,8 @@ class StoreDao extends BaseDao<Store> {
 
   Future<Store?> findByCode(String code) => findOneBy('code', code);
 
-  Future<List<Store>> ordered() => findAll(orderBy: 'is_default DESC, name ASC');
+  Future<List<Store>> ordered() =>
+      findAll(orderBy: 'is_default DESC, name ASC');
 
   /// The store new movements default to.
   Future<Store?> defaultStore() async {

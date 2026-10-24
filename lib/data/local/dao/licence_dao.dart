@@ -37,14 +37,10 @@ class LicenceDao {
     String? serverNonce,
   }) async {
     final handle = await _handle;
-    await handle.update(
-      'licences',
-      {
-        'last_validated_at': validatedAt.toUtc().toIso8601String(),
-        'server_nonce': serverNonce,
-      },
-      where: 'id IS NOT NULL',
-    );
+    await handle.update('licences', {
+      'last_validated_at': validatedAt.toUtc().toIso8601String(),
+      'server_nonce': serverNonce,
+    }, where: 'id IS NOT NULL');
   }
 
   Future<void> clear() async {
@@ -55,11 +51,7 @@ class LicenceDao {
   /// The full licence key as the school was given it, for support requests.
   Future<String?> rawKey() async {
     final handle = await _handle;
-    final rows = await handle.query(
-      'licences',
-      columns: ['key'],
-      limit: 1,
-    );
+    final rows = await handle.query('licences', columns: ['key'], limit: 1);
     return rows.isEmpty ? null : rows.single['key'] as String?;
   }
 }

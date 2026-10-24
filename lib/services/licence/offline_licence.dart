@@ -149,10 +149,9 @@ class OfflineLicenceCodec {
   /// regardless of map order, and non-ASCII is left raw to match the CLI's
   /// `ensure_ascii=False` — which is what lets "École" verify.
   static List<int> _canonicalBytes(Map<String, Object?> payload) {
-    final entries = payload.entries
-        .where((entry) => entry.key != 'signature')
-        .toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
+    final entries =
+        payload.entries.where((entry) => entry.key != 'signature').toList()
+          ..sort((a, b) => a.key.compareTo(b.key));
     final ordered = <String, Object?>{
       for (final entry in entries) entry.key: entry.value,
     };

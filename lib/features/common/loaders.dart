@@ -72,51 +72,42 @@ class _BusyButtonState extends State<BusyButton> {
 
     final ButtonStyle? style = switch (widget.variant) {
       BusyButtonVariant.filled => FilledButton.styleFrom(
-          backgroundColor: theme.colorScheme.primary,
-          foregroundColor: theme.colorScheme.onPrimary,
-        ),
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: theme.colorScheme.onPrimary,
+      ),
       _ => null,
     };
 
     return switch (widget.variant) {
       BusyButtonVariant.filled =>
-        icon != null ? FilledButton.icon(
-          onPressed: onPressed,
-          style: style,
-          icon: icon,
-          label: label,
-        ) : FilledButton(
-          onPressed: onPressed,
-          style: style,
-          child: label,
-        ),
+        icon != null
+            ? FilledButton.icon(
+                onPressed: onPressed,
+                style: style,
+                icon: icon,
+                label: label,
+              )
+            : FilledButton(onPressed: onPressed, style: style, child: label),
       BusyButtonVariant.outlined =>
-        icon != null ? OutlinedButton.icon(
-          onPressed: onPressed,
-          icon: icon,
-          label: label,
-        ) : OutlinedButton(
-          onPressed: onPressed,
-          child: label,
-        ),
+        icon != null
+            ? OutlinedButton.icon(
+                onPressed: onPressed,
+                icon: icon,
+                label: label,
+              )
+            : OutlinedButton(onPressed: onPressed, child: label),
       BusyButtonVariant.tonal =>
-        icon != null ? FilledButton.tonalIcon(
-          onPressed: onPressed,
-          icon: icon,
-          label: label,
-        ) : FilledButton.tonal(
-          onPressed: onPressed,
-          child: label,
-        ),
+        icon != null
+            ? FilledButton.tonalIcon(
+                onPressed: onPressed,
+                icon: icon,
+                label: label,
+              )
+            : FilledButton.tonal(onPressed: onPressed, child: label),
       BusyButtonVariant.text =>
-        icon != null ? TextButton.icon(
-          onPressed: onPressed,
-          icon: icon,
-          label: label,
-        ) : TextButton(
-          onPressed: onPressed,
-          child: label,
-        ),
+        icon != null
+            ? TextButton.icon(onPressed: onPressed, icon: icon, label: label)
+            : TextButton(onPressed: onPressed, child: label),
     };
   }
 }
@@ -130,9 +121,7 @@ Future<T> withBusyOverlay<T>(
   Future<T> Function() action, {
   String message = 'Working…',
 }) async {
-  final entry = OverlayEntry(
-    builder: (_) => _BusyOverlay(message: message),
-  );
+  final entry = OverlayEntry(builder: (_) => _BusyOverlay(message: message));
   Overlay.of(context, rootOverlay: true).insert(entry);
   try {
     return await action();

@@ -6,8 +6,7 @@
 library;
 
 /// Returns the start of day for a given date.
-DateTime startOfDay(DateTime date) =>
-    DateTime(date.year, date.month, date.day);
+DateTime startOfDay(DateTime date) => DateTime(date.year, date.month, date.day);
 
 /// Returns the end of day for a given date (23:59:59.999).
 DateTime endOfDay(DateTime date) =>
@@ -44,7 +43,8 @@ DateTime addMonths(DateTime date, int months) {
 }
 
 /// Whether [date] is strictly before today.
-bool isPast(DateTime date) => startOfDay(date).isBefore(startOfDay(DateTime.now()));
+bool isPast(DateTime date) =>
+    startOfDay(date).isBefore(startOfDay(DateTime.now()));
 
 /// Whether [date] is today or later.
 bool isTodayOrFuture(DateTime date) => !isPast(date);

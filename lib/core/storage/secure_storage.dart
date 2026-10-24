@@ -1,8 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class SecureStorage {
-  static final FlutterSecureStorage _storage =
-      const FlutterSecureStorage();
+  static final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
   /// Store a value securely
   Future<void> write({required String key, required String value}) async {

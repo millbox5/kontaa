@@ -50,28 +50,28 @@ class AuditLog {
   }
 
   factory AuditLog.fromMap(Map<String, Object?> map) => AuditLog(
-        id: readString(map, 'id'),
-        action: readString(map, 'action'),
-        entity: readString(map, 'entity'),
-        entityId: readString(map, 'entity_id'),
-        performedBy: readString(map, 'performed_by'),
-        performedAt: readDateTime(map, 'performed_at'),
-        summary: readString(map, 'summary'),
-        before: map['before'] == null ? null : readMap(map, 'before'),
-        after: map['after'] == null ? null : readMap(map, 'after'),
-        machineId: readString(map, 'machine_id'),
-      );
+    id: readString(map, 'id'),
+    action: readString(map, 'action'),
+    entity: readString(map, 'entity'),
+    entityId: readString(map, 'entity_id'),
+    performedBy: readString(map, 'performed_by'),
+    performedAt: readDateTime(map, 'performed_at'),
+    summary: readString(map, 'summary'),
+    before: map['before'] == null ? null : readMap(map, 'before'),
+    after: map['after'] == null ? null : readMap(map, 'after'),
+    machineId: readString(map, 'machine_id'),
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'action': action,
-        'entity': entity,
-        'entity_id': entityId,
-        'performed_by': performedBy,
-        'performed_at': encodeDateTime(performedAt),
-        'summary': summary,
-        'before': encodeJson(before),
-        'after': encodeJson(after),
-        'machine_id': machineId,
-      };
+    'id': id,
+    'action': action,
+    'entity': entity,
+    'entity_id': entityId,
+    'performed_by': performedBy,
+    'performed_at': encodeDateTime(performedAt),
+    'summary': summary,
+    'before': encodeJson(before),
+    'after': encodeJson(after),
+    'machine_id': machineId,
+  };
 }

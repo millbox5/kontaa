@@ -17,10 +17,10 @@ class StockTakeDao extends BaseDao<StockTake> {
     StockTakeLineDao? lineDao,
     MovementDao? movementDao,
     Uuid? uuid,
-  })  : lines = lineDao ?? StockTakeLineDao(db, outbox),
-        movements = movementDao ?? MovementDao(db, outbox),
-        _uuid = uuid ?? const Uuid(),
-        super(table: 'stock_takes', syncPriority: 4);
+  }) : lines = lineDao ?? StockTakeLineDao(db, outbox),
+       movements = movementDao ?? MovementDao(db, outbox),
+       _uuid = uuid ?? const Uuid(),
+       super(table: 'stock_takes', syncPriority: 4);
 
   final StockTakeLineDao lines;
   final MovementDao movements;
@@ -65,8 +65,7 @@ class StockTakeDao extends BaseDao<StockTake> {
     }
     args.add(limit);
 
-    return raw(
-      '''
+    return raw('''
       SELECT
         t.*,
         s.name AS store_name,
@@ -82,9 +81,7 @@ class StockTakeDao extends BaseDao<StockTake> {
       WHERE ${clauses.join(' AND ')}
       ORDER BY t.taken_at DESC
       LIMIT ?
-      ''',
-      args,
-    );
+      ''', args);
   }
 
   /// Opens a new count sheet for [storeId], pre-filled with the ledger values.
@@ -153,18 +150,20 @@ class StockTakeDao extends BaseDao<StockTake> {
   Future<void> setCounted(String lineId, int counted) async {
     final line = await lines.findById(lineId);
     if (line == null) return;
-    await lines.save(StockTakeLine(
-      id: line.id,
-      stockTakeId: line.stockTakeId,
-      itemId: line.itemId,
-      systemQuantity: line.systemQuantity,
-      countedQuantity: counted,
-      note: line.note,
-      createdAt: line.createdAt,
-      updatedAt: DateTime.now().toUtc(),
-      syncState: line.syncState,
-      remoteId: line.remoteId,
-    ));
+    await lines.save(
+      StockTakeLine(
+        id: line.id,
+        stockTakeId: line.stockTakeId,
+        itemId: line.itemId,
+        systemQuantity: line.systemQuantity,
+        countedQuantity: counted,
+        note: line.note,
+        createdAt: line.createdAt,
+        updatedAt: DateTime.now().toUtc(),
+        syncState: line.syncState,
+        remoteId: line.remoteId,
+      ),
+    );
   }
 
   /// Closes the count, writing one adjustment movement per non-zero variance.
@@ -245,7 +244,7 @@ class StockTakeDao extends BaseDao<StockTake> {
 /// Individual counted lines.
 class StockTakeLineDao extends BaseDao<StockTakeLine> {
   StockTakeLineDao(super.db, super.outbox)
-      : super(table: 'stock_take_lines', syncPriority: 4);
+    : super(table: 'stock_take_lines', syncPriority: 4);
 
   @override
   StockTakeLine fromMap(Map<String, Object?> map) => StockTakeLine.fromMap(map);
@@ -254,14 +253,14 @@ class StockTakeLineDao extends BaseDao<StockTakeLine> {
   Map<String, Object?> toMap(StockTakeLine entity) => entity.toMap();
 
   Future<List<StockTakeLine>> forStockTake(String stockTakeId) => findAll(
-        where: 'stock_take_id = ?',
-        whereArgs: [stockTakeId],
-        orderBy: 'created_at ASC',
-      );
+    where: 'stock_take_id = ?',
+    whereArgs: [stockTakeId],
+    orderBy: 'created_at ASC',
+  );
 
   /// Lines whose counted quantity differs from the ledger, largest first.
   Future<List<Map<String, Object?>>> variances(String stockTakeId) => raw(
-        '''
+    '''
         SELECT l.*, i.name AS item_name, i.code AS item_code,
                (l.counted_quantity - l.system_quantity) AS variance
         FROM stock_take_lines l
@@ -270,6 +269,6 @@ class StockTakeLineDao extends BaseDao<StockTakeLine> {
           AND l.counted_quantity <> l.system_quantity
         ORDER BY ABS(l.counted_quantity - l.system_quantity) DESC
         ''',
-        [stockTakeId],
-      );
+    [stockTakeId],
+  );
 }

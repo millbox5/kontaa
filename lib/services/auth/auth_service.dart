@@ -8,8 +8,7 @@ import '../../core/security/password_hasher.dart';
 class AuthResult {
   const AuthResult._(this.user, this.role, this.message);
 
-  const AuthResult.success(AppUser user, Role role)
-      : this._(user, role, null);
+  const AuthResult.success(AppUser user, Role role) : this._(user, role, null);
 
   const AuthResult.failure(String message) : this._(null, null, message);
 
@@ -129,16 +128,16 @@ class AuthService {
 
     if (await data.school.current() == null) {
       await data.school.create(
-          name: name,
-          code: schoolCodeFor(name),
-          type: schoolType,
-          district: '',
-          sector: '',
-          cell: '',
-          village: '',
-          phone: '',
-          email: '',
-          headTeacherName: fullName.trim(),
+        name: name,
+        code: schoolCodeFor(name),
+        type: schoolType,
+        district: '',
+        sector: '',
+        cell: '',
+        village: '',
+        phone: '',
+        email: '',
+        headTeacherName: fullName.trim(),
         academicYear: currentAcademicYear(),
         isConfigured: true,
       );

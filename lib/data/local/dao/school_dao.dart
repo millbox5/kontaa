@@ -102,11 +102,10 @@ class SchoolDao {
   Future<OnboardingProgress> markStepComplete(String step) async {
     final progress = (await onboardingProgress()).complete(step);
     final handle = await _handle;
-    await handle.insert(
-      'onboarding_progress',
-      {'id': 1, ...progress.toMap()},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await handle.insert('onboarding_progress', {
+      'id': 1,
+      ...progress.toMap(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
     return progress;
   }
 
@@ -169,15 +168,11 @@ class SchoolDao {
 
   Future<void> putSetting(String key, String value) async {
     final handle = await _handle;
-    await handle.insert(
-      'app_settings',
-      {
-        'key': key,
-        'value': value,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await handle.insert('app_settings', {
+      'key': key,
+      'value': value,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<Map<String, String>> allSettings() async {

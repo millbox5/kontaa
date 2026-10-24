@@ -7,7 +7,11 @@ library;
 
 import 'dart:convert';
 
-String readString(Map<String, Object?> map, String key, {String fallback = ''}) {
+String readString(
+  Map<String, Object?> map,
+  String key, {
+  String fallback = '',
+}) {
   final value = map[key];
   if (value == null) return fallback;
   if (value is String) return value;
@@ -63,8 +67,11 @@ bool readBool(Map<String, Object?> map, String key, {bool fallback = false}) {
 }
 
 /// Accepts ISO-8601 text, epoch milliseconds (int) or epoch seconds.
-DateTime readDateTime(Map<String, Object?> map, String key,
-    {DateTime? fallback}) {
+DateTime readDateTime(
+  Map<String, Object?> map,
+  String key, {
+  DateTime? fallback,
+}) {
   final parsed = readDateTimeOrNull(map, key);
   return parsed ?? fallback ?? DateTime.fromMillisecondsSinceEpoch(0);
 }
@@ -100,7 +107,11 @@ List<String> readStringList(Map<String, Object?> map, String key) {
   if (value is String && value.isNotEmpty) {
     final decoded = _tryDecode(value);
     if (decoded is List) return decoded.map((e) => e.toString()).toList();
-    return value.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    return value
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
   }
   return const [];
 }

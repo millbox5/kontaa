@@ -13,12 +13,7 @@ import '../sync_target.dart';
 /// matching change in the [SyncOutbox]. Either both land or neither does, which
 /// is what makes the offline queue trustworthy.
 abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
-  BaseDao(
-    this.db,
-    this.outbox, {
-    required this.table,
-    this.syncPriority = 5,
-  });
+  BaseDao(this.db, this.outbox, {required this.table, this.syncPriority = 5});
 
   final LocalDatabase db;
   final SyncOutbox outbox;
@@ -46,12 +41,10 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
 
   /// Inserts or updates a record and queues it for sync.
   Future<void> save(T entity, {DatabaseExecutor? executor}) async {
-    final operation =
-        entity.remoteId == null ? SyncOperation.create : SyncOperation.update;
-    final row = {
-      ...toMap(entity),
-      'sync_state': SyncState.pending.storageKey,
-    };
+    final operation = entity.remoteId == null
+        ? SyncOperation.create
+        : SyncOperation.update;
+    final row = {...toMap(entity), 'sync_state': SyncState.pending.storageKey};
 
     await _inTransaction(executor, (exec) async {
       await exec.insert(
@@ -71,7 +64,10 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
   }
 
   /// Inserts several records in a single transaction.
-  Future<void> saveAll(Iterable<T> entities, {DatabaseExecutor? executor}) async {
+  Future<void> saveAll(
+    Iterable<T> entities, {
+    DatabaseExecutor? executor,
+  }) async {
     final list = entities.toList(growable: false);
     if (list.isEmpty) return;
     await _inTransaction(executor, (exec) async {
@@ -127,8 +123,9 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
         entity: table,
         entityId: id,
         // A row the server never saw is still a create.
-        operation:
-            entity.remoteId == null ? SyncOperation.create : SyncOperation.update,
+        operation: entity.remoteId == null
+            ? SyncOperation.create
+            : SyncOperation.update,
         payload: remotePayload(entity),
         priority: syncPriority,
         executor: exec,
@@ -155,7 +152,9 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     final handle = await db.database;
     final rows = await handle.query(
       table,
-      where: includeDeleted ? '$column = ?' : '$column = ? AND deleted_at IS NULL',
+      where: includeDeleted
+          ? '$column = ?'
+          : '$column = ? AND deleted_at IS NULL',
       whereArgs: [value],
       limit: 1,
     );
@@ -214,7 +213,8 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     final row = rows.single;
     return LocalRecordState(
       syncState: SyncState.fromStorage(row['sync_state'] as String? ?? ''),
-      updatedAt: DateTime.tryParse(row['updated_at'] as String? ?? '') ??
+      updatedAt:
+          DateTime.tryParse(row['updated_at'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       isDeleted: row['deleted_at'] != null,
     );
@@ -226,10 +226,7 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     final handle = await db.database;
     await handle.update(
       table,
-      {
-        'sync_state': SyncState.synced.storageKey,
-        'remote_id': remoteId,
-      },
+      {'sync_state': SyncState.synced.storageKey, 'remote_id': remoteId},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -258,7 +255,8 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     final exec = executor ?? await db.database;
     final payload = <String, Object?>{
       ...row,
-      'sync_state': (row['sync_state'] as String?) ?? SyncState.synced.storageKey,
+      'sync_state':
+          (row['sync_state'] as String?) ?? SyncState.synced.storageKey,
     };
     final id = payload['id'];
 
@@ -329,7 +327,8 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
   }) async {
     Future<void> work(DatabaseExecutor e) async {
       await e.execute('PRAGMA defer_foreign_keys = ON');
-      for (final (childTable, column) in _childReferences[table] ?? const <(String, String)>[]) {
+      for (final (childTable, column)
+          in _childReferences[table] ?? const <(String, String)>[]) {
         await e.update(
           childTable,
           {column: newId},
@@ -374,17 +373,16 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
       ('stock_movements', 'destination_store_id'),
       ('stock_takes', 'store_id'),
     ],
-    'suppliers': [
-      ('items', 'supplier_id'),
-      ('stock_movements', 'supplier_id'),
-    ],
+    'suppliers': [('items', 'supplier_id'), ('stock_movements', 'supplier_id')],
     'requisitions': [('requisition_lines', 'requisition_id')],
     'stock_takes': [('stock_take_lines', 'stock_take_id')],
   };
 
   static String _combineWithAlive(String? where, bool includeDeleted) {
     if (includeDeleted) return where ?? '1 = 1';
-    return where == null ? 'deleted_at IS NULL' : '($where) AND deleted_at IS NULL';
+    return where == null
+        ? 'deleted_at IS NULL'
+        : '($where) AND deleted_at IS NULL';
   }
 
   /// Runs [work] in the caller's transaction, or opens one if there is none.

@@ -25,7 +25,10 @@ class DatabaseException extends AppException {
 }
 
 class NetworkException extends AppException {
-  const NetworkException([super.message = 'No internet connection', super.code]);
+  const NetworkException([
+    super.message = 'No internet connection',
+    super.code,
+  ]);
 }
 
 class CacheException extends AppException {

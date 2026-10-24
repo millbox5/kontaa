@@ -48,7 +48,8 @@ class Requisition extends SyncableEntity {
   int get totalApproved =>
       lines.fold(0, (sum, line) => sum + line.quantityApproved);
 
-  int get totalIssued => lines.fold(0, (sum, line) => sum + line.quantityIssued);
+  int get totalIssued =>
+      lines.fold(0, (sum, line) => sum + line.quantityIssued);
 
   /// A requisition can only be sent once it has at least one line.
   bool get canSubmit => status == RequisitionStatus.draft && lines.isNotEmpty;
@@ -61,44 +62,43 @@ class Requisition extends SyncableEntity {
   factory Requisition.fromMap(
     Map<String, Object?> map, {
     List<RequisitionLine> lines = const [],
-  }) =>
-      Requisition(
-        id: readString(map, 'id'),
-        code: readString(map, 'code'),
-        department: readString(map, 'department'),
-        requestedBy: readString(map, 'requested_by'),
-        requestedAt: readDateTime(map, 'requested_at'),
-        status: RequisitionStatus.fromStorage(readString(map, 'status')),
-        purpose: readString(map, 'purpose'),
-        storeId: readString(map, 'store_id'),
-        approvedBy: readStringOrNull(map, 'approved_by'),
-        approvedAt: readDateTimeOrNull(map, 'approved_at'),
-        rejectionReason: readStringOrNull(map, 'rejection_reason'),
-        fulfilledAt: readDateTimeOrNull(map, 'fulfilled_at'),
-        fulfilledBy: readStringOrNull(map, 'fulfilled_by'),
-        lines: lines,
-        createdAt: readDateTime(map, 'created_at'),
-        updatedAt: readDateTime(map, 'updated_at'),
-        deletedAt: readDateTimeOrNull(map, 'deleted_at'),
-        syncState: SyncState.fromStorage(readString(map, 'sync_state')),
-        remoteId: readIntOrNull(map, 'remote_id'),
-      );
+  }) => Requisition(
+    id: readString(map, 'id'),
+    code: readString(map, 'code'),
+    department: readString(map, 'department'),
+    requestedBy: readString(map, 'requested_by'),
+    requestedAt: readDateTime(map, 'requested_at'),
+    status: RequisitionStatus.fromStorage(readString(map, 'status')),
+    purpose: readString(map, 'purpose'),
+    storeId: readString(map, 'store_id'),
+    approvedBy: readStringOrNull(map, 'approved_by'),
+    approvedAt: readDateTimeOrNull(map, 'approved_at'),
+    rejectionReason: readStringOrNull(map, 'rejection_reason'),
+    fulfilledAt: readDateTimeOrNull(map, 'fulfilled_at'),
+    fulfilledBy: readStringOrNull(map, 'fulfilled_by'),
+    lines: lines,
+    createdAt: readDateTime(map, 'created_at'),
+    updatedAt: readDateTime(map, 'updated_at'),
+    deletedAt: readDateTimeOrNull(map, 'deleted_at'),
+    syncState: SyncState.fromStorage(readString(map, 'sync_state')),
+    remoteId: readIntOrNull(map, 'remote_id'),
+  );
 
   Map<String, Object?> toMap() => {
-        ...baseToMap(),
-        'code': code,
-        'department': department,
-        'requested_by': requestedBy,
-        'requested_at': encodeDateTime(requestedAt),
-        'status': status.storageKey,
-        'purpose': purpose,
-        'store_id': storeId,
-        'approved_by': approvedBy,
-        'approved_at': encodeDateTimeOrNull(approvedAt),
-        'rejection_reason': rejectionReason,
-        'fulfilled_at': encodeDateTimeOrNull(fulfilledAt),
-        'fulfilled_by': fulfilledBy,
-      };
+    ...baseToMap(),
+    'code': code,
+    'department': department,
+    'requested_by': requestedBy,
+    'requested_at': encodeDateTime(requestedAt),
+    'status': status.storageKey,
+    'purpose': purpose,
+    'store_id': storeId,
+    'approved_by': approvedBy,
+    'approved_at': encodeDateTimeOrNull(approvedAt),
+    'rejection_reason': rejectionReason,
+    'fulfilled_at': encodeDateTimeOrNull(fulfilledAt),
+    'fulfilled_by': fulfilledBy,
+  };
 
   Requisition copyWith({
     String? code,
@@ -118,28 +118,27 @@ class Requisition extends SyncableEntity {
     DateTime? deletedAt,
     SyncState? syncState,
     int? remoteId,
-  }) =>
-      Requisition(
-        id: id,
-        code: code ?? this.code,
-        department: department ?? this.department,
-        requestedBy: requestedBy ?? this.requestedBy,
-        requestedAt: requestedAt ?? this.requestedAt,
-        status: status ?? this.status,
-        purpose: purpose ?? this.purpose,
-        storeId: storeId ?? this.storeId,
-        approvedBy: approvedBy ?? this.approvedBy,
-        approvedAt: approvedAt ?? this.approvedAt,
-        rejectionReason: rejectionReason ?? this.rejectionReason,
-        fulfilledAt: fulfilledAt ?? this.fulfilledAt,
-        fulfilledBy: fulfilledBy ?? this.fulfilledBy,
-        lines: lines ?? this.lines,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        deletedAt: deletedAt ?? this.deletedAt,
-        syncState: syncState ?? this.syncState,
-        remoteId: remoteId ?? this.remoteId,
-      );
+  }) => Requisition(
+    id: id,
+    code: code ?? this.code,
+    department: department ?? this.department,
+    requestedBy: requestedBy ?? this.requestedBy,
+    requestedAt: requestedAt ?? this.requestedAt,
+    status: status ?? this.status,
+    purpose: purpose ?? this.purpose,
+    storeId: storeId ?? this.storeId,
+    approvedBy: approvedBy ?? this.approvedBy,
+    approvedAt: approvedAt ?? this.approvedAt,
+    rejectionReason: rejectionReason ?? this.rejectionReason,
+    fulfilledAt: fulfilledAt ?? this.fulfilledAt,
+    fulfilledBy: fulfilledBy ?? this.fulfilledBy,
+    lines: lines ?? this.lines,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt ?? this.deletedAt,
+    syncState: syncState ?? this.syncState,
+    remoteId: remoteId ?? this.remoteId,
+  );
 }
 
 /// One requested item inside a [Requisition].
@@ -175,29 +174,29 @@ class RequisitionLine extends SyncableEntity {
   bool get isFullyIssued => quantityIssued >= quantityApproved;
 
   factory RequisitionLine.fromMap(Map<String, Object?> map) => RequisitionLine(
-        id: readString(map, 'id'),
-        requisitionId: readString(map, 'requisition_id'),
-        itemId: readString(map, 'item_id'),
-        quantityRequested: readInt(map, 'quantity_requested'),
-        quantityApproved: readInt(map, 'quantity_approved'),
-        quantityIssued: readInt(map, 'quantity_issued'),
-        note: readString(map, 'note'),
-        createdAt: readDateTime(map, 'created_at'),
-        updatedAt: readDateTime(map, 'updated_at'),
-        deletedAt: readDateTimeOrNull(map, 'deleted_at'),
-        syncState: SyncState.fromStorage(readString(map, 'sync_state')),
-        remoteId: readIntOrNull(map, 'remote_id'),
-      );
+    id: readString(map, 'id'),
+    requisitionId: readString(map, 'requisition_id'),
+    itemId: readString(map, 'item_id'),
+    quantityRequested: readInt(map, 'quantity_requested'),
+    quantityApproved: readInt(map, 'quantity_approved'),
+    quantityIssued: readInt(map, 'quantity_issued'),
+    note: readString(map, 'note'),
+    createdAt: readDateTime(map, 'created_at'),
+    updatedAt: readDateTime(map, 'updated_at'),
+    deletedAt: readDateTimeOrNull(map, 'deleted_at'),
+    syncState: SyncState.fromStorage(readString(map, 'sync_state')),
+    remoteId: readIntOrNull(map, 'remote_id'),
+  );
 
   Map<String, Object?> toMap() => {
-        ...baseToMap(),
-        'requisition_id': requisitionId,
-        'item_id': itemId,
-        'quantity_requested': quantityRequested,
-        'quantity_approved': quantityApproved,
-        'quantity_issued': quantityIssued,
-        'note': note,
-      };
+    ...baseToMap(),
+    'requisition_id': requisitionId,
+    'item_id': itemId,
+    'quantity_requested': quantityRequested,
+    'quantity_approved': quantityApproved,
+    'quantity_issued': quantityIssued,
+    'note': note,
+  };
 
   RequisitionLine copyWith({
     int? quantityRequested,
@@ -208,19 +207,18 @@ class RequisitionLine extends SyncableEntity {
     DateTime? deletedAt,
     SyncState? syncState,
     int? remoteId,
-  }) =>
-      RequisitionLine(
-        id: id,
-        requisitionId: requisitionId,
-        itemId: itemId,
-        quantityRequested: quantityRequested ?? this.quantityRequested,
-        quantityApproved: quantityApproved ?? this.quantityApproved,
-        quantityIssued: quantityIssued ?? this.quantityIssued,
-        note: note ?? this.note,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        deletedAt: deletedAt ?? this.deletedAt,
-        syncState: syncState ?? this.syncState,
-        remoteId: remoteId ?? this.remoteId,
-      );
+  }) => RequisitionLine(
+    id: id,
+    requisitionId: requisitionId,
+    itemId: itemId,
+    quantityRequested: quantityRequested ?? this.quantityRequested,
+    quantityApproved: quantityApproved ?? this.quantityApproved,
+    quantityIssued: quantityIssued ?? this.quantityIssued,
+    note: note ?? this.note,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt ?? this.deletedAt,
+    syncState: syncState ?? this.syncState,
+    remoteId: remoteId ?? this.remoteId,
+  );
 }

@@ -9,8 +9,8 @@ import 'base_dao.dart';
 /// foreign keys.
 class RequisitionDao extends BaseDao<Requisition> {
   RequisitionDao(super.db, super.outbox, {RequisitionLineDao? lineDao})
-      : lines = lineDao ?? RequisitionLineDao(db, outbox),
-        super(table: 'requisitions', syncPriority: 3);
+    : lines = lineDao ?? RequisitionLineDao(db, outbox),
+      super(table: 'requisitions', syncPriority: 3);
 
   final RequisitionLineDao lines;
 
@@ -86,8 +86,7 @@ class RequisitionDao extends BaseDao<Requisition> {
     }
     args.add(limit);
 
-    return raw(
-      '''
+    return raw('''
       SELECT
         r.*,
         u.full_name AS requester_name,
@@ -104,30 +103,24 @@ class RequisitionDao extends BaseDao<Requisition> {
       WHERE ${clauses.join(' AND ')}
       ORDER BY r.requested_at DESC
       LIMIT ?
-      ''',
-      args,
-    );
+      ''', args);
   }
 
   Future<List<Requisition>> openForRequester(String userId) => findAll(
-        where: "requested_by = ? AND status IN ('draft', 'submitted', 'approved')",
-        whereArgs: [userId],
-        orderBy: 'requested_at DESC',
-      );
+    where: "requested_by = ? AND status IN ('draft', 'submitted', 'approved')",
+    whereArgs: [userId],
+    orderBy: 'requested_at DESC',
+  );
 
-  Future<List<Requisition>> awaitingApproval() => findAll(
-        where: "status = 'submitted'",
-        orderBy: 'requested_at ASC',
-      );
+  Future<List<Requisition>> awaitingApproval() =>
+      findAll(where: "status = 'submitted'", orderBy: 'requested_at ASC');
 
   /// Counts per status, used by the requisition board.
   Future<Map<RequisitionStatus, int>> countsByStatus() async {
-    final rows = await raw(
-      '''
+    final rows = await raw('''
       SELECT status, COUNT(*) AS total FROM requisitions
       WHERE deleted_at IS NULL GROUP BY status
-      ''',
-    );
+      ''');
     return {
       for (final row in rows)
         RequisitionStatus.fromStorage(row['status']! as String):
@@ -193,15 +186,16 @@ class RequisitionDao extends BaseDao<Requisition> {
   List<RequisitionLine> linesWithApprovals(
     Requisition requisition,
     Map<String, int> approvedQuantities,
-  ) =>
-      [
-        for (final line in requisition.lines)
-          line.copyWith(
-            quantityApproved: ((approvedQuantities[line.id] ??
-                        line.quantityRequested)
-                    .clamp(0, line.quantityRequested)),
-          ),
-      ];
+  ) => [
+    for (final line in requisition.lines)
+      line.copyWith(
+        quantityApproved:
+            ((approvedQuantities[line.id] ?? line.quantityRequested).clamp(
+              0,
+              line.quantityRequested,
+            )),
+      ),
+  ];
 
   /// submitted -> rejected.
   Future<Requisition> reject(
@@ -235,7 +229,9 @@ class RequisitionDao extends BaseDao<Requisition> {
       throw StateError('Requisition $id does not exist');
     }
     if (requisition.status.isFinal) {
-      throw StateError('A ${requisition.status.label} requisition cannot be cancelled');
+      throw StateError(
+        'A ${requisition.status.label} requisition cannot be cancelled',
+      );
     }
     final updated = requisition.copyWith(
       status: RequisitionStatus.cancelled,
@@ -270,8 +266,9 @@ class RequisitionDao extends BaseDao<Requisition> {
           line,
     ];
 
-    final fullyIssued =
-        lines.every((line) => line.quantityIssued >= line.quantityApproved);
+    final fullyIssued = lines.every(
+      (line) => line.quantityIssued >= line.quantityApproved,
+    );
 
     final updated = requisition.copyWith(
       lines: lines,
@@ -305,7 +302,7 @@ class RequisitionDao extends BaseDao<Requisition> {
 /// Individual requisition lines.
 class RequisitionLineDao extends BaseDao<RequisitionLine> {
   RequisitionLineDao(super.db, super.outbox)
-      : super(table: 'requisition_lines', syncPriority: 3);
+    : super(table: 'requisition_lines', syncPriority: 3);
 
   @override
   RequisitionLine fromMap(Map<String, Object?> map) =>
@@ -318,16 +315,17 @@ class RequisitionLineDao extends BaseDao<RequisitionLine> {
   Future<void> setApproved(String lineId, int quantity) async {
     final line = await findById(lineId);
     if (line == null) return;
-    await save(line.copyWith(
-      quantityApproved: quantity.clamp(0, line.quantityRequested),
-      updatedAt: DateTime.now().toUtc(),
-    ));
+    await save(
+      line.copyWith(
+        quantityApproved: quantity.clamp(0, line.quantityRequested),
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
   }
 
-  Future<List<RequisitionLine>> forRequisition(String requisitionId) =>
-      findAll(
-        where: 'requisition_id = ?',
-        whereArgs: [requisitionId],
-        orderBy: 'created_at ASC',
-      );
+  Future<List<RequisitionLine>> forRequisition(String requisitionId) => findAll(
+    where: 'requisition_id = ?',
+    whereArgs: [requisitionId],
+    orderBy: 'created_at ASC',
+  );
 }

@@ -77,8 +77,12 @@ class AuditDao {
       summary: changed.isEmpty
           ? '${entityLabel(entity)} $action'
           : '${entityLabel(entity)}: ${changed.keys.join(', ')}',
-      before: changed.isEmpty ? null : {for (final k in changed.keys) k: before[k]},
-      after: changed.isEmpty ? null : {for (final k in changed.keys) k: after[k]},
+      before: changed.isEmpty
+          ? null
+          : {for (final k in changed.keys) k: before[k]},
+      after: changed.isEmpty
+          ? null
+          : {for (final k in changed.keys) k: after[k]},
       machineId: machineId,
     );
   }
@@ -206,13 +210,16 @@ class AuditDao {
         .toUtc()
         .subtract(Duration(days: days))
         .toIso8601String();
-    return _raw('''
+    return _raw(
+      '''
       SELECT action, COUNT(*) AS total
       FROM audit_logs
       WHERE performed_at >= ?
       GROUP BY action
       ORDER BY total DESC
-      ''', [since]);
+      ''',
+      [since],
+    );
   }
 
   Future<List<Map<String, Object?>>> _raw(

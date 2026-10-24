@@ -33,10 +33,7 @@ class MachineIdentity {
 
   /// Human-readable label shown on the licence screen so a user can confirm
   /// they are activating the right computer.
-  static String describe({
-    String? hostName,
-    String? platform,
-  }) {
+  static String describe({String? hostName, String? platform}) {
     final os = platform ?? Platform.operatingSystem;
     final host = hostName ?? _hostName();
     return '$host ($os)';

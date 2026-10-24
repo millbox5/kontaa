@@ -6,8 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 ///
 /// Lives here rather than in the shell so a screen (the dashboard, say) can
 /// send the user somewhere else without importing the shell back.
-final shellDestinationProvider =
-    StateProvider<ShellDestination>((ref) => ShellDestination.dashboard);
+final shellDestinationProvider = StateProvider<ShellDestination>(
+  (ref) => ShellDestination.dashboard,
+);
 
 /// Every screen the shell can show, in sidebar order.
 ///
@@ -19,8 +20,7 @@ enum ShellDestination {
   inventory('Inventory', LucideIcons.box, 'inventory.view'),
   movements('Stock movements', LucideIcons.arrowLeftRight, 'stock.view'),
   suppliers('Suppliers', LucideIcons.store, 'suppliers.view'),
-  requisitions(
-      'Requisitions', LucideIcons.fileText, 'requisitions.view'),
+  requisitions('Requisitions', LucideIcons.fileText, 'requisitions.view'),
   reports('Reports', LucideIcons.chartBar, 'reports.view'),
   users('Users & roles', LucideIcons.users, 'users.view'),
   licence('Licence', LucideIcons.shieldCheck, 'licence.view'),
@@ -36,12 +36,11 @@ enum ShellDestination {
 
   /// Destinations that read and write stock, as opposed to administration.
   bool get isOperations => switch (this) {
-        ShellDestination.inventory ||
-        ShellDestination.movements ||
-        ShellDestination.suppliers ||
-        ShellDestination.requisitions ||
-        ShellDestination.reports =>
-          true,
-        _ => false,
-      };
+    ShellDestination.inventory ||
+    ShellDestination.movements ||
+    ShellDestination.suppliers ||
+    ShellDestination.requisitions ||
+    ShellDestination.reports => true,
+    _ => false,
+  };
 }

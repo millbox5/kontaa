@@ -77,20 +77,19 @@ class SyncTargetRegistry {
     required StockTakeDao stockTakes,
     required RoleDao roles,
     required UserDao users,
-  }) =>
-      SyncTargetRegistry(
-        categories: categories,
-        stores: stores,
-        items: items,
-        suppliers: suppliers,
-        movements: movements,
-        requisitions: requisitions,
-        requisitionLines: requisitions.lines,
-        stockTakes: stockTakes,
-        stockTakeLines: stockTakes.lines,
-        roles: roles,
-        users: users,
-      );
+  }) => SyncTargetRegistry(
+    categories: categories,
+    stores: stores,
+    items: items,
+    suppliers: suppliers,
+    movements: movements,
+    requisitions: requisitions,
+    requisitionLines: requisitions.lines,
+    stockTakes: stockTakes,
+    stockTakeLines: stockTakes.lines,
+    roles: roles,
+    users: users,
+  );
 
   final SyncTarget categories;
   final SyncTarget stores;
@@ -109,23 +108,23 @@ class SyncTargetRegistry {
   /// Master data precedes transactions: a movement must not arrive before the
   /// item it references, or the server's foreign keys reject it.
   List<SyncTarget> get pushOrder => [
-        categories,
-        stores,
-        items,
-        suppliers,
-        roles,
-        users,
-        requisitions,
-        requisitionLines,
-        stockTakes,
-        stockTakeLines,
-        movements,
-      ];
+    categories,
+    stores,
+    items,
+    suppliers,
+    roles,
+    users,
+    requisitions,
+    requisitionLines,
+    stockTakes,
+    stockTakeLines,
+    movements,
+  ];
 
   /// Entities the client accepts from the server.
   List<String> get pullEntities => [
-        for (final target in pushOrder) target.table,
-      ];
+    for (final target in pushOrder) target.table,
+  ];
 
   /// Entities applied in this order when a pulled page arrives.
   ///
@@ -134,18 +133,18 @@ class SyncTargetRegistry {
   /// This is the dependency order — roles before users, categories/stores/
   /// suppliers before items, and every parent before its lines and movements.
   List<String> get pullApplyOrder => [
-        roles.table,
-        categories.table,
-        stores.table,
-        suppliers.table,
-        items.table,
-        users.table,
-        requisitions.table,
-        stockTakes.table,
-        requisitionLines.table,
-        stockTakeLines.table,
-        movements.table,
-      ];
+    roles.table,
+    categories.table,
+    stores.table,
+    suppliers.table,
+    items.table,
+    users.table,
+    requisitions.table,
+    stockTakes.table,
+    requisitionLines.table,
+    stockTakeLines.table,
+    movements.table,
+  ];
 
   /// Lookup by wire name.
   SyncTarget? operator [](String entity) {
@@ -156,6 +155,6 @@ class SyncTargetRegistry {
   }
 
   Map<String, SyncTarget> get byTable => {
-        for (final target in pushOrder) target.table: target,
-      };
+    for (final target in pushOrder) target.table: target,
+  };
 }

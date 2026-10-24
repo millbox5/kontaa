@@ -98,48 +98,48 @@ class School {
   }
 
   factory School.fromMap(Map<String, Object?> map) => School(
-        id: readString(map, 'id'),
-        name: readString(map, 'name'),
-        code: readString(map, 'code'),
-        type: SchoolType.fromStorage(readString(map, 'type', fallback: 'primary')),
-        district: readString(map, 'district'),
-        sector: readString(map, 'sector'),
-        cell: readString(map, 'cell'),
-        village: readString(map, 'village'),
-        phone: readString(map, 'phone'),
-        email: readString(map, 'email'),
-        headTeacherName: readString(map, 'head_teacher_name'),
-        academicYear: readString(map, 'academic_year'),
-        currency: readString(map, 'currency', fallback: 'RWF'),
-        motto: readString(map, 'motto'),
-        address: readString(map, 'address'),
-        logoPath: readStringOrNull(map, 'logo_path'),
-        isConfigured: readBool(map, 'is_configured'),
-        createdAt: readDateTime(map, 'created_at'),
-        updatedAt: readDateTime(map, 'updated_at'),
-      );
+    id: readString(map, 'id'),
+    name: readString(map, 'name'),
+    code: readString(map, 'code'),
+    type: SchoolType.fromStorage(readString(map, 'type', fallback: 'primary')),
+    district: readString(map, 'district'),
+    sector: readString(map, 'sector'),
+    cell: readString(map, 'cell'),
+    village: readString(map, 'village'),
+    phone: readString(map, 'phone'),
+    email: readString(map, 'email'),
+    headTeacherName: readString(map, 'head_teacher_name'),
+    academicYear: readString(map, 'academic_year'),
+    currency: readString(map, 'currency', fallback: 'RWF'),
+    motto: readString(map, 'motto'),
+    address: readString(map, 'address'),
+    logoPath: readStringOrNull(map, 'logo_path'),
+    isConfigured: readBool(map, 'is_configured'),
+    createdAt: readDateTime(map, 'created_at'),
+    updatedAt: readDateTime(map, 'updated_at'),
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'code': code,
-        'type': type.storageKey,
-        'district': district,
-        'sector': sector,
-        'cell': cell,
-        'village': village,
-        'phone': phone,
-        'email': email,
-        'head_teacher_name': headTeacherName,
-        'academic_year': academicYear,
-        'currency': currency,
-        'motto': motto,
-        'address': address,
-        'logo_path': logoPath,
-        'is_configured': isConfigured ? 1 : 0,
-        'created_at': encodeDateTime(createdAt),
-        'updated_at': encodeDateTime(updatedAt),
-      };
+    'id': id,
+    'name': name,
+    'code': code,
+    'type': type.storageKey,
+    'district': district,
+    'sector': sector,
+    'cell': cell,
+    'village': village,
+    'phone': phone,
+    'email': email,
+    'head_teacher_name': headTeacherName,
+    'academic_year': academicYear,
+    'currency': currency,
+    'motto': motto,
+    'address': address,
+    'logo_path': logoPath,
+    'is_configured': isConfigured ? 1 : 0,
+    'created_at': encodeDateTime(createdAt),
+    'updated_at': encodeDateTime(updatedAt),
+  };
 
   Map<String, Object?> toJson() => toMap();
 }
@@ -156,9 +156,9 @@ class OnboardingProgress {
   });
 
   const OnboardingProgress.empty()
-      : completedSteps = const <String>{},
-        currentStep = 0,
-        startedAt = null;
+    : completedSteps = const <String>{},
+      currentStep = 0,
+      startedAt = null;
 
   final Set<String> completedSteps;
   final int currentStep;
@@ -172,11 +172,13 @@ class OnboardingProgress {
   }
 
   OnboardingProgress complete(String stepKey) => OnboardingProgress(
-        completedSteps: {...completedSteps, stepKey},
-        currentStep: (OnboardingSteps.indexOf(stepKey) + 1)
-            .clamp(0, OnboardingSteps.ordered.length),
-        startedAt: startedAt ?? DateTime.now(),
-      );
+    completedSteps: {...completedSteps, stepKey},
+    currentStep: (OnboardingSteps.indexOf(stepKey) + 1).clamp(
+      0,
+      OnboardingSteps.ordered.length,
+    ),
+    startedAt: startedAt ?? DateTime.now(),
+  );
 
   factory OnboardingProgress.fromMap(Map<String, Object?> map) =>
       OnboardingProgress(
@@ -186,10 +188,10 @@ class OnboardingProgress {
       );
 
   Map<String, Object?> toMap() => {
-        'completed_steps': completedSteps.toList()..sort(),
-        'current_step': currentStep,
-        'started_at': encodeDateTimeOrNull(startedAt),
-      };
+    'completed_steps': completedSteps.toList()..sort(),
+    'current_step': currentStep,
+    'started_at': encodeDateTimeOrNull(startedAt),
+  };
 }
 
 /// The ordered onboarding steps, each backed by a single screen.

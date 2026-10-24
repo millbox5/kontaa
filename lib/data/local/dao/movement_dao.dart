@@ -9,7 +9,7 @@ import 'inventory_dao.dart';
 /// the movements, which is why every method here is a query over one table.
 class MovementDao extends BaseDao<StockMovement> {
   MovementDao(super.db, super.outbox)
-      : super(table: 'stock_movements', syncPriority: 2);
+    : super(table: 'stock_movements', syncPriority: 2);
 
   @override
   StockMovement fromMap(Map<String, Object?> map) => StockMovement.fromMap(map);
@@ -93,17 +93,17 @@ class MovementDao extends BaseDao<StockMovement> {
   /// Movements awaiting approval, so they can be excluded from on-hand figures
   /// until someone signs them off.
   Future<List<StockMovement>> pendingApproval() => findAll(
-        where: "type IN ('disposal', 'adjustment') AND approved_at IS NULL",
-        orderBy: 'occurred_at DESC',
-      );
+    where: "type IN ('disposal', 'adjustment') AND approved_at IS NULL",
+    orderBy: 'occurred_at DESC',
+  );
 
   /// Movements recorded against one requisition, used when issuing partial
   /// quantities against approved lines.
   Future<List<StockMovement>> forRequisition(String requisitionId) => findAll(
-        where: 'requisition_id = ?',
-        whereArgs: [requisitionId],
-        orderBy: 'occurred_at ASC',
-      );
+    where: 'requisition_id = ?',
+    whereArgs: [requisitionId],
+    orderBy: 'occurred_at ASC',
+  );
 
   /// Total already issued for a requisition line.
   Future<int> issuedQuantity(String requisitionId, String itemId) async {
@@ -122,11 +122,13 @@ class MovementDao extends BaseDao<StockMovement> {
   Future<void> approve(String movementId, {required String approvedBy}) async {
     final movement = await findById(movementId);
     if (movement == null || movement.isApproved) return;
-    await save(movement.copyWith(
-      approvedBy: approvedBy,
-      approvedAt: DateTime.now().toUtc(),
-      updatedAt: DateTime.now().toUtc(),
-    ));
+    await save(
+      movement.copyWith(
+        approvedBy: approvedBy,
+        approvedAt: DateTime.now().toUtc(),
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
   }
 
   /// Current on-hand quantity for one item in one store.
@@ -144,14 +146,11 @@ class MovementDao extends BaseDao<StockMovement> {
 
   /// Value of everything held in a store, or the whole school when null.
   Future<double> stockValue({String? storeId}) async {
-    final rows = await raw(
-      '''
+    final rows = await raw('''
       SELECT IFNULL(SUM(quantity * ${ItemDao.stockEffectSql} * unit_cost), 0) AS value
       FROM stock_movements
       WHERE deleted_at IS NULL ${storeId == null ? '' : 'AND store_id = ?'}
-      ''',
-      storeId == null ? null : [storeId],
-    );
+      ''', storeId == null ? null : [storeId]);
     return (rows.single['value'] as num?)?.toDouble() ?? 0;
   }
 
@@ -161,10 +160,12 @@ class MovementDao extends BaseDao<StockMovement> {
     required DateTime to,
     String? storeId,
   }) {
-    final args = <Object?>[from.toUtc().toIso8601String(), to.toUtc().toIso8601String()];
+    final args = <Object?>[
+      from.toUtc().toIso8601String(),
+      to.toUtc().toIso8601String(),
+    ];
     if (storeId != null) args.add(storeId);
-    return raw(
-      '''
+    return raw('''
       SELECT
         substr(occurred_at, 1, 10) AS day,
         IFNULL(SUM(CASE WHEN type IN ('receipt', 'return_in') THEN quantity ELSE 0 END), 0) AS received,
@@ -175,9 +176,7 @@ class MovementDao extends BaseDao<StockMovement> {
         ${storeId == null ? '' : 'AND store_id = ?'}
       GROUP BY day
       ORDER BY day ASC
-      ''',
-      args,
-    );
+      ''', args);
   }
 
   /// Items issued most often, used by the consumption report.
@@ -186,7 +185,7 @@ class MovementDao extends BaseDao<StockMovement> {
     required DateTime to,
     int limit = 10,
   }) => raw(
-        '''
+    '''
         SELECT
           i.id   AS item_id,
           i.code AS item_code,
@@ -202,19 +201,15 @@ class MovementDao extends BaseDao<StockMovement> {
         ORDER BY quantity DESC
         LIMIT ?
         ''',
-        [
-          from.toUtc().toIso8601String(),
-          to.toUtc().toIso8601String(),
-          limit,
-        ],
-      );
+    [from.toUtc().toIso8601String(), to.toUtc().toIso8601String(), limit],
+  );
 
   /// Spend by supplier over a period.
   Future<List<Map<String, Object?>>> purchasesBySupplier({
     required DateTime from,
     required DateTime to,
   }) => raw(
-        '''
+    '''
         SELECT
           s.id   AS supplier_id,
           s.name AS supplier_name,
@@ -228,17 +223,19 @@ class MovementDao extends BaseDao<StockMovement> {
         GROUP BY s.id
         ORDER BY value DESC
         ''',
-        [from.toUtc().toIso8601String(), to.toUtc().toIso8601String()],
-      );
+    [from.toUtc().toIso8601String(), to.toUtc().toIso8601String()],
+  );
 
   /// Items at or below their reorder level, for the low-stock report and the
   /// dashboard warning card.
-  Future<List<Map<String, Object?>>> lowStock({String? storeId, int limit = 100}) {
+  Future<List<Map<String, Object?>>> lowStock({
+    String? storeId,
+    int limit = 100,
+  }) {
     final args = <Object?>[];
     if (storeId != null) args.add(storeId);
     args.add(limit);
-    return raw(
-      '''
+    return raw('''
       SELECT
         i.id AS item_id,
         i.code AS item_code,
@@ -258,14 +255,11 @@ class MovementDao extends BaseDao<StockMovement> {
       HAVING quantity <= i.reorder_level
       ORDER BY (quantity - i.reorder_level) ASC
       LIMIT ?
-      ''',
-      args,
-    );
+      ''', args);
   }
 
   /// Stock per category, for the stock distribution chart.
-  Future<List<Map<String, Object?>>> valueByCategory() => raw(
-        '''
+  Future<List<Map<String, Object?>>> valueByCategory() => raw('''
         SELECT
           c.id   AS category_id,
           c.name AS category_name,
@@ -277,8 +271,7 @@ class MovementDao extends BaseDao<StockMovement> {
         WHERE c.deleted_at IS NULL
         GROUP BY c.id
         ORDER BY value DESC
-        ''',
-      );
+        ''');
 
   Future<int> countInPeriod({
     required DateTime from,
@@ -291,11 +284,7 @@ class MovementDao extends BaseDao<StockMovement> {
       WHERE deleted_at IS NULL AND occurred_at >= ? AND occurred_at <= ?
         ${storeId == null ? '' : 'AND store_id = ?'}
       ''',
-      [
-        from.toUtc().toIso8601String(),
-        to.toUtc().toIso8601String(),
-        ?storeId,
-      ],
+      [from.toUtc().toIso8601String(), to.toUtc().toIso8601String(), ?storeId],
     );
     return (rows.single['total'] as num?)?.toInt() ?? 0;
   }

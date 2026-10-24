@@ -78,40 +78,43 @@ class DioClient {
     String path, {
     Map<String, dynamic>? query,
     Map<String, String>? headers,
-  }) async =>
-      _decode(await _send(
-        () => _dio.get<dynamic>(
-          path,
-          queryParameters: query,
-          options: headers == null ? null : Options(headers: headers),
-        ),
-      ));
+  }) async => _decode(
+    await _send(
+      () => _dio.get<dynamic>(
+        path,
+        queryParameters: query,
+        options: headers == null ? null : Options(headers: headers),
+      ),
+    ),
+  );
 
   Future<Map<String, Object?>> postJson(
     String path,
     Object? body, {
     Map<String, String>? headers,
-  }) async =>
-      _decode(await _send(
-        () => _dio.post<dynamic>(
-          path,
-          data: body,
-          options: headers == null ? null : Options(headers: headers),
-        ),
-      ));
+  }) async => _decode(
+    await _send(
+      () => _dio.post<dynamic>(
+        path,
+        data: body,
+        options: headers == null ? null : Options(headers: headers),
+      ),
+    ),
+  );
 
   Future<Map<String, Object?>> patchJson(
     String path,
     Object? body, {
     Map<String, String>? headers,
-  }) async =>
-      _decode(await _send(
-        () => _dio.patch<dynamic>(
-          path,
-          data: body,
-          options: headers == null ? null : Options(headers: headers),
-        ),
-      ));
+  }) async => _decode(
+    await _send(
+      () => _dio.patch<dynamic>(
+        path,
+        data: body,
+        options: headers == null ? null : Options(headers: headers),
+      ),
+    ),
+  );
 
   /// Streams a file to [savePath], reporting progress as it goes.
   ///
@@ -138,7 +141,9 @@ class DioClient {
   /// Callers get [NetworkException] for "try again later" and
   /// [ServerException] for "the server answered and said no", which is what the
   /// sync engine needs to choose between retrying and giving up.
-  Future<Response<dynamic>> _send(Future<Response<dynamic>> Function() request) async {
+  Future<Response<dynamic>> _send(
+    Future<Response<dynamic>> Function() request,
+  ) async {
     try {
       final response = await request();
       final status = response.statusCode ?? 0;
@@ -174,7 +179,8 @@ class DioClient {
       case DioExceptionType.badResponse:
         final status = error.response?.statusCode ?? 0;
         return ServerException(
-          _messageFrom(error.response) ?? 'The server returned an error ($status).',
+          _messageFrom(error.response) ??
+              'The server returned an error ($status).',
           status,
         );
       case DioExceptionType.unknown:
