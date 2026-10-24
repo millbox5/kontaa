@@ -1,11 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:rssms/core/config/constants.dart';
 import 'package:rssms/core/network/dio_client.dart';
 import 'package:rssms/core/theme/app_colors.dart';
 import 'package:rssms/features/auth/cloud_account_repository.dart';
 import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:rssms/features/sync/sync_controller.dart';
 import 'package:rssms/services/auth/auth_service.dart';
 import 'package:rssms/services/auth/cloud_auth_service.dart';
 import 'package:rssms/services/licence/licence_providers.dart';
@@ -16,12 +19,12 @@ final authServiceProvider = FutureProvider<AuthService>((ref) async {
   return AuthService(data);
 });
 
-/// Cloud sign-in: an emailed code that turns into an offline account.
+/// PocketBase sign-in: the school account that also carries sync.
 final cloudAccountRepositoryProvider =
     FutureProvider<CloudAccountRepository>((ref) async {
   final data = await ref.watch(appDataProvider.future);
   final config = ref.watch(appConfigProvider);
-  final client = DioClient(config: config, timeout: const Duration(seconds: 10));
+  final client = DioClient(config: config, timeout: const Duration(seconds: 15));
   return CloudAccountRepository(
     data: data,
     dio: client,
@@ -31,15 +34,15 @@ final cloudAccountRepositoryProvider =
 
 /// How the user wants to get in.
 enum SignInMethod {
-  /// Emailed one-time code: the everyday path, and the one that carries the
-  /// account to the server for syncing.
-  emailCode,
+  /// PocketBase email and password: the everyday path, and the one that
+  /// carries the account and the data to the server.
+  schoolAccount,
 
   /// Local username and password: works with no server at all.
   password,
 }
 
-/// Signs in with an emailed code, or with a local password.
+/// Signs in with a PocketBase school account, or with a local password.
 ///
 /// On a brand-new installation the same form also creates the school record,
 /// whichever method the user picks.
@@ -55,16 +58,14 @@ class SignInScreen extends ConsumerStatefulWidget {
 
 class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _email = TextEditingController();
-  final _code = TextEditingController();
   final _username = TextEditingController();
   final _password = TextEditingController();
   final _fullName = TextEditingController();
   final _schoolName = TextEditingController();
 
-  SignInMethod _method = SignInMethod.emailCode;
+  SignInMethod _method = SignInMethod.schoolAccount;
   bool _busy = false;
   bool _obscure = true;
-  bool _codeSent = false;
   String? _error;
   String? _notice;
 
@@ -73,7 +74,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   @override
   void dispose() {
     _email.dispose();
-    _code.dispose();
     _username.dispose();
     _password.dispose();
     _fullName.dispose();
@@ -81,16 +81,28 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     super.dispose();
   }
 
-  // ------------------------------------------------------------- email code
+  // ------------------------------------------------------- PocketBase account
 
-  Future<void> _sendCode() async {
-    final email = _email.text.trim();
+  Future<void> _signInWithSchoolAccount() async {
+    final email = _email.text.trim().toLowerCase();
     if (email.isEmpty || !email.contains('@')) {
       setState(() => _error = 'Enter a valid email address.');
       return;
     }
+    if (_password.text.isEmpty) {
+      setState(() => _error = 'Enter your password.');
+      return;
+    }
     if (_setup && _schoolName.text.trim().isEmpty) {
       setState(() => _error = 'Enter the school name.');
+      return;
+    }
+    if (_setup && _fullName.text.trim().isEmpty) {
+      setState(() => _error = 'Enter the administrator full name.');
+      return;
+    }
+    if (_setup && _password.text.length < 8) {
+      setState(() => _error = 'Use at least 8 characters for the password.');
       return;
     }
 
@@ -102,44 +114,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
     try {
       final repository = await ref.read(cloudAccountRepositoryProvider.future);
-      final ticket = await repository.requestCode(email);
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _codeSent = true;
-        _notice = ticket.devCode == null
-            ? ticket.message
-            : '${ticket.message} Code: ${ticket.devCode}';
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _friendlyError(error);
-      });
-    }
-  }
+      final result = _setup
+          ? await repository.signUp(
+              schoolName: _schoolName.text,
+              fullName: _fullName.text,
+              email: email,
+              password: _password.text,
+            )
+          : await repository.signIn(
+              email: email,
+              password: _password.text,
+            );
 
-  Future<void> _verifyCode() async {
-    if (_code.text.trim().isEmpty) {
-      setState(() => _error = 'Enter the code from the email.');
-      return;
-    }
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-
-    try {
-      final repository = await ref.read(cloudAccountRepositoryProvider.future);
-      if (_setup) {
-        await repository.ensureSchool(_schoolName.text);
-      }
-      final result = await repository.verify(
-        email: _email.text,
-        code: _code.text,
-      );
       if (!mounted) return;
       if (!result.isSuccess) {
         setState(() {
@@ -148,10 +134,20 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         });
         return;
       }
+
       ref.read(sessionProvider.notifier).signIn(result.user!, result.role!);
       await _refreshLicence();
       ref.invalidate(hasUsersProvider);
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _notice = 'Signed in. Your school data will sync in the background.';
+        });
+      }
+
+      // Pull the school's existing data and push anything that was recorded
+      // offline before the first cloud sign-in. Never block the UI on it.
+      unawaited(ref.read(syncCoordinatorProvider).syncNow(silent: true));
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -221,7 +217,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cloud = _method == SignInMethod.emailCode;
+    final cloud = _method == SignInMethod.schoolAccount;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -258,7 +254,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        _setup ? 'Set up this installation' : AppConstants.appName,
+                        _setup
+                            ? 'Set up this installation'
+                            : AppConstants.appName,
                         style: theme.textTheme.titleLarge,
                         textAlign: TextAlign.center,
                       ),
@@ -266,8 +264,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       Text(
                         cloud
                             ? (_setup
-                                ? 'Sign in with a code sent to your email. The account works offline afterwards.'
-                                : 'We email you a sign-in code. The account keeps working offline.')
+                                ? 'Create the school account. It is stored in PocketBase and keeps working offline.'
+                                : 'Sign in with the school account. The data syncs in the background.')
                             : (_setup
                                 ? 'Create a username and password that work with no internet.'
                                 : 'Sign in with the username and password stored on this computer.'),
@@ -275,7 +273,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 24),
-                      if (cloud) ..._emailCodeFields(theme) else ..._passwordFields(theme),
+                      if (cloud)
+                        ..._schoolAccountFields(theme)
+                      else
+                        ..._passwordFields(theme),
                       if (_error != null) ...[
                         const SizedBox(height: 12),
                         Text(
@@ -301,14 +302,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                             : () => setState(() {
                                   _method = cloud
                                       ? SignInMethod.password
-                                      : SignInMethod.emailCode;
+                                      : SignInMethod.schoolAccount;
                                   _error = null;
                                   _notice = null;
                                 }),
                         child: Text(
                           cloud
-                              ? 'Use a username and password instead'
-                              : 'Use an emailed sign-in code',
+                              ? 'Use a local username and password instead'
+                              : 'Use the school account instead',
                         ),
                       ),
                     ],
@@ -324,13 +325,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   Widget _primaryButton(bool cloud) {
     final label = _setup
-        ? (cloud ? (_codeSent ? 'Create account' : 'Email me a code') : 'Create account')
-        : (cloud ? (_codeSent ? 'Verify and sign in' : 'Email me a code') : 'Sign in');
+        ? 'Create school account'
+        : (cloud ? 'Sign in' : 'Sign in');
 
     return FilledButton(
       onPressed: _busy
           ? null
-          : (cloud ? (_codeSent ? _verifyCode : _sendCode) : _signInWithPassword),
+          : (cloud ? _signInWithSchoolAccount : _signInWithPassword),
       style: FilledButton.styleFrom(
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.surface,
@@ -349,7 +350,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     );
   }
 
-  List<Widget> _emailCodeFields(ThemeData theme) {
+  List<Widget> _schoolAccountFields(ThemeData theme) {
     return [
       if (_setup) ...[
         TextFormField(
@@ -358,31 +359,45 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           decoration: const InputDecoration(labelText: 'School name'),
         ),
         const SizedBox(height: 12),
+        TextFormField(
+          controller: _fullName,
+          textInputAction: TextInputAction.next,
+          decoration:
+              const InputDecoration(labelText: 'Administrator full name'),
+        ),
+        const SizedBox(height: 12),
       ],
       TextFormField(
         controller: _email,
-        enabled: !_codeSent,
         keyboardType: TextInputType.emailAddress,
         autofillHints: const [AutofillHints.email],
         textInputAction: TextInputAction.next,
         decoration: const InputDecoration(labelText: 'Email address'),
       ),
-      if (_codeSent) ...[
-        const SizedBox(height: 12),
-        TextField(
-          controller: _code,
-          keyboardType: TextInputType.number,
-          autofillHints: const [AutofillHints.oneTimeCode],
-          onSubmitted: (_) => _verifyCode(),
-          decoration: const InputDecoration(labelText: 'Six-digit code'),
+      const SizedBox(height: 12),
+      TextFormField(
+        controller: _password,
+        obscureText: _obscure,
+        autofillHints: const [AutofillHints.password],
+        onFieldSubmitted: (_) => _signInWithSchoolAccount(),
+        decoration: InputDecoration(
+          labelText: 'Password',
+          suffixIcon: IconButton(
+            icon: Icon(_obscure ? LucideIcons.eye : LucideIcons.eyeOff),
+            onPressed: () => setState(() => _obscure = !_obscure),
+          ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          'The account is saved on this computer, so later sign-ins work offline.',
-          style: theme.textTheme.bodySmall,
-          textAlign: TextAlign.center,
-        ),
-      ],
+      ),
+      const SizedBox(height: 8),
+      Text(
+        _setup
+            ? 'The school and administrator are created in PocketBase. You can '
+                'still sign in offline after the first successful sign-in.'
+            : 'The account is saved on this computer, so later sign-ins work '
+                'offline.',
+        style: theme.textTheme.bodySmall,
+        textAlign: TextAlign.center,
+      ),
     ];
   }
 
@@ -429,9 +444,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         decoration: InputDecoration(
           labelText: 'Password',
           suffixIcon: IconButton(
-            icon: Icon(_obscure
-                ? LucideIcons.eye
-                : LucideIcons.eyeOff),
+            icon: Icon(_obscure ? LucideIcons.eye : LucideIcons.eyeOff),
             onPressed: () => setState(() => _obscure = !_obscure),
           ),
         ),

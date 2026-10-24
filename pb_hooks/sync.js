@@ -1,0 +1,846 @@
+//
+// PocketBase-native sync adapter for the Kontaa/RSSMS Flutter client.
+//
+// The app is offline-first and keeps its own UUIDs. Every synced collection has
+// a `client_id` field for exactly that UUID, so this module translates between
+// the app's flat rows and PocketBase records without asking the client to know
+// PocketBase record ids or relation semantics.
+//
+// Everything here is deliberately server-side: the API rules still protect the
+// collections, and the sync routes only ever operate on the authenticated
+// user's school.
+//
+
+const SYNC_ENTITIES = [
+  "roles",
+  "categories",
+  "stores",
+  "suppliers",
+  "items",
+  "users",
+  "requisitions",
+  "requisition_lines",
+  "stock_takes",
+  "stock_take_lines",
+  "stock_movements",
+];
+
+function text(value, max) {
+  const s = String(value == null ? "" : value).trim();
+  return max ? s.slice(0, max) : s;
+}
+
+function asInt(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+function asFloat(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function asBool(value) {
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0 || value == null) return false;
+  const s = String(value).toLowerCase();
+  return s === "1" || s === "true" || s === "yes";
+}
+
+function dateText(value) {
+  const s = text(value, 64);
+  if (!s) return "";
+  // PocketBase date fields use a space separator; the client sends ISO-8601
+  // with a T. Both parse, but normalising keeps filters and sorting stable.
+  return s.replace("T", " ");
+}
+
+function nowText() {
+  return new Date().toISOString().replace("T", " ");
+}
+
+function isSuperuser(e) {
+  if (e.requestInfo && typeof e.requestInfo.hasSuperuserAuth === "function") {
+    return e.requestInfo.hasSuperuserAuth();
+  }
+  return typeof e.hasSuperuserAuth === "function" && e.hasSuperuserAuth();
+}
+
+function requireActiveUser(e) {
+  if (isSuperuser(e)) return null;
+  const auth = e.auth;
+  if (!auth) throw new UnauthorizedError("Sign in to sync.");
+  if (auth.getString("status") !== "active") {
+    throw new ForbiddenError("This account is not active.");
+  }
+  if (!auth.getString("school")) {
+    throw new ForbiddenError("This account is not linked to a school.");
+  }
+  return auth;
+}
+
+function schoolOf(e, auth) {
+  if (auth) return auth.getString("school");
+  const body = e.requestInfo().body || {};
+  return text(body.school, 64);
+}
+
+function findFirst(app, collection, filter, params) {
+  try {
+    const rows = app.findRecordsByFilter(collection, filter, "", 1, 0, params || {});
+    return rows.length ? rows[0] : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function findByClientId(app, collection, clientId, school) {
+  const id = text(clientId, 64);
+  if (!id) return null;
+
+  if (collection === "roles") {
+    return findFirst(
+      app,
+      collection,
+      "client_id = {:client} && (school = '' || school = {:school})",
+      { client: id, school: school || "" },
+    );
+  }
+
+  if (school) {
+    return findFirst(
+      app,
+      collection,
+      "client_id = {:client} && school = {:school}",
+      { client: id, school: school },
+    );
+  }
+  return findFirst(app, collection, "client_id = {:client}", { client: id });
+}
+
+function findById(app, collection, id) {
+  if (!text(id, 64)) return null;
+  try {
+    return app.findRecordById(collection, id);
+  } catch (_) {
+    return null;
+  }
+}
+
+function localIdOf(app, collection, recordId) {
+  if (!text(recordId, 64)) return "";
+  const record = findById(app, collection, recordId);
+  if (!record) return "";
+  const clientId = record.getString("client_id");
+  if (clientId) return clientId;
+  if (collection === "roles") {
+    const code = record.getString("code");
+    return code ? "role_" + code : record.id;
+  }
+  return record.id;
+}
+
+function resolveRelation(app, collection, localId, school) {
+  const id = text(localId, 64);
+  if (!id) return "";
+  const byClient = findByClientId(app, collection, id, school);
+  if (byClient) return byClient.id;
+  const byId = findById(app, collection, id);
+  if (byId) return byId.id;
+  return "";
+}
+
+function resolveUser(app, localId, school, fallbackId) {
+  const id = text(localId, 64);
+  if (id) {
+    const byClient = findByClientId(app, "users", id, school);
+    if (byClient) return byClient.id;
+    const byId = findById(app, "users", id);
+    if (byId) return byId.id;
+    const byUsername = findFirst(
+      app,
+      "users",
+      "username = {:username}",
+      { username: id.toLowerCase() },
+    );
+    if (byUsername) return byUsername.id;
+  }
+  return fallbackId || "";
+}
+
+function roleCodeFor(app, roleLocalId, school) {
+  const id = text(roleLocalId, 64);
+  if (!id) return "viewer";
+
+  const role = findByClientId(app, "roles", id, school) || findById(app, "roles", id);
+  if (role) return role.getString("code") || "viewer";
+
+  // The client seeds built-in roles as `role_<code>`.
+  if (id.indexOf("role_") === 0) return id.slice(5);
+  return "viewer";
+}
+
+function roleRecordFor(app, code, school) {
+  if (!text(code, 64)) return null;
+  return (
+    findFirst(
+      app,
+      "roles",
+      "code = {:code} && school = {:school}",
+      { code: code, school: school || "" },
+    ) ||
+    findFirst(app, "roles", "code = {:code}", { code: code })
+  );
+}
+
+function applySchool(record, school) {
+  if (school) record.set("school", school);
+}
+
+function applyCommon(record, payload) {
+  record.set("client_id", text(payload.id, 64));
+  const createdAt = dateText(payload.created_at);
+  const updatedAt = dateText(payload.updated_at);
+  if (createdAt) record.set("created_at", createdAt);
+  if (updatedAt) record.set("updated_at", updatedAt);
+  record.set("deleted_at", dateText(payload.deleted_at));
+}
+
+function ensureMembership(app, auth, userId, roleCode, school, status) {
+  const role = roleRecordFor(app, roleCode, school);
+  let membership = findFirst(
+    app,
+    "school_users",
+    "user = {:user} && school = {:school} && deleted_at = ''",
+    { user: userId, school: school },
+  );
+  const now = nowText();
+
+  if (!membership) {
+    membership = new Record(app.findCollectionByNameOrId("school_users"));
+    membership.set("school", school);
+    membership.set("user", userId);
+    membership.set("requested_at", now);
+    membership.set("approved_by", auth ? auth.id : "");
+    membership.set("approved_at", now);
+  }
+  membership.set("status", status || "active");
+  membership.set("role", role ? role.id : "");
+  app.save(membership);
+}
+
+function saveRecord(app, record) {
+  app.save(record);
+  return record;
+}
+
+// ---------------------------------------------------------------------------
+// Entity writers
+// ---------------------------------------------------------------------------
+
+function pushCategory(app, auth, payload, existing) {
+  const school = auth ? auth.getString("school") : text(payload.school, 64);
+  const record = existing || new Record(app.findCollectionByNameOrId("categories"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("code", text(payload.code, 64));
+  record.set("name", text(payload.name, 191));
+  record.set("description", text(payload.description, 500));
+  record.set("icon_name", text(payload.icon_name, 64));
+  record.set("is_active", asBool(payload.is_active));
+  return saveRecord(app, record);
+}
+
+function pushStore(app, auth, payload, existing) {
+  const school = auth ? auth.getString("school") : text(payload.school, 64);
+  const record = existing || new Record(app.findCollectionByNameOrId("stores"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("code", text(payload.code, 64));
+  record.set("name", text(payload.name, 191));
+  record.set("location", text(payload.location, 191));
+  record.set("custodian", text(payload.custodian, 191));
+  record.set("is_default", asBool(payload.is_default));
+  return saveRecord(app, record);
+}
+
+function pushSupplier(app, auth, payload, existing) {
+  const school = auth ? auth.getString("school") : text(payload.school, 64);
+  const record = existing || new Record(app.findCollectionByNameOrId("suppliers"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("code", text(payload.code, 64));
+  record.set("name", text(payload.name, 191));
+  record.set("tin", text(payload.tin, 64));
+  record.set("contact_person", text(payload.contact_person, 191));
+  record.set("phone", text(payload.phone, 32));
+  record.set("email", text(payload.email, 191));
+  record.set("address", text(payload.address, 255));
+  record.set("category", text(payload.category, 96));
+  record.set("is_active", asBool(payload.is_active));
+  record.set("notes", text(payload.notes, 500));
+  return saveRecord(app, record);
+}
+
+function pushItem(app, auth, payload, existing) {
+  const school = auth.getString("school");
+  const categoryId = resolveRelation(app, "categories", payload.category_id, school);
+  if (!categoryId) {
+    throw new BadRequestError("The item's category has not reached the server yet.");
+  }
+  const supplierId = resolveRelation(app, "suppliers", payload.supplier_id, school);
+
+  const record = existing || new Record(app.findCollectionByNameOrId("items"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("category", categoryId);
+  record.set("supplier", supplierId);
+  record.set("code", text(payload.code, 64));
+  record.set("name", text(payload.name, 191));
+  record.set("description", text(payload.description, 500));
+  record.set("barcode", text(payload.barcode, 64));
+  record.set("unit", text(payload.unit, 32) || "piece");
+  record.set("reorder_level", Math.max(0, asInt(payload.reorder_level)));
+  record.set("reorder_quantity", Math.max(0, asInt(payload.reorder_quantity)));
+  record.set("unit_cost", Math.max(0, asFloat(payload.unit_cost)));
+  record.set("is_active", asBool(payload.is_active));
+  return saveRecord(app, record);
+}
+
+function pushRole(app, auth, payload, existing) {
+  const school = auth ? auth.getString("school") : "";
+  const record = existing || new Record(app.findCollectionByNameOrId("roles"));
+  applyCommon(record, payload);
+  record.set("code", text(payload.code, 64));
+  record.set("name", text(payload.name, 96));
+  record.set("description", text(payload.description, 255));
+  record.set("is_system", asBool(payload.is_system));
+  const permissions = Array.isArray(payload.permissions) ? payload.permissions : [];
+  record.set("permissions", permissions);
+  // Built-in roles are shared by every school. Custom roles stay tenant-local.
+  record.set("school", asBool(payload.is_system) ? "" : school);
+  return saveRecord(app, record);
+}
+
+function pushUser(app, auth, payload, existing) {
+  const school = auth.getString("school");
+  const email = text(payload.email, 191).toLowerCase();
+  const username = text(payload.username, 96).toLowerCase();
+  const roleCode = roleCodeFor(app, payload.role_id, school);
+  const active = asBool(payload.is_active);
+  const status = active ? "active" : "suspended";
+
+  let record = existing;
+  if (!record && email) {
+    record = findFirst(app, "users", "email = {:email}", { email: email });
+  }
+  if (!record && username) {
+    record = findFirst(app, "users", "username = {:username}", { username: username });
+  }
+
+  if (!record) {
+    if (!email) {
+      throw new BadRequestError(
+        "Add an email address to this staff account before it can sign in online.",
+      );
+    }
+    record = new Record(app.findCollectionByNameOrId("users"));
+    record.set("email", email);
+    record.set("emailVisibility", true);
+    record.set("verified", true);
+    record.set("username", username || email);
+    // The app never uploads password material. A fresh remote account gets a
+    // random password and is forced to choose a new one on first cloud login;
+    // staff created through the app's online form are created with their real
+    // password by the client and only updated here.
+    record.setPassword($security.randomString(24));
+    record.set("must_change_password", true);
+  }
+
+  applyCommon(record, payload);
+  record.set("client_id", text(payload.id, 64));
+  record.set("email", email || record.getString("email"));
+  record.set("username", username || record.getString("username"));
+  record.set("name", text(payload.full_name, 191));
+  record.set("full_name", text(payload.full_name, 191));
+  record.set("phone", text(payload.phone, 32));
+  record.set("department", text(payload.department, 96));
+  record.set("role", roleCode);
+  record.set("school", school);
+  record.set("status", status);
+  record.set("is_active", active);
+  record.set("must_change_password", asBool(payload.must_change_password));
+  const lastLogin = dateText(payload.last_login_at);
+  if (lastLogin) record.set("last_login_at", lastLogin);
+
+  const role = roleRecordFor(app, roleCode, school);
+  if (role) {
+    const permissions = role.get("permissions");
+    if (Array.isArray(permissions)) record.set("permissions", permissions);
+  }
+
+  saveRecord(app, record);
+  ensureMembership(app, auth, record.id, roleCode, school, status);
+  return record;
+}
+
+function pushRequisition(app, auth, payload, existing) {
+  const school = auth.getString("school");
+  const record = existing || new Record(app.findCollectionByNameOrId("requisitions"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("code", text(payload.code, 64));
+  record.set("department", text(payload.department, 96));
+  record.set("requested_by", resolveUser(app, payload.requested_by, school, auth.id));
+  record.set("requested_at", dateText(payload.requested_at));
+  record.set("status", text(payload.status, 32) || "draft");
+  record.set("purpose", text(payload.purpose, 500));
+  record.set("store", resolveRelation(app, "stores", payload.store_id, school));
+  record.set("approved_by", resolveUser(app, payload.approved_by, school, ""));
+  record.set("approved_at", dateText(payload.approved_at));
+  record.set("rejection_reason", text(payload.rejection_reason, 500));
+  record.set("fulfilled_at", dateText(payload.fulfilled_at));
+  record.set("fulfilled_by", resolveUser(app, payload.fulfilled_by, school, ""));
+  return saveRecord(app, record);
+}
+
+function pushRequisitionLine(app, auth, payload, existing) {
+  const school = auth.getString("school");
+  const requisitionId = resolveRelation(app, "requisitions", payload.requisition_id, school);
+  const itemId = resolveRelation(app, "items", payload.item_id, school);
+  if (!requisitionId) throw new BadRequestError("The requisition has not reached the server yet.");
+  if (!itemId) throw new BadRequestError("The item has not reached the server yet.");
+
+  const record = existing || new Record(app.findCollectionByNameOrId("requisition_lines"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("requisition", requisitionId);
+  record.set("item", itemId);
+  record.set("quantity_requested", asInt(payload.quantity_requested));
+  record.set("quantity_approved", asInt(payload.quantity_approved));
+  record.set("quantity_issued", asInt(payload.quantity_issued));
+  record.set("note", text(payload.note, 500));
+  return saveRecord(app, record);
+}
+
+function pushStockTake(app, auth, payload, existing) {
+  const school = auth.getString("school");
+  const record = existing || new Record(app.findCollectionByNameOrId("stock_takes"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("code", text(payload.code, 64));
+  record.set("store", resolveRelation(app, "stores", payload.store_id, school));
+  record.set("taken_at", dateText(payload.taken_at));
+  record.set("created_by", resolveUser(app, payload.created_by, school, auth.id));
+  record.set("status", text(payload.status, 32) || "draft");
+  record.set("note", text(payload.note, 500));
+  record.set("completed_at", dateText(payload.completed_at));
+  record.set("completed_by", resolveUser(app, payload.completed_by, school, ""));
+  return saveRecord(app, record);
+}
+
+function pushStockTakeLine(app, auth, payload, existing) {
+  const school = auth.getString("school");
+  const stockTakeId = resolveRelation(app, "stock_takes", payload.stock_take_id, school);
+  const itemId = resolveRelation(app, "items", payload.item_id, school);
+  if (!stockTakeId) throw new BadRequestError("The stock take has not reached the server yet.");
+  if (!itemId) throw new BadRequestError("The item has not reached the server yet.");
+
+  const record = existing || new Record(app.findCollectionByNameOrId("stock_take_lines"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("stock_take", stockTakeId);
+  record.set("item", itemId);
+  record.set("system_quantity", asInt(payload.system_quantity));
+  record.set("counted_quantity", asInt(payload.counted_quantity));
+  record.set("note", text(payload.note, 500));
+  return saveRecord(app, record);
+}
+
+function pushMovement(app, auth, payload, existing) {
+  const school = auth.getString("school");
+  const itemId = resolveRelation(app, "items", payload.item_id, school);
+  const storeId = resolveRelation(app, "stores", payload.store_id, school);
+  if (!itemId) throw new BadRequestError("The item has not reached the server yet.");
+  if (!storeId) throw new BadRequestError("The store has not reached the server yet.");
+
+  const record = existing || new Record(app.findCollectionByNameOrId("stock_movements"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("item", itemId);
+  record.set("store", storeId);
+  record.set("type", text(payload.type, 32) || "adjustment");
+  record.set("quantity", asInt(payload.quantity));
+  record.set("unit_cost", asFloat(payload.unit_cost));
+  record.set("occurred_at", dateText(payload.occurred_at) || nowText());
+  record.set("reference", text(payload.reference, 96));
+  record.set("lot_number", text(payload.lot_number, 96));
+  record.set("supplier", resolveRelation(app, "suppliers", payload.supplier_id, school));
+  record.set("requisition", resolveRelation(app, "requisitions", payload.requisition_id, school));
+  record.set(
+    "destination_store",
+    resolveRelation(app, "stores", payload.destination_store_id, school),
+  );
+  record.set("note", text(payload.note, 500));
+  record.set("created_by", resolveUser(app, payload.created_by, school, auth.id));
+  record.set("approved_by", resolveUser(app, payload.approved_by, school, ""));
+  record.set("approved_at", dateText(payload.approved_at));
+  saveRecord(app, record);
+  try {
+    require(`${__hooks}/rssms.js`).recomputeForMovement(app, record);
+  } catch (_) {
+    // The projection is a convenience; never fail a stock movement over it.
+  }
+  return record;
+}
+
+const PUSHERS = {
+  categories: pushCategory,
+  stores: pushStore,
+  suppliers: pushSupplier,
+  items: pushItem,
+  roles: pushRole,
+  users: pushUser,
+  requisitions: pushRequisition,
+  requisition_lines: pushRequisitionLine,
+  stock_takes: pushStockTake,
+  stock_take_lines: pushStockTakeLine,
+  stock_movements: pushMovement,
+};
+
+function pushOne(app, auth, entity, payload, operation) {
+  const collection = app.findCollectionByNameOrId(entity);
+  if (!collection) throw new BadRequestError("Unknown entity: " + entity);
+
+  const clientId = text(payload.id, 64);
+  if (!clientId) throw new BadRequestError("The record has no id.");
+
+  const existing = findByClientId(app, entity, clientId, auth.getString("school"));
+  const now = nowText();
+
+  if (operation === "delete") {
+    if (!existing) return null;
+    existing.set("deleted_at", dateText(payload.deleted_at) || now);
+    existing.set("updated_at", now);
+    if (entity === "users") {
+      existing.set("status", "revoked");
+      existing.set("is_active", false);
+      try {
+        ensureMembership(app, auth, existing.id, existing.getString("role"), auth.getString("school"), "revoked");
+      } catch (_) {
+        // The auth record is still disabled above.
+      }
+    }
+    saveRecord(app, existing);
+    if (entity === "stock_movements") {
+      try {
+        require(`${__hooks}/rssms.js`).recomputeForMovement(app, existing);
+      } catch (_) {}
+    }
+    return existing;
+  }
+
+  const pusher = PUSHERS[entity];
+  if (!pusher) throw new BadRequestError("Unknown entity: " + entity);
+  return pusher(app, auth, payload, existing);
+}
+
+// ---------------------------------------------------------------------------
+// Pull shaping
+// ---------------------------------------------------------------------------
+
+function pullCommon(record) {
+  return {
+    id: record.getString("client_id") || record.id,
+    created_at: record.getString("created_at") || record.getString("created"),
+    updated_at: record.getString("updated_at") || record.getString("updated"),
+    deleted_at: record.getString("deleted_at") || "",
+  };
+}
+
+function pullCategory(app, record) {
+  return Object.assign(pullCommon(record), {
+    code: record.getString("code"),
+    name: record.getString("name"),
+    description: record.getString("description"),
+    icon_name: record.getString("icon_name"),
+    is_active: asBool(record.get("is_active")),
+  });
+}
+
+function pullStore(app, record) {
+  return Object.assign(pullCommon(record), {
+    code: record.getString("code"),
+    name: record.getString("name"),
+    location: record.getString("location"),
+    custodian: record.getString("custodian"),
+    is_default: asBool(record.get("is_default")),
+  });
+}
+
+function pullSupplier(app, record) {
+  return Object.assign(pullCommon(record), {
+    code: record.getString("code"),
+    name: record.getString("name"),
+    tin: record.getString("tin"),
+    contact_person: record.getString("contact_person"),
+    phone: record.getString("phone"),
+    email: record.getString("email"),
+    address: record.getString("address"),
+    category: record.getString("category"),
+    is_active: asBool(record.get("is_active")),
+    notes: record.getString("notes"),
+  });
+}
+
+function pullItem(app, record) {
+  return Object.assign(pullCommon(record), {
+    code: record.getString("code"),
+    name: record.getString("name"),
+    category_id: localIdOf(app, "categories", record.getString("category")),
+    description: record.getString("description"),
+    barcode: record.getString("barcode"),
+    supplier_id: localIdOf(app, "suppliers", record.getString("supplier")),
+    unit: record.getString("unit"),
+    reorder_level: asInt(record.get("reorder_level")),
+    reorder_quantity: asInt(record.get("reorder_quantity")),
+    unit_cost: asFloat(record.get("unit_cost")),
+    is_active: asBool(record.get("is_active")),
+  });
+}
+
+function pullRole(app, record) {
+  return Object.assign(pullCommon(record), {
+    code: record.getString("code"),
+    name: record.getString("name"),
+    description: record.getString("description"),
+    permissions: record.get("permissions") || [],
+    is_system: asBool(record.get("is_system")),
+  });
+}
+
+function pullUser(app, record) {
+  const roleCode = record.getString("role") || "viewer";
+  const role = roleRecordFor(app, roleCode, record.getString("school"));
+  return Object.assign(pullCommon(record), {
+    username: record.getString("username") || record.getString("email"),
+    full_name: record.getString("full_name") || record.getString("name"),
+    role_id: role ? role.getString("client_id") || "role_" + roleCode : "role_" + roleCode,
+    email: record.getString("email"),
+    phone: record.getString("phone"),
+    department: record.getString("department"),
+    is_active: asBool(record.get("is_active")) && record.getString("status") === "active",
+    must_change_password: asBool(record.get("must_change_password")),
+    last_login_at: record.getString("last_login_at"),
+  });
+}
+
+function pullRequisition(app, record) {
+  return Object.assign(pullCommon(record), {
+    code: record.getString("code"),
+    department: record.getString("department"),
+    requested_by: localIdOf(app, "users", record.getString("requested_by")),
+    requested_at: record.getString("requested_at"),
+    status: record.getString("status"),
+    purpose: record.getString("purpose"),
+    store_id: localIdOf(app, "stores", record.getString("store")),
+    approved_by: localIdOf(app, "users", record.getString("approved_by")),
+    approved_at: record.getString("approved_at"),
+    rejection_reason: record.getString("rejection_reason"),
+    fulfilled_at: record.getString("fulfilled_at"),
+    fulfilled_by: localIdOf(app, "users", record.getString("fulfilled_by")),
+  });
+}
+
+function pullRequisitionLine(app, record) {
+  return Object.assign(pullCommon(record), {
+    requisition_id: localIdOf(app, "requisitions", record.getString("requisition")),
+    item_id: localIdOf(app, "items", record.getString("item")),
+    quantity_requested: asInt(record.get("quantity_requested")),
+    quantity_approved: asInt(record.get("quantity_approved")),
+    quantity_issued: asInt(record.get("quantity_issued")),
+    note: record.getString("note"),
+  });
+}
+
+function pullStockTake(app, record) {
+  return Object.assign(pullCommon(record), {
+    code: record.getString("code"),
+    store_id: localIdOf(app, "stores", record.getString("store")),
+    taken_at: record.getString("taken_at"),
+    created_by: localIdOf(app, "users", record.getString("created_by")),
+    status: record.getString("status"),
+    note: record.getString("note"),
+    completed_at: record.getString("completed_at"),
+    completed_by: localIdOf(app, "users", record.getString("completed_by")),
+  });
+}
+
+function pullStockTakeLine(app, record) {
+  return Object.assign(pullCommon(record), {
+    stock_take_id: localIdOf(app, "stock_takes", record.getString("stock_take")),
+    item_id: localIdOf(app, "items", record.getString("item")),
+    system_quantity: asInt(record.get("system_quantity")),
+    counted_quantity: asInt(record.get("counted_quantity")),
+    note: record.getString("note"),
+  });
+}
+
+function pullMovement(app, record) {
+  return Object.assign(pullCommon(record), {
+    type: record.getString("type"),
+    item_id: localIdOf(app, "items", record.getString("item")),
+    store_id: localIdOf(app, "stores", record.getString("store")),
+    quantity: asInt(record.get("quantity")),
+    unit_cost: asFloat(record.get("unit_cost")),
+    occurred_at: record.getString("occurred_at"),
+    reference: record.getString("reference"),
+    lot_number: record.getString("lot_number"),
+    supplier_id: localIdOf(app, "suppliers", record.getString("supplier")),
+    requisition_id: localIdOf(app, "requisitions", record.getString("requisition")),
+    destination_store_id: localIdOf(app, "stores", record.getString("destination_store")),
+    note: record.getString("note"),
+    created_by: localIdOf(app, "users", record.getString("created_by")),
+    approved_by: localIdOf(app, "users", record.getString("approved_by")),
+    approved_at: record.getString("approved_at"),
+    document_path: "",
+  });
+}
+
+const PULLERS = {
+  categories: pullCategory,
+  stores: pullStore,
+  suppliers: pullSupplier,
+  items: pullItem,
+  roles: pullRole,
+  users: pullUser,
+  requisitions: pullRequisition,
+  requisition_lines: pullRequisitionLine,
+  stock_takes: pullStockTake,
+  stock_take_lines: pullStockTakeLine,
+  stock_movements: pullMovement,
+};
+
+function cursorOf(record) {
+  return (record.getString("updated") || "") + "|" + record.id;
+}
+
+function parseCursor(cursor) {
+  const raw = text(cursor, 128);
+  if (!raw) return { updated: "", id: "" };
+  const at = raw.lastIndexOf("|");
+  if (at < 0) return { updated: raw, id: "" };
+  return { updated: raw.slice(0, at), id: raw.slice(at + 1) };
+}
+
+function pullEntity(app, auth, entity, since, limit) {
+  const school = auth.getString("school");
+  const puller = PULLERS[entity];
+  if (!puller) return { rows: [], records: [] };
+
+  const filter =
+    entity === "roles"
+      ? "(school = '' || school = {:school}) && updated >= {:since}"
+      : "school = {:school} && updated >= {:since}";
+  const records = app.findRecordsByFilter(
+    entity,
+    filter,
+    "updated,id",
+    limit + 1,
+    0,
+    { school: school, since: since.updated || "" },
+  );
+
+  const filtered = [];
+  for (const record of records) {
+    if (since.updated && record.getString("updated") === since.updated) {
+      if (since.id && record.id <= since.id) continue;
+    }
+    filtered.push(record);
+  }
+
+  return {
+    records: filtered.slice(0, limit),
+    rows: filtered.slice(0, limit).map((record) => puller(app, record)),
+  };
+}
+
+function pullAll(app, auth, entities, cursor, limit) {
+  const since = parseCursor(cursor);
+  const wanted = entities && entities.length ? entities : SYNC_ENTITIES;
+  const collected = [];
+
+  for (const entity of wanted) {
+    if (SYNC_ENTITIES.indexOf(entity) < 0) continue;
+    const page = pullEntity(app, auth, entity, since, limit);
+    for (let i = 0; i < page.records.length; i++) {
+      collected.push({
+        entity: entity,
+        record: page.records[i],
+        row: page.rows[i],
+      });
+    }
+  }
+
+  collected.sort((a, b) => {
+    const au = a.record.getString("updated");
+    const bu = b.record.getString("updated");
+    if (au < bu) return -1;
+    if (au > bu) return 1;
+    if (a.record.id < b.record.id) return -1;
+    if (a.record.id > b.record.id) return 1;
+    return 0;
+  });
+
+  const pageItems = collected.slice(0, limit);
+  const hasMore = collected.length > limit;
+  const rowsByEntity = {};
+  let last = null;
+  for (const item of pageItems) {
+    if (!rowsByEntity[item.entity]) rowsByEntity[item.entity] = [];
+    rowsByEntity[item.entity].push(item.row);
+    last = item.record;
+  }
+
+  return {
+    records: rowsByEntity,
+    cursor: last ? cursorOf(last) : cursor || "",
+    hasMore: hasMore,
+  };
+}
+
+function touchDevice(app, auth, installId, machineId, label, appVersion, pulling) {
+  if (!installId) return;
+  const school = auth.getString("school");
+  let device = findFirst(
+    app,
+    "sync_devices",
+    "install_id = {:install} && school = {:school}",
+    { install: installId, school: school },
+  );
+  const now = nowText();
+  if (!device) {
+    device = new Record(app.findCollectionByNameOrId("sync_devices"));
+    device.set("school", school);
+    device.set("install_id", installId);
+    device.set("created_at", now);
+  }
+  device.set("machine_id", text(machineId, 96) || device.getString("machine_id"));
+  device.set("device_label", text(label, 96) || device.getString("device_label"));
+  device.set("app_version", text(appVersion, 32) || device.getString("app_version"));
+  device.set("last_seen_at", now);
+  if (pulling) device.set("last_pull_at", now);
+  app.save(device);
+}
+
+module.exports = {
+  SYNC_ENTITIES,
+  requireActiveUser,
+  pushOne,
+  pullAll,
+  touchDevice,
+  nowText,
+  asInt,
+  asFloat,
+  asBool,
+};

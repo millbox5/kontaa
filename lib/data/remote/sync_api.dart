@@ -86,8 +86,10 @@ class PullPage {
   /// Entity name -> rows.
   final Map<String, List<Map<String, Object?>>> records;
 
-  /// Echo this back on the next pull.
-  final DateTime? cursor;
+  /// Echo this back on the next pull. PocketBase uses an opaque
+  /// `<updated>|<record-id>` cursor so records written in the same
+  /// millisecond cannot be skipped.
+  final String? cursor;
   final String? serverVersion;
   final bool hasMore;
 
@@ -111,9 +113,7 @@ class PullPage {
     }
     return PullPage(
       records: records,
-      cursor: json['cursor'] is String
-          ? DateTime.tryParse(json['cursor']! as String)
-          : null,
+      cursor: json['cursor'] is String ? json['cursor']! as String : null,
       serverVersion: json['serverVersion'] as String?,
       hasMore: json['hasMore'] == true,
     );
@@ -153,13 +153,17 @@ abstract class SyncTransport {
   /// Uploads a batch of queued changes.
   Future<List<PushResult>> push({
     required String installId,
+    String machineId = '',
+    String deviceLabel = '',
     required List<SyncQueueItem> items,
   });
 
   /// Downloads everything changed since [since].
   Future<PullPage> pull({
     required String installId,
-    DateTime? since,
+    String machineId = '',
+    String deviceLabel = '',
+    String? since,
     List<String>? entities,
     int limit,
   });
@@ -207,6 +211,8 @@ class SyncApi implements SyncTransport {
   @override
   Future<List<PushResult>> push({
     required String installId,
+    String machineId = '',
+    String deviceLabel = '',
     required List<SyncQueueItem> items,
   }) async {
     if (items.isEmpty) return const [];
@@ -215,6 +221,8 @@ class SyncApi implements SyncTransport {
       _config.environment.syncPushPath,
       {
         'installId': installId,
+        'machineId': machineId,
+        'deviceLabel': deviceLabel,
         'protocolVersion': AppConstants.syncProtocolVersion,
         'appVersion': AppConstants.appVersion,
         'records': [
@@ -248,7 +256,9 @@ class SyncApi implements SyncTransport {
   @override
   Future<PullPage> pull({
     required String installId,
-    DateTime? since,
+    String machineId = '',
+    String deviceLabel = '',
+    String? since,
     List<String>? entities,
     int limit = AppConstants.syncPullPageSize,
   }) async {
@@ -256,8 +266,11 @@ class SyncApi implements SyncTransport {
       _config.environment.syncPullPath,
       query: {
         'installId': installId,
+        'machineId': machineId,
+        'deviceLabel': deviceLabel,
+        'appVersion': AppConstants.appVersion,
         'limit': limit,
-        if (since != null) 'since': since.toUtc().toIso8601String(),
+        if (since != null && since.isNotEmpty) 'since': since,
         if (entities != null && entities.isNotEmpty) 'entities': entities.join(','),
       },
     );

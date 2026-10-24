@@ -30,6 +30,13 @@ import 'package:rssms/features/users/users_screen.dart';
 import 'package:rssms/main.dart';
 import 'package:shimmer/shimmer.dart';
 
+/// Configure the test screen size to be large enough for the sign-in form.
+void _configureTestScreen() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  binding.window.physicalSizeTestValue = const Size(1000, 800);
+  binding.window.devicePixelRatioTestValue = 1.0;
+}
+
 /// A fresh installation: a database file of its own, so tests never touch the
 /// real one and never share state with each other.
 ///
@@ -62,6 +69,8 @@ class _OfflineTransport implements SyncTransport {
   @override
   Future<List<PushResult>> push({
     required String installId,
+    String machineId = '',
+    String deviceLabel = '',
     required List<SyncQueueItem> items,
   }) async =>
       const [];
@@ -69,7 +78,9 @@ class _OfflineTransport implements SyncTransport {
   @override
   Future<PullPage> pull({
     required String installId,
-    DateTime? since,
+    String machineId = '',
+    String deviceLabel = '',
+    String? since,
     List<String>? entities,
     int limit = 500,
   }) async =>
@@ -98,7 +109,9 @@ Widget _screenFor(ShellDestination destination) => switch (destination) {
 ///
 /// Shared by the flow tests so they cannot drift apart.
 Future<void> _signUpLocally(WidgetTester tester) async {
-  await tester.tap(find.text('Use a username and password instead'));
+  await tester.pump(const Duration(milliseconds: 100));
+  await tester.ensureVisible(find.text('Use a local username and password instead'));
+  await tester.tap(find.text('Use a local username and password instead'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 50));
 
@@ -168,6 +181,8 @@ SyncEngine _testEngine(AppData data) => SyncEngine(
     );
 
 void main() {
+  _configureTestScreen();
+
   testWidgets('a fresh installation asks for the first administrator',
       (tester) async {
     final data = await _freshInstallation(tester);
@@ -185,9 +200,9 @@ void main() {
     expect(find.byType(SplashScreen), findsNothing);
     expect(find.text('Set up this installation'), findsOneWidget);
     // Email code is the everyday path, and it is what the screen leads with.
-    expect(find.text('Email me a code'), findsOneWidget);
+    expect(find.text('Create school account'), findsOneWidget);
     expect(
-      find.text('Use a username and password instead'),
+      find.text('Use a local username and password instead'),
       findsOneWidget,
     );
   });
@@ -277,7 +292,10 @@ void main() {
       RssmsApp(
         config: const AppConfig(environment: Environment.development),
         bootstrap: () => probe.future,
-        overrides: [appDataProvider.overrideWith((ref) async => data)],
+        overrides: [
+          appDataProvider.overrideWith((ref) async => data),
+          syncEngineProvider.overrideWith((ref) async => _testEngine(data)),
+        ],
       ),
     );
 

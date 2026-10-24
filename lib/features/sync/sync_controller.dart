@@ -6,6 +6,7 @@ import '../../data/local/sync_target.dart';
 import '../../data/remote/sync_api.dart';
 import '../../data/remote/sync_mock.dart';
 import '../../domain/models/sync.dart';
+import '../../services/auth/auth_tokens.dart';
 import '../../services/sync/sync_engine.dart';
 import '../shell/providers/shell_providers.dart' hide SyncHealth;
 
@@ -44,7 +45,11 @@ final _syncTransportProvider = FutureProvider<SyncTransport>((ref) async {
     // If reading settings fails at startup, fall through to the real transport.
   }
   return SyncApi(
-    client: DioClient(config: config, timeout: const Duration(seconds: 10)),
+    client: DioClient(
+      config: config,
+      timeout: const Duration(seconds: 10),
+      tokenProvider: () => data.school.setting(AuthStorageKeys.token),
+    ),
     config: config,
   );
 });

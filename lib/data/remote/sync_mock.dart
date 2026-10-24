@@ -23,6 +23,8 @@ class MockSyncTransport implements SyncTransport {
   @override
   Future<List<PushResult>> push({
     required String installId,
+    String machineId = '',
+    String deviceLabel = '',
     required List<SyncQueueItem> items,
   }) async {
     final results = <PushResult>[];
@@ -42,7 +44,9 @@ class MockSyncTransport implements SyncTransport {
   @override
   Future<PullPage> pull({
     required String installId,
-    DateTime? since,
+    String machineId = '',
+    String deviceLabel = '',
+    String? since,
     List<String>? entities,
     int limit = AppConstants.syncPullPageSize,
   }) async {

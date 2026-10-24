@@ -48,7 +48,7 @@ void main() {
               },
             ],
           },
-          cursor: DateTime.utc(2026, 6, 1),
+          cursor: '2026-06-01 00:00:00.000Z|cursor',
         ),
       );
 
@@ -106,7 +106,7 @@ void main() {
             'items': [serverItem],
             'categories': [serverCategory],
           },
-          cursor: DateTime.utc(2026, 6, 1),
+          cursor: '2026-06-01 00:00:00.000Z|cursor',
         ),
       );
 

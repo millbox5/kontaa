@@ -133,15 +133,12 @@ class SyncDao {
     }
   }
 
-  /// Timestamp of the newest record the client has pulled, so the next pull can
-  /// ask for changes since that point.
-  Future<DateTime?> lastPullCursor() async {
-    final value = await meta('sync.pull_cursor');
-    return value == null ? null : DateTime.tryParse(value);
-  }
+  /// Opaque cursor returned by the server, so the next pull can ask for
+  /// changes after the last record it saw.
+  Future<String?> lastPullCursor() async => meta('sync.pull_cursor');
 
-  Future<void> setPullCursor(DateTime cursor) =>
-      putMeta('sync.pull_cursor', cursor.toUtc().toIso8601String());
+  Future<void> setPullCursor(String cursor) =>
+      putMeta('sync.pull_cursor', cursor);
 
   // ---------------------------------------------------------------- helpers
 

@@ -1,36 +1,8 @@
 import '../../core/config/env.dart';
+import '../../core/errors/exceptions.dart';
 import '../../core/network/dio_client.dart';
 
-/// What the server did with a code request.
-class CloudOtpTicket {
-  const CloudOtpTicket({
-    required this.delivery,
-    required this.expiresInSeconds,
-    required this.message,
-    this.devCode,
-  });
-
-  /// `email` when a real message went out, `console` when the server has no
-  /// mail relay configured and the code was written to the server log.
-  final String delivery;
-  final int expiresInSeconds;
-  final String message;
-
-  /// Only present in the `console` case, so a developer can finish the flow.
-  final String? devCode;
-
-  bool get wasEmailed => delivery == 'email';
-
-  factory CloudOtpTicket.fromJson(Map<String, Object?> json) => CloudOtpTicket(
-        delivery: json['delivery']?.toString() ?? 'console',
-        expiresInSeconds:
-            (json['expiresInSeconds'] as num?)?.toInt() ?? 300,
-        message: json['message']?.toString() ?? '',
-        devCode: json['devCode']?.toString(),
-      );
-}
-
-/// A signed-in cloud account.
+/// A signed-in PocketBase account.
 class CloudAccount {
   const CloudAccount({
     required this.email,
@@ -38,6 +10,12 @@ class CloudAccount {
     required this.role,
     required this.token,
     this.installId = '',
+    this.recordId = '',
+    this.schoolId = '',
+    this.clientId = '',
+    this.permissions = const {},
+    this.mustChangePassword = false,
+    this.status = '',
   });
 
   final String email;
@@ -48,108 +26,180 @@ class CloudAccount {
   final String token;
   final String installId;
 
-  factory CloudAccount.fromJson(Map<String, Object?> json, String token) {
-    final account = json['account'] is Map
-        ? Map<String, Object?>.from(json['account']! as Map)
+  /// PocketBase record id, used for targeted updates (password, profile).
+  final String recordId;
+
+  /// PocketBase school record id. The app never sends this on sync; the server
+  /// derives the tenant from the authenticated user.
+  final String schoolId;
+
+  /// The app's own id for this user, when the account was created by the app.
+  final String clientId;
+
+  /// Permission codes granted by the school role.
+  final Set<String> permissions;
+  final bool mustChangePassword;
+
+  /// PocketBase's account status (`active`, `pending`, `suspended`, `revoked`).
+  final String status;
+
+  factory CloudAccount.fromAuthResponse(
+    Map<String, Object?> body, {
+    String installId = '',
+  }) {
+    final record = body['record'] is Map
+        ? Map<String, Object?>.from(body['record']! as Map)
         : <String, Object?>{};
+    return CloudAccount.fromRecord(
+      record,
+      token: body['token']?.toString() ?? '',
+      installId: installId,
+    );
+  }
+
+  factory CloudAccount.fromRecord(
+    Map<String, Object?> record, {
+    required String token,
+    String installId = '',
+  }) {
+    final rawPermissions = record['permissions'];
+    final permissions = <String>{
+      if (rawPermissions is List)
+        for (final value in rawPermissions)
+          if (value != null) value.toString(),
+    };
     return CloudAccount(
-      email: account['email']?.toString() ?? '',
-      displayName: account['displayName']?.toString() ?? '',
-      role: account['role']?.toString() ?? 'viewer',
+      email: record['email']?.toString() ?? '',
+      displayName: (record['full_name'] ?? record['name'] ?? '').toString(),
+      role: record['role']?.toString() ?? 'viewer',
       token: token,
-      installId: account['installId']?.toString() ?? '',
+      installId: installId,
+      recordId: record['id']?.toString() ?? '',
+      schoolId: record['school']?.toString() ?? '',
+      clientId: record['client_id']?.toString() ?? '',
+      permissions: permissions,
+      mustChangePassword: record['must_change_password'] == true,
+      status: record['status']?.toString() ?? '',
     );
   }
 }
 
-/// Talks to the school server about cloud sign-in.
+/// Talks to PocketBase about school sign-in.
 ///
-/// Nothing here is required to use the app: a user who signed in once stays
-/// signed in offline. These calls only happen while the server is reachable.
+/// PocketBase is the only backend: users authenticate against the `users` auth
+/// collection, and the same bearer token is used for sync. Nothing here is
+/// required to use the app offline; a user who signed in once stays signed in
+/// locally.
 class CloudAuthService {
   CloudAuthService({required this.client, required this.config});
 
   final DioClient client;
   final AppConfig config;
 
-  /// Asks the server to email a sign-in code.
-  Future<CloudOtpTicket> requestCode({
+  /// Why the last [signIn] failed, for the sign-in screen to show.
+  String lastMessage = '';
+
+  /// Authenticates against PocketBase's users collection.
+  Future<CloudAccount> signIn({
     required String email,
+    required String password,
     String installId = '',
-    String deviceName = '',
   }) async {
     final body = await client.postJson(
-      config.environment.authRequestOtpPath,
+      config.environment.authWithPasswordPath,
       {
-        'email': email.trim().toLowerCase(),
-        'installId': installId,
-        'deviceName': deviceName,
+        'identity': email.trim().toLowerCase(),
+        'password': password,
       },
     );
-    return CloudOtpTicket.fromJson(body);
-  }
-
-  /// Exchanges a code for a session token. Returns null when the server says
-  /// the code was wrong; the [lastMessage] explains why.
-  Future<CloudAccount?> verifyCode({
-    required String email,
-    required String code,
-    String installId = '',
-    String deviceName = '',
-  }) async {
-    final body = await client.postJson(
-      config.environment.authVerifyOtpPath,
-      {
-        'email': email.trim().toLowerCase(),
-        'code': code.trim(),
-        'installId': installId,
-        'deviceName': deviceName,
-      },
-    );
-
-    if (body['accepted'] != true) {
-      lastMessage = body['message']?.toString() ?? 'That code was not accepted.';
-      return null;
-    }
 
     final token = body['token']?.toString() ?? '';
     if (token.isEmpty) {
-      lastMessage = 'The server did not return a session.';
-      return null;
-    }
-    lastMessage = '';
-    return CloudAccount.fromJson(body, token);
-  }
-
-  /// Why the last [verifyCode] failed, for the sign-in screen to show.
-  String lastMessage = '';
-
-  /// Checks whether a cached token is still good. Best effort: any problem
-  /// (including being offline) returns false and the caller keeps the account.
-  Future<bool> isTokenValid(String token) async {
-    if (token.isEmpty) return false;
-    try {
-      final body = await client.getJson(
-        config.environment.authMePath,
-        headers: {'Authorization': 'Bearer $token'},
+      lastMessage = 'PocketBase did not return a session.';
+      throw const ServerException(
+        'The server did not return a session. Try again.',
       );
-      return body['authenticated'] == true;
-    } catch (_) {
-      return false;
     }
+
+    final account = CloudAccount.fromAuthResponse(body, installId: installId);
+    _assertUsable(account);
+    lastMessage = '';
+    return account;
   }
 
-  /// Tells the server to drop the session. Failure is ignored on purpose:
-  /// signing out must work with no connection.
-  Future<void> signOut(String token) async {
+  /// Creates a school and its first administrator through PocketBase's
+  /// self-service route, then signs the administrator in.
+  Future<CloudAccount> signUp({
+    required String schoolName,
+    required String fullName,
+    required String email,
+    required String password,
+    String installId = '',
+    String clientId = '',
+  }) async {
+    await client.postJson(
+      config.environment.schoolSignupPath,
+      {
+        'name': schoolName.trim(),
+        'full_name': fullName.trim(),
+        'email': email.trim().toLowerCase(),
+        'password': password,
+        'client_id': clientId,
+      },
+    );
+
+    return signIn(email: email, password: password, installId: installId);
+  }
+
+  /// Refreshes a cached PocketBase token. Returns the new token, or null when
+  /// the session has expired and the user must sign in again.
+  Future<String?> refresh(String token) async {
+    if (token.isEmpty) return null;
     try {
-      await client.postJson(
-        config.environment.authSignOutPath,
+      final body = await client.postJson(
+        config.environment.authRefreshPath,
         const <String, Object?>{},
         headers: {'Authorization': 'Bearer $token'},
       );
-    } catch (_) {
-      // Offline sign-out still clears the local account.
+      final refreshed = body['token']?.toString() ?? '';
+      return refreshed.isEmpty ? null : refreshed;
+    } on ServerException {
+      return null;
+    } on NetworkException {
+      // Offline is not the same as expired: keep the existing token.
+      return token;
+    }
+  }
+
+  /// Checks whether a cached token is still accepted by PocketBase.
+  Future<bool> isTokenValid(String token) async {
+    if (token.isEmpty) return false;
+    final refreshed = await refresh(token);
+    return refreshed != null && refreshed.isNotEmpty;
+  }
+
+  /// PocketBase tokens are stateless, so signing out is a local operation.
+  Future<void> signOut(String token) async {
+    // Deliberately empty: the token is discarded from local storage by the
+    // repository. This method stays so callers do not need to know that.
+  }
+
+  void _assertUsable(CloudAccount account) {
+    if (account.status.isNotEmpty && account.status != 'active') {
+      lastMessage =
+          'This account is ${account.status}. Ask a school administrator to '
+          'activate it.';
+      throw ServerException(lastMessage, 403);
+    }
+    if (account.schoolId.isEmpty) {
+      lastMessage =
+          'This account is not linked to a school yet. Ask an administrator '
+          'to approve it.';
+      throw ServerException(lastMessage, 403);
+    }
+    if (account.role.isEmpty) {
+      lastMessage = 'This account has no role assigned.';
+      throw ServerException(lastMessage, 403);
     }
   }
 }

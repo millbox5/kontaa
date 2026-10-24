@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
@@ -80,6 +82,9 @@ class _AppShellState extends ConsumerState<AppShell> {
               restored.user!,
               restored.role!,
             );
+        // Refresh the PocketBase token in the background. A failure here is
+        // harmless: the local account still opens the app offline.
+        unawaited(accounts.refreshSession());
       }
 
       // Evaluate the installed licence so the write gate and the banner are
@@ -875,7 +880,7 @@ class AppShellDrawer extends ConsumerWidget {
                 child: TextButton.icon(
                   onPressed: () async {
                     // Clearing the cached cloud account is what makes the next
-                    // launch ask for a code again.
+                    // launch ask for the school account again.
                     final accounts =
                         await ref.read(cloudAccountRepositoryProvider.future);
                     await accounts.signOut();

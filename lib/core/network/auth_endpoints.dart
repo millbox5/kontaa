@@ -1,13 +1,18 @@
-/// Auth endpoint paths used by [CloudAccountRepository] to confirm a cached
-/// token is still good "the user he created be verified" without inventing a
-/// new transport. All paths are relative to the configured base URL, which
-/// [DioClient] already serves.
+/// PocketBase auth endpoint paths.
+///
+/// Kept in one place so the account repository and any future screen agree on
+/// where the school account lives. All paths are relative to the configured
+/// base URL, which [DioClient] already serves.
 class AuthEndpoints {
   AuthEndpoints(this.base);
 
   final String base;
 
-  String get me => '$base/api/v1/auth/me';
+  String get withPassword => '$base/api/collections/users/auth-with-password';
 
-  String get signOut => '$base/api/v1/auth/sign-out';
+  String get refresh => '$base/api/collections/users/auth-refresh';
+
+  String get users => '$base/api/collections/users/records';
+
+  String get schoolSignup => '$base/api/rssms/school-signup';
 }

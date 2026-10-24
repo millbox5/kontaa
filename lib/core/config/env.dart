@@ -11,7 +11,9 @@ enum Environment {
     label: 'Staging',
   ),
   production(
-    apiBaseUrl: 'https://kontaa.fastapicloud.dev',
+    // PocketBase is the only production backend: auth, data, sync and the
+    // admin panel all live in the same deployment.
+    apiBaseUrl: 'https://panel.pocketbase.kaascan.com',
     label: 'Production',
   );
 
@@ -28,10 +30,12 @@ enum Environment {
   String get syncPushPath => '/api/v1/sync/push';
   String get syncPullPath => '/api/v1/sync/pull';
   String get licenceValidatePath => '/api/v1/licence/validate';
-  String get authRequestOtpPath => '/api/v1/auth/request-otp';
-  String get authVerifyOtpPath => '/api/v1/auth/verify-otp';
-  String get authMePath => '/api/v1/auth/me';
-  String get authSignOutPath => '/api/v1/auth/sign-out';
+  String get authWithPasswordPath =>
+      '/api/collections/users/auth-with-password';
+  String get authRefreshPath => '/api/collections/users/auth-refresh';
+  String get schoolSignupPath => '/api/rssms/school-signup';
+  String get usersCollectionPath => '/api/collections/users/records';
+  String get schoolsCollectionPath => '/api/collections/schools/records';
   String get appUpdatePath => '/api/v1/app/update';
   String get appDownloadPath => '/api/v1/app/download';
 
@@ -70,9 +74,10 @@ class AppConfig {
 
   String get apiBaseUrl {
     final base = apiBaseUrlOverride ?? environment.apiBaseUrl;
-    // If somehow pointing to localhost in non-dev context, prefer cloud endpoint
+    // If somehow pointing to localhost in non-dev context, prefer the
+    // production PocketBase deployment.
     if (!isDevelopment && base.contains('localhost')) {
-      return 'https://kontaa.fastapicloud.dev';
+      return 'https://panel.pocketbase.kaascan.com';
     }
     return base;
   }

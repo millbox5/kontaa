@@ -164,6 +164,35 @@ class UserDao extends BaseDao<AppUser> {
     );
   }
 
+  /// Stores the password hash after a successful PocketBase sign-in.
+  ///
+  /// This is local bookkeeping: the hash never leaves the device and must not
+  /// create an outbox entry.
+  Future<void> setLocalPassword(String userId, String passwordHash) async {
+    final handle = await db.database;
+    await handle.update(
+      'users',
+      {
+        'password_hash': passwordHash,
+        'password_salt': '',
+      },
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
+  }
+
+  /// Keeps the "choose a new password" flag in step with PocketBase without
+  /// creating a sync round trip.
+  Future<void> setMustChangePassword(String userId, bool value) async {
+    final handle = await db.database;
+    await handle.update(
+      'users',
+      {'must_change_password': value ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
+  }
+
   Future<void> setActive(String userId, bool isActive) async {
     final user = await findById(userId);
     if (user == null) return;

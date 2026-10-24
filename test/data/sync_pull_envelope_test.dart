@@ -45,7 +45,7 @@ void main() {
               },
             ],
           },
-          cursor: movement.occurredAt,
+          cursor: '2026-06-01 00:00:00.000Z|cursor',
         ),
       );
 
@@ -79,7 +79,7 @@ void main() {
               {...payload, 'quantity': 7},
             ],
           },
-          cursor: movement.occurredAt,
+          cursor: '2026-06-01 00:00:00.000Z|cursor',
         ),
       );
 

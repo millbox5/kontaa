@@ -15,6 +15,7 @@ class DioClient {
     required AppConfig config,
     Dio? dio,
     Duration? timeout,
+    Future<String?> Function()? tokenProvider,
   }) : _dio = dio ?? Dio() {
     _dio.options = _dio.options.copyWith(
       baseUrl: config.apiBaseUrl,
@@ -35,8 +36,15 @@ class DioClient {
 
     _dio.interceptors.add(
       InterceptorsWrapper(
-        onRequest: (options, handler) {
+        onRequest: (options, handler) async {
           AppLogger.debug('→ ${options.method} ${options.path}');
+          // PocketBase uses a bearer token for every authenticated call. The
+          // token is read lazily so a refreshed token is picked up without
+          // rebuilding the client.
+          final token = await tokenProvider?.call();
+          if (token != null && token.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
           handler.next(options);
         },
         onResponse: (response, handler) {
@@ -86,6 +94,19 @@ class DioClient {
   }) async =>
       _decode(await _send(
         () => _dio.post<dynamic>(
+          path,
+          data: body,
+          options: headers == null ? null : Options(headers: headers),
+        ),
+      ));
+
+  Future<Map<String, Object?>> patchJson(
+    String path,
+    Object? body, {
+    Map<String, String>? headers,
+  }) async =>
+      _decode(await _send(
+        () => _dio.patch<dynamic>(
           path,
           data: body,
           options: headers == null ? null : Options(headers: headers),

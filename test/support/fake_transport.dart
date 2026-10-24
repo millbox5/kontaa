@@ -21,7 +21,7 @@ class FakeTransport implements SyncTransport {
 
   /// Requests the engine has made, in order.
   final List<List<SyncQueueItem>> pushBatches = [];
-  final List<({DateTime? since, List<String>? entities})> pullRequests = [];
+  final List<({String? since, List<String>? entities})> pullRequests = [];
 
   /// How the server answers each pushed record.
   PushOutcome Function(SyncQueueItem item)? pushOutcome;
@@ -57,6 +57,8 @@ class FakeTransport implements SyncTransport {
   @override
   Future<List<PushResult>> push({
     required String installId,
+    String machineId = '',
+    String deviceLabel = '',
     required List<SyncQueueItem> items,
   }) async {
     pushBatches.add(List.of(items));
@@ -102,7 +104,9 @@ class FakeTransport implements SyncTransport {
   @override
   Future<PullPage> pull({
     required String installId,
-    DateTime? since,
+    String machineId = '',
+    String deviceLabel = '',
+    String? since,
     List<String>? entities,
     int limit = 500,
   }) async {

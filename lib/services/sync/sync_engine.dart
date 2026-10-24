@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../../core/config/constants.dart';
 import '../../core/errors/exceptions.dart';
 import '../../core/logging/app_logger.dart';
@@ -51,6 +53,16 @@ class SyncEngine {
   bool _isRunning = false;
 
   bool get isRunning => _isRunning;
+
+  /// Human-readable device name for the admin panel's sync devices list.
+  static String get _deviceLabel {
+    try {
+      final name = Platform.localHostname.trim();
+      return name.isEmpty ? 'Kontaa device' : name;
+    } catch (_) {
+      return 'Kontaa device';
+    }
+  }
 
   /// Everything the Sync Health screen needs, in one query batch.
   Future<SyncHealth> health() async {
@@ -166,6 +178,8 @@ class SyncEngine {
       try {
         results = await transport.push(
           installId: identity.installId,
+          machineId: identity.machineId,
+          deviceLabel: _deviceLabel,
           items: batch,
         );
       } on AppException catch (error) {
@@ -258,6 +272,8 @@ class SyncEngine {
       try {
         page = await transport.pull(
           installId: identity.installId,
+          machineId: identity.machineId,
+          deviceLabel: _deviceLabel,
           since: cursor,
           entities: targets.pullEntities,
         );
