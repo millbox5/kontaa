@@ -44,8 +44,8 @@ enum SignInMethod {
 
 /// Signs in with a PocketBase school account, or with a local password.
 ///
-/// On a brand-new installation the same form also creates the school record,
-/// whichever method the user picks.
+/// The first-run path can be reached from the login form when there is no
+/// existing account on this machine yet.
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key, this.setupMode = false});
 
@@ -66,10 +66,17 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   SignInMethod _method = SignInMethod.schoolAccount;
   bool _busy = false;
   bool _obscure = true;
+  bool _showSetup = false;
   String? _error;
   String? _notice;
 
-  bool get _setup => widget.setupMode;
+  bool get _setup => widget.setupMode || _showSetup;
+
+  @override
+  void initState() {
+    super.initState();
+    _showSetup = widget.setupMode;
+  }
 
   @override
   void dispose() {
@@ -218,6 +225,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cloud = _method == SignInMethod.schoolAccount;
+    final hasUsersSnapshot = ref.watch(hasUsersProvider);
+    final firstRun = hasUsersSnapshot.maybeWhen(
+      data: (exists) => !exists,
+      orElse: () => false,
+    );
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -295,6 +307,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       ],
                       const SizedBox(height: 20),
                       _primaryButton(cloud),
+                      if (firstRun && !_setup) ...[
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: () => setState(() => _showSetup = true),
+                          child: const Text('No account yet? Create the school account'),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       TextButton(
                         onPressed: _busy
@@ -471,3 +490,4 @@ final hasUsersProvider = FutureProvider<bool>((ref) async {
   final auth = await ref.watch(authServiceProvider.future);
   return auth.hasUsers();
 });
+
