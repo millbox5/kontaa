@@ -34,22 +34,13 @@ final cloudAccountRepositoryProvider =
 
 /// How the user wants to get in.
 enum SignInMethod {
-  /// PocketBase email and password: the everyday path, and the one that
-  /// carries the account and the data to the server.
   schoolAccount,
-
-  /// Local username and password: works with no server at all.
   password,
 }
 
-/// Signs in with a PocketBase school account, or with a local password.
-///
-/// The first-run path can be reached from the login form when there is no
-/// existing account on this machine yet.
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key, this.setupMode = false});
 
-  /// True on a brand-new installation: also asks for the school name.
   final bool setupMode;
 
   @override
@@ -349,9 +340,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   }
 
   Widget _primaryButton(bool cloud) {
-    final label = _setup
-        ? 'Create school account'
-        : (cloud ? 'Sign in' : 'Sign in');
+    final label = _setup ? 'Create school account' : 'Sign in';
 
     return FilledButton(
       onPressed: _busy
@@ -494,5 +483,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 /// Whether an account has been created on this installation yet.
 final hasUsersProvider = FutureProvider<bool>((ref) async {
   final auth = await ref.watch(authServiceProvider.future);
-  return auth.hasUsers();
+  if (await auth.hasUsers()) return true;
+
+  final cloud = await ref.watch(cloudAccountRepositoryProvider.future);
+  return await cloud.hasCloudSession();
 });
