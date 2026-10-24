@@ -12,6 +12,15 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+val signingReady = keystorePropertiesFile.exists() &&
+    keystoreProperties["storeFile"] != null &&
+    rootProject.file(keystoreProperties["storeFile"] as String).exists()
+
+// An `assemble` request also builds release variants, so treat it as one.
+val releaseRequested = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true) || it.equals("assemble", ignoreCase = true)
+}
+
 android {
     namespace = "com.kontaa.app"
     compileSdk = flutter.compileSdkVersion
@@ -32,7 +41,7 @@ android {
 
     signingConfigs {
         create("release") {
-            if (keystorePropertiesFile.exists()) {
+            if (signingReady) {
                 storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
                 storePassword = keystoreProperties["storePassword"] as String
                 keyAlias = keystoreProperties["keyAlias"] as String
@@ -43,13 +52,24 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            // Debug builds and local profiles still need a signing config, so
+            // the fallback stays; the check below refuses a release assembly.
+            signingConfig = if (signingReady) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
             }
         }
     }
+}
+
+if (releaseRequested && !signingReady) {
+    error(
+        "android/key.properties (or the keystore it points at) is missing. A " +
+            "release build signed with the debug key cannot be updated by anyone " +
+            "but this machine, so it is refused. Copy android/key.properties.example " +
+            "to android/key.properties and point storeFile at the upload keystore.",
+    )
 }
 
 kotlin {

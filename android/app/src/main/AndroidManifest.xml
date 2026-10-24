@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Without these the installed app cannot sign in, sync or check for an
+         update: every server call fails with a clear-text permission error. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+
     <application
         android:label="Kontaa"
         android:name="${applicationName}"
