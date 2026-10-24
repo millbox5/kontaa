@@ -1,11 +1,11 @@
 name: Build
 
-# Compiles a ready-to-ship desktop app for Windows and Linux.
+# Builds the Kontaa desktop and Android apps, and publishes them.
 #
-# - Every push to main (and every pull request) builds and uploads the
-#   installers as workflow artifacts, so a downloadable build always exists.
-# - Pushing a tag like v1.0.0 additionally publishes a GitHub Release with both
-#   builds attached.
+# - Every push to main (and every pull request) verifies the code and uploads a
+#   Linux tarball, a Windows zip, an APK and an AAB as workflow artifacts.
+# - Pushing a tag like v1.3.0 additionally publishes a GitHub Release with all
+#   four attached plus SHA-256 checksums.
 # - Can also be triggered by hand from the Actions tab.
 
 on:
@@ -15,23 +15,56 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      prerelease:
+        description: 'Publish the tag as a pre-release'
+        type: boolean
+        default: false
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # A tag push is a release in progress; never cancel one of those.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   FLUTTER_VERSION: '3.44.5'
-  # The signing secret must match the backend and the kontaa CLI. Set it as a
-  # repository secret before shipping; the development default is used otherwise.
-  LICENCE_SECRET: ${{ secrets.RSSMS_LICENCE_SECRET || 'kontaa-dev-licence-secret-change-me' }}
+  # Optional: re-enables the legacy shared-secret licence keys. Left unset, the
+  # app starts normally and only accepts the Ed25519 keys issued by
+  # tools/rssms-license and the admin panel — see AppConfig.
+  LICENCE_SECRET: ${{ secrets.RSSMS_LICENCE_SECRET }}
   # Point a build at a specific server with a repository variable; leave unset
   # to use the production URL baked into the app.
   API_BASE_URL: ${{ vars.RSSMS_API_BASE_URL }}
 
 jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
+
   linux:
     name: Linux
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,30 +90,33 @@ jobs:
       - name: Resolve packages
         run: flutter pub get
 
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
+      - name: Resolve version
+        run: bash tool/ci_set_version.sh "${GITHUB_REF_NAME}"
 
       - name: Build release
         run: |
           flutter build linux --release \
+            --build-name="$APP_VERSION_NAME" \
+            --build-number="$APP_BUILD_NUMBER" \
+            --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
             --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
 
       - name: Package
         run: |
           cd build/linux/x64/release
-          tar -czf rssms-linux-x64.tar.gz bundle
-          mv rssms-linux-x64.tar.gz "$GITHUB_WORKSPACE/"
+          tar -czf "$GITHUB_WORKSPACE/kontaa-linux-x64.tar.gz" bundle
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rssms-linux-x64
-          path: rssms-linux-x64.tar.gz
+          name: kontaa-linux-x64
+          path: kontaa-linux-x64.tar.gz
           if-no-files-found: error
 
   windows:
     name: Windows
+    needs: verify
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,13 +131,17 @@ jobs:
       - name: Resolve packages
         run: flutter pub get
 
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
+      - name: Resolve version
+        shell: bash
+        run: bash tool/ci_set_version.sh "${GITHUB_REF_NAME}"
 
       - name: Build release
         shell: bash
         run: |
           flutter build windows --release \
+            --build-name="$APP_VERSION_NAME" \
+            --build-number="$APP_BUILD_NUMBER" \
+            --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
             --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
 
@@ -109,42 +149,155 @@ jobs:
         shell: pwsh
         run: |
           $src = "build/windows/x64/runner/Release"
-          $dst = "$env:GITHUB_WORKSPACE/rssms-windows-x64"
+          $dst = "$env:GITHUB_WORKSPACE/kontaa-windows-x64"
           New-Item -ItemType Directory -Force -Path $dst | Out-Null
           Copy-Item -Path "$src/*" -Destination $dst -Recurse -Force
-          Compress-Archive -Path $dst -DestinationPath "$env:GITHUB_WORKSPACE/rssms-windows-x64.zip" -Force
+          Compress-Archive -Path $dst -DestinationPath "$env:GITHUB_WORKSPACE/kontaa-windows-x64.zip" -Force
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rssms-windows-x64
-          path: rssms-windows-x64.zip
+          name: kontaa-windows-x64
+          path: kontaa-windows-x64.zip
+          if-no-files-found: error
+
+  android:
+    name: Android
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      signing_mode: ${{ steps.signing.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # AGP and the Kotlin plugin both need an explicit JDK on the runner.
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Resolve version
+        run: bash tool/ci_set_version.sh "${GITHUB_REF_NAME}"
+
+      - name: Provision the signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p keystore
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] \
+             && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode \
+              > keystore/upload-keystore.jks
+            {
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyPassword=$KEY_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "storeFile=../keystore/upload-keystore.jks"
+            } > android/key.properties
+            echo "mode=the repository upload keystore" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Android artifacts are signed with a throwaway CI key. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD before distributing or publishing to Play."
+            keytool -genkeypair -v \
+              -keystore keystore/ci-keystore.jks \
+              -storepass ci-password -keypass ci-password \
+              -alias ci -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Kontaa CI, O=Kontaa, L=Kigali, C=RW" > /dev/null
+            {
+              echo "storePassword=ci-password"
+              echo "keyPassword=ci-password"
+              echo "keyAlias=ci"
+              echo "storeFile=../keystore/ci-keystore.jks"
+            } > android/key.properties
+            echo "mode=a throwaway CI key (not distributable)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build APK
+        run: |
+          flutter build apk --release \
+            --build-name="$APP_VERSION_NAME" \
+            --build-number="$APP_BUILD_NUMBER" \
+            --dart-define=APP_VERSION="$APP_VERSION" \
+            --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
+            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
+          cp build/app/outputs/flutter-apk/app-release.apk kontaa-android.apk
+
+      - name: Build AAB
+        run: |
+          flutter build appbundle --release \
+            --build-name="$APP_VERSION_NAME" \
+            --build-number="$APP_BUILD_NUMBER" \
+            --dart-define=APP_VERSION="$APP_VERSION" \
+            --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
+            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
+          cp build/app/outputs/bundle/release/app-release.aab kontaa-android.aab
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kontaa-android-apk
+          path: kontaa-android.apk
+          if-no-files-found: error
+
+      - name: Upload AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: kontaa-android-aab
+          path: kontaa-android.aab
           if-no-files-found: error
 
   release:
     name: Publish release
-    needs: [linux, windows]
+    needs: [verify, linux, windows, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download Linux build
+      - name: Download builds
         uses: actions/download-artifact@v4
         with:
-          name: rssms-linux-x64
           path: dist
+          merge-multiple: true
 
-      - name: Download Windows build
-        uses: actions/download-artifact@v4
-        with:
-          name: rssms-windows-x64
-          path: dist
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum kontaa-* > checksums.txt
+          cat checksums.txt
 
       - name: Publish
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/rssms-linux-x64.tar.gz
-            dist/rssms-windows-x64.zip
+          files: dist/*
           generate_release_notes: true
+          append_body: true
+          prerelease: ${{ github.event.inputs.prerelease == 'true' }}
+          body: |
+            ## Install
+
+            | File | Platform | How to use it |
+            | --- | --- | --- |
+            | `kontaa-linux-x64.tar.gz` | Linux x64 | Extract and run `bundle/rssms` |
+            | `kontaa-windows-x64.zip` | Windows x64 | Extract and run `rssms.exe` |
+            | `kontaa-android.apk` | Android | Install directly on a phone |
+            | `kontaa-android.aab` | Android | Upload to Google Play |
+
+            Verify a download with `sha256sum -c checksums.txt`.
+
+            Android artifacts in this release were signed with
+            ${{ needs.android.outputs.signing_mode }}.
