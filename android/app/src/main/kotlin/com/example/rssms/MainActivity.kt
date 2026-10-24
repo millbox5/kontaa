@@ -1,4 +1,4 @@
-package com.example.rssms
+package com.kontaa.app
 
 import io.flutter.embedding.android.FlutterActivity
 
