@@ -1,4 +1,4 @@
-name: rssms
+name: kontaa
 description: "Rwandan Schools Stock Management System"
 publish_to: 'none'
 
@@ -29,7 +29,6 @@ dependencies:
   sqflite_common_ffi: ^2.3.3
 
   # Paths
-
   path_provider: ^2.1.4
 
   # Localization / formatting
@@ -46,7 +45,7 @@ dependencies:
   cryptography: ^2.9.0
 
   # Identifiers
-  uuid: ^4.5.1
+  uuid: ^1.8.0
 
   # Icons
   cupertino_icons: ^1.0.8
