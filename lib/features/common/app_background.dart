@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:rssms/core/theme/app_colors.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
 
 /// Full-bleed backdrop image shown behind every screen.
 ///
@@ -33,9 +33,7 @@ class AppBackground extends StatelessWidget {
     );
 
     return IgnorePointer(
-      child: opacity >= 1.0
-          ? image
-          : Opacity(opacity: opacity, child: image),
+      child: opacity >= 1.0 ? image : Opacity(opacity: opacity, child: image),
     );
   }
 }

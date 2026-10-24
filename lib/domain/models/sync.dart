@@ -12,10 +12,8 @@ enum SyncOperation {
   final String storageKey;
   final String label;
 
-  static SyncOperation fromStorage(String value) => values.firstWhere(
-        (e) => e.storageKey == value,
-        orElse: () => update,
-      );
+  static SyncOperation fromStorage(String value) =>
+      values.firstWhere((e) => e.storageKey == value, orElse: () => update);
 }
 
 /// One row of the outbox: "this local record still has to reach the server".
@@ -32,6 +30,7 @@ class SyncQueueItem {
     this.lastAttemptAt,
     this.lastError,
     this.priority = 5,
+    this.nextRetryAt,
   });
 
   final String id;
@@ -52,32 +51,40 @@ class SyncQueueItem {
   final int priority;
 
   factory SyncQueueItem.fromMap(Map<String, Object?> map) => SyncQueueItem(
-        id: readString(map, 'id'),
-        entity: readString(map, 'entity'),
-        entityId: readString(map, 'entity_id'),
-        operation: SyncOperation.fromStorage(readString(map, 'operation')),
-        payload: readMap(map, 'payload'),
-        queuedAt: readDateTime(map, 'queued_at'),
-        state: SyncState.fromStorage(readString(map, 'state')),
-        attempts: readInt(map, 'attempts'),
-        lastAttemptAt: readDateTimeOrNull(map, 'last_attempt_at'),
-        lastError: readStringOrNull(map, 'last_error'),
-        priority: readInt(map, 'priority', fallback: 5),
-      );
+    id: readString(map, 'id'),
+    entity: readString(map, 'entity'),
+    entityId: readString(map, 'entity_id'),
+    operation: SyncOperation.fromStorage(readString(map, 'operation')),
+    payload: readMap(map, 'payload'),
+    queuedAt: readDateTime(map, 'queued_at'),
+    state: SyncState.fromStorage(readString(map, 'state')),
+    attempts: readInt(map, 'attempts'),
+    lastAttemptAt: readDateTimeOrNull(map, 'last_attempt_at'),
+    lastError: readStringOrNull(map, 'last_error'),
+    priority: readInt(map, 'priority', fallback: 5),
+    nextRetryAt: readDateTimeOrNull(map, 'next_retry_at'),
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'entity': entity,
-        'entity_id': entityId,
-        'operation': operation.storageKey,
-        'payload': encodeJson(payload),
-        'queued_at': encodeDateTime(queuedAt),
-        'state': state.storageKey,
-        'attempts': attempts,
-        'last_attempt_at': encodeDateTimeOrNull(lastAttemptAt),
-        'last_error': lastError,
-        'priority': priority,
-      };
+    'id': id,
+    'entity': entity,
+    'entity_id': entityId,
+    'operation': operation.storageKey,
+    'payload': encodeJson(payload),
+    'queued_at': encodeDateTime(queuedAt),
+    'state': state.storageKey,
+    'attempts': attempts,
+    'last_attempt_at': encodeDateTimeOrNull(lastAttemptAt),
+    'last_error': lastError,
+    'priority': priority,
+    'next_retry_at': encodeDateTimeOrNull(nextRetryAt),
+  };
+
+  /// When a backed-off retry becomes eligible, null meaning "right now".
+  final DateTime? nextRetryAt;
+
+  bool get isDueNow =>
+      nextRetryAt == null || !nextRetryAt!.isAfter(DateTime.now().toUtc());
 
   /// Backoff schedule: 1s, 5s, 30s, 2min, 10min, then give up.
   static const List<int> backoffSeconds = [1, 5, 30, 120, 600];
@@ -87,8 +94,8 @@ class SyncQueueItem {
   bool get isExhausted => attempts >= maxAttempts;
 
   Duration get nextRetryDelay => Duration(
-        seconds: backoffSeconds[attempts.clamp(0, backoffSeconds.length - 1)],
-      );
+    seconds: backoffSeconds[attempts.clamp(0, backoffSeconds.length - 1)],
+  );
 
   SyncQueueItem copyWith({
     SyncState? state,
@@ -96,20 +103,19 @@ class SyncQueueItem {
     DateTime? lastAttemptAt,
     String? lastError,
     Map<String, Object?>? payload,
-  }) =>
-      SyncQueueItem(
-        id: id,
-        entity: entity,
-        entityId: entityId,
-        operation: operation,
-        payload: payload ?? this.payload,
-        queuedAt: queuedAt,
-        state: state ?? this.state,
-        attempts: attempts ?? this.attempts,
-        lastAttemptAt: lastAttemptAt ?? this.lastAttemptAt,
-        lastError: lastError,
-        priority: priority,
-      );
+  }) => SyncQueueItem(
+    id: id,
+    entity: entity,
+    entityId: entityId,
+    operation: operation,
+    payload: payload ?? this.payload,
+    queuedAt: queuedAt,
+    state: state ?? this.state,
+    attempts: attempts ?? this.attempts,
+    lastAttemptAt: lastAttemptAt ?? this.lastAttemptAt,
+    lastError: lastError,
+    priority: priority,
+  );
 }
 
 /// A record the server rejected because its copy is newer.
@@ -142,15 +148,15 @@ class SyncConflict {
   bool get remoteWins => remoteUpdatedAt.isAfter(localUpdatedAt);
 
   SyncConflict resolve(String resolution) => SyncConflict(
-        entity: entity,
-        entityId: entityId,
-        localUpdatedAt: localUpdatedAt,
-        remoteUpdatedAt: remoteUpdatedAt,
-        localPayload: localPayload,
-        remotePayload: remotePayload,
-        resolvedAt: DateTime.now(),
-        resolution: resolution,
-      );
+    entity: entity,
+    entityId: entityId,
+    localUpdatedAt: localUpdatedAt,
+    remoteUpdatedAt: remoteUpdatedAt,
+    localPayload: localPayload,
+    remotePayload: remotePayload,
+    resolvedAt: DateTime.now(),
+    resolution: resolution,
+  );
 }
 
 /// Snapshot shown on the Sync Health screen.
@@ -172,19 +178,19 @@ class SyncHealth {
   });
 
   const SyncHealth.unknown()
-      : state = SyncState.pending,
-        pendingCount = 0,
-        failedCount = 0,
-        conflictCount = 0,
-        syncedCount = 0,
-        lastSuccessAt = null,
-        lastAttemptAt = null,
-        isOnline = false,
-        isRunning = false,
-        serverUrl = '',
-        serverVersion = null,
-        message = 'Not checked yet.',
-        failures = const [];
+    : state = SyncState.pending,
+      pendingCount = 0,
+      failedCount = 0,
+      conflictCount = 0,
+      syncedCount = 0,
+      lastSuccessAt = null,
+      lastAttemptAt = null,
+      isOnline = false,
+      isRunning = false,
+      serverUrl = '',
+      serverVersion = null,
+      message = 'Not checked yet.',
+      failures = const [];
 
   final SyncState state;
   final int pendingCount;
@@ -228,12 +234,12 @@ class SyncRunResult {
   });
 
   const SyncRunResult.skipped(String reason)
-      : pushed = 0,
-        pulled = 0,
-        failed = 0,
-        conflicts = 0,
-        duration = Duration.zero,
-        error = reason;
+    : pushed = 0,
+      pulled = 0,
+      failed = 0,
+      conflicts = 0,
+      duration = Duration.zero,
+      error = reason;
 
   final int pushed;
   final int pulled;
@@ -248,5 +254,5 @@ class SyncRunResult {
   String toString() => error != null
       ? 'SyncRunResult(error: $error)'
       : 'SyncRunResult(pushed: $pushed, pulled: $pulled, failed: $failed, '
-          'conflicts: $conflicts, in ${duration.inMilliseconds}ms)';
+            'conflicts: $conflicts, in ${duration.inMilliseconds}ms)';
 }

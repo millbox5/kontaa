@@ -118,6 +118,39 @@ function findByClientId(app, collection, clientId, school) {
   return findFirst(app, collection, "client_id = {:client}", { client: id });
 }
 
+// Master data whose `code` is unique per school (globally for the shared system
+// roles). Two installations working offline mint the same codes from the same
+// seeds, so a push that only knows its own `client_id` would otherwise collide
+// with the unique index on every retry and never drain. Transactional records
+// (requisitions, stock takes) are deliberately excluded: the same code there is
+// not evidence of the same document, and merging them would lose data.
+const CODE_ENTITIES = {
+  categories: true,
+  stores: true,
+  suppliers: true,
+  items: true,
+  roles: true,
+};
+
+function findByCode(app, collection, code, school) {
+  const value = text(code, 64);
+  if (!value || !CODE_ENTITIES[collection]) return null;
+  if (collection === "roles") {
+    return findFirst(
+      app,
+      "roles",
+      "code = {:code} && school = ''",
+      { code: value },
+    );
+  }
+  return findFirst(
+    app,
+    collection,
+    "code = {:code} && school = {:school}",
+    { code: value, school: school || "" },
+  );
+}
+
 function findById(app, collection, id) {
   if (!text(id, 64)) return null;
   try {
@@ -515,7 +548,13 @@ function pushOne(app, auth, entity, payload, operation) {
   const clientId = text(payload.id, 64);
   if (!clientId) throw new BadRequestError("The record has no id.");
 
-  const existing = findByClientId(app, entity, clientId, auth.getString("school"));
+  const school = auth.getString("school");
+  // The natural key is the fallback identity: a record another installation
+  // already pushed under the same school and code is the same record, so adopt
+  // it (the pusher then updates it) instead of failing the unique index.
+  const existing =
+    findByClientId(app, entity, clientId, school) ||
+    findByCode(app, entity, payload.code, school);
   const now = nowText();
 
   if (operation === "delete") {

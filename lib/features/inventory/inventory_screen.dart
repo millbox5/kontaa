@@ -1,19 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/session/session.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/inventory.dart';
-import 'package:rssms/domain/models/movement.dart';
-import 'package:rssms/domain/models/supplier.dart';
-import 'package:rssms/features/common/illustration.dart';
-import 'package:rssms/features/common/loaders.dart';
-import 'package:rssms/features/common/skeleton.dart';
-import 'package:rssms/features/common/ui.dart';
-import 'package:rssms/features/dashboard/dashboard_screen.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
-import 'package:rssms/features/sync/sync_controller.dart';
+import 'package:kontaa/core/session/session.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/inventory.dart';
+import 'package:kontaa/domain/models/movement.dart';
+import 'package:kontaa/domain/models/supplier.dart';
+import 'package:kontaa/features/common/illustration.dart';
+import 'package:kontaa/features/common/loaders.dart';
+import 'package:kontaa/features/common/skeleton.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/dashboard/dashboard_screen.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/sync/data_changes.dart';
+import 'package:kontaa/features/sync/sync_controller.dart';
 
 /// What the screen needs: the items, current stock levels and school context.
 class InventorySnapshot {
@@ -35,23 +36,28 @@ final inventoryCategoryProvider = StateProvider<String?>((ref) => null);
 final inventoryLowOnlyProvider = StateProvider<bool>((ref) => false);
 
 final inventoryProvider = FutureProvider<InventorySnapshot>((ref) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   final search = ref.watch(inventorySearchProvider).trim();
   final school = await data.school.current();
   return InventorySnapshot(
     categories: await data.categories.active(),
     suppliers: await data.suppliers.active(),
-    levels: await data.items.stockLevels(search: search.isEmpty ? null : search),
+    levels: await data.items.stockLevels(
+      search: search.isEmpty ? null : search,
+    ),
     currency: school?.currency ?? 'RWF',
   );
 });
 
 /// Categories with how many live items each holds, for the manager sheet.
-final categoriesWithCountsProvider =
-    FutureProvider<List<Map<String, Object?>>>((ref) async {
-  final data = await ref.watch(appDataProvider.future);
-  return data.categories.withItemCounts();
-});
+final categoriesWithCountsProvider = FutureProvider<List<Map<String, Object?>>>(
+  (ref) async {
+    ref.watch(dataVersionProvider);
+    final data = await ref.watch(appDataProvider.future);
+    return data.categories.withItemCounts();
+  },
+);
 
 /// How an item stands against its reorder level.
 enum StockStatus { inStock, low, out }
@@ -69,7 +75,8 @@ class InventoryScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(inventoryProvider);
     final session = ref.watch(sessionProvider);
-    final canAdd = session.can('inventory.create') || session.can('inventory.edit');
+    final canAdd =
+        session.can('inventory.create') || session.can('inventory.edit');
 
     return Column(
       children: [
@@ -77,8 +84,8 @@ class InventoryScreen extends ConsumerWidget {
           canCreate: session.can('inventory.create'),
           onAdd: canAdd
               ? (choice) => choice == _AddChoice.item
-                  ? _addItem(context, ref, snapshot.valueOrNull)
-                  : _manageCategories(context, ref)
+                    ? _addItem(context, ref, snapshot.valueOrNull)
+                    : _manageCategories(context, ref)
               : null,
         ),
         Expanded(
@@ -86,8 +93,7 @@ class InventoryScreen extends ConsumerWidget {
             value: snapshot,
             onRetry: () => ref.invalidate(inventoryProvider),
             skeleton: const _InventorySkeleton(),
-            builder: (data) =>
-                _RegisterBody(data: data, session: session),
+            builder: (data) => _RegisterBody(data: data, session: session),
           ),
         ),
       ],
@@ -106,8 +112,9 @@ class _Toolbar extends ConsumerStatefulWidget {
 }
 
 class _ToolbarState extends ConsumerState<_Toolbar> {
-  late final TextEditingController _controller =
-      TextEditingController(text: ref.read(inventorySearchProvider));
+  late final TextEditingController _controller = TextEditingController(
+    text: ref.read(inventorySearchProvider),
+  );
 
   @override
   void dispose() {
@@ -401,8 +408,9 @@ class _MetricChip extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: AppColors.textSecondary),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
           ),
         ],
       ),
@@ -435,9 +443,9 @@ class _FilterBar extends ConsumerWidget {
             ChoiceChip(
               label: Text(category.name),
               selected: selected == category.id,
-              onSelected: (_) => ref
-                  .read(inventoryCategoryProvider.notifier)
-                  .state = selected == category.id ? null : category.id,
+              onSelected: (_) =>
+                  ref.read(inventoryCategoryProvider.notifier).state =
+                      selected == category.id ? null : category.id,
             ),
           ],
           const SizedBox(width: 8),
@@ -514,8 +522,9 @@ class _StockItemCard extends StatelessWidget {
                       level.itemName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w600),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -525,8 +534,9 @@ class _StockItemCard extends StatelessWidget {
                       ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: AppColors.textSecondary),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     _StatusBadge(status: status),
@@ -547,8 +557,9 @@ class _StockItemCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '$currency ${formatAmount(level.value)}',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: AppColors.textSecondary),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -566,10 +577,10 @@ class _StockItemCard extends StatelessWidget {
   }
 
   static IconData _statusIcon(StockStatus status) => switch (status) {
-        StockStatus.out => LucideIcons.packageX,
-        StockStatus.low => LucideIcons.triangleAlert,
-        StockStatus.inStock => LucideIcons.packageCheck,
-      };
+    StockStatus.out => LucideIcons.packageX,
+    StockStatus.low => LucideIcons.triangleAlert,
+    StockStatus.inStock => LucideIcons.packageCheck,
+  };
 }
 
 class _StatusBadge extends StatelessWidget {
@@ -593,10 +604,10 @@ class _StatusBadge extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: Theme.of(context)
-            .textTheme
-            .labelSmall
-            ?.copyWith(color: color, fontWeight: FontWeight.w600),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -715,16 +726,14 @@ Future<void> _addItem(
     );
     ref.invalidate(inventoryProvider);
     ref.invalidate(dashboardProvider);
-    ref.read(syncCoordinatorProvider).triggerAutoSync();
   }, message: 'Adding item…');
-  if (context.mounted) _say(context, '${draft.name} added.');
+  if (context.mounted) {
+    ref.read(syncCoordinatorProvider).triggerAutoSync();
+    _say(context, '${draft.name} added.');
+  }
 }
 
-Future<void> _editItem(
-  BuildContext context,
-  WidgetRef ref,
-  Item item,
-) async {
+Future<void> _editItem(BuildContext context, WidgetRef ref, Item item) async {
   if (!ensureLicenceWritable(context, ref)) return;
   final data = await ref.read(appDataProvider.future);
   final categories = await data.categories.active();
@@ -767,9 +776,11 @@ Future<void> _editItem(
     );
     ref.invalidate(inventoryProvider);
     ref.invalidate(dashboardProvider);
-    ref.read(syncCoordinatorProvider).triggerAutoSync();
   }, message: 'Saving item…');
-  if (context.mounted) _say(context, '${draft.name} updated.');
+  if (context.mounted) {
+    ref.read(syncCoordinatorProvider).triggerAutoSync();
+    _say(context, '${draft.name} updated.');
+  }
 }
 
 Future<void> _archiveItem(
@@ -794,9 +805,11 @@ Future<void> _archiveItem(
     await data.items.softDelete(item.id);
     ref.invalidate(inventoryProvider);
     ref.invalidate(dashboardProvider);
-    ref.read(syncCoordinatorProvider).triggerAutoSync();
   }, message: 'Archiving item…');
-  if (context.mounted) _say(context, '${item.name} archived.');
+  if (context.mounted) {
+    ref.read(syncCoordinatorProvider).triggerAutoSync();
+    _say(context, '${item.name} archived.');
+  }
 }
 
 Future<void> _updateStock(
@@ -819,7 +832,7 @@ Future<void> _updateStock(
     final data = await ref.read(appDataProvider.future);
     final store = level.storeId.isNotEmpty
         ? await data.stores.findById(level.storeId) ??
-            await data.ensureDefaultStore()
+              await data.ensureDefaultStore()
         : await data.ensureDefaultStore();
     final user = ref.read(sessionProvider).user;
     final now = DateTime.now().toUtc();
@@ -844,9 +857,11 @@ Future<void> _updateStock(
     );
     ref.invalidate(inventoryProvider);
     ref.invalidate(dashboardProvider);
-    ref.read(syncCoordinatorProvider).triggerAutoSync();
   }, message: 'Updating stock…');
-  if (context.mounted) _say(context, 'Stock updated for ${item.name}.');
+  if (context.mounted) {
+    ref.read(syncCoordinatorProvider).triggerAutoSync();
+    _say(context, 'Stock updated for ${item.name}.');
+  }
 }
 
 Future<void> _manageCategories(BuildContext context, WidgetRef ref) async {
@@ -861,9 +876,9 @@ Future<void> _manageCategories(BuildContext context, WidgetRef ref) async {
 }
 
 void _say(BuildContext context, String message) {
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-    SnackBar(content: Text(message)),
-  );
+  ScaffoldMessenger.maybeOf(
+    context,
+  )?.showSnackBar(SnackBar(content: Text(message)));
 }
 
 // ---------------------------------------------------------------------------
@@ -913,14 +928,15 @@ class _ItemDetailSheet extends StatelessWidget {
           Text(item.name, style: theme.textTheme.titleLarge),
           const SizedBox(height: 4),
           Text(
-              [
+            [
               item.code,
               if (level.categoryName.isNotEmpty) level.categoryName,
               if (level.storeName.isNotEmpty) level.storeName,
             ].join(' · '),
 
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: AppColors.textSecondary),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 16),
           Flexible(
@@ -944,7 +960,8 @@ class _ItemDetailSheet extends StatelessWidget {
                               Text(
                                 'On hand',
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                    color: AppColors.textSecondary),
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                               const SizedBox(height: 2),
                               Text(
@@ -974,13 +991,15 @@ class _ItemDetailSheet extends StatelessWidget {
                   ),
                   _DetailRow(
                     label: 'Reorder level',
-                    value:
-                        item.reorderLevel > 0 ? '${item.reorderLevel}' : 'Not set',
+                    value: item.reorderLevel > 0
+                        ? '${item.reorderLevel}'
+                        : 'Not set',
                   ),
                   _DetailRow(
                     label: 'Reorder quantity',
-                    value:
-                        item.reorderQuantity > 0 ? '${item.reorderQuantity}' : '—',
+                    value: item.reorderQuantity > 0
+                        ? '${item.reorderQuantity}'
+                        : '—',
                   ),
                   if (item.barcode != null && item.barcode!.isNotEmpty)
                     _DetailRow(label: 'Barcode', value: item.barcode!),
@@ -1043,13 +1062,12 @@ class _DetailRow extends StatelessWidget {
             width: 140,
             child: Text(
               label,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textSecondary),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
-          Expanded(
-            child: Text(value, style: theme.textTheme.bodyMedium),
-          ),
+          Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
         ],
       ),
     );
@@ -1253,12 +1271,15 @@ class _ItemFormSheetState extends State<_ItemFormSheet> {
                   DropdownButtonFormField<ItemUnit>(
                     initialValue: _unit,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Unit of measure'),
+                    decoration: const InputDecoration(
+                      labelText: 'Unit of measure',
+                    ),
                     items: [
                       for (final unit in ItemUnit.values)
                         DropdownMenuItem(value: unit, child: Text(unit.label)),
                     ],
-                    onChanged: (value) => setState(() => _unit = value ?? _unit),
+                    onChanged: (value) =>
+                        setState(() => _unit = value ?? _unit),
                   ),
                   const SizedBox(height: 12),
                   Row(
@@ -1288,14 +1309,16 @@ class _ItemFormSheetState extends State<_ItemFormSheet> {
                   Text(
                     'Flag the item when stock reaches the reorder level, and '
                     'suggest this quantity when ordering.',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: AppColors.textSecondary),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _cost,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(labelText: 'Unit cost'),
                   ),
                   const SizedBox(height: 12),
@@ -1320,8 +1343,9 @@ class _ItemFormSheetState extends State<_ItemFormSheet> {
                     const SizedBox(height: 12),
                     Text(
                       _error!,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: AppColors.danger),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.danger,
+                      ),
                     ),
                   ],
                 ],
@@ -1442,8 +1466,9 @@ class _StockAdjustSheetState extends State<_StockAdjustSheet> {
           const SizedBox(height: 4),
           Text(
             '${widget.item.name} · ${widget.item.code}',
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: AppColors.textSecondary),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 16),
           Container(
@@ -1457,14 +1482,16 @@ class _StockAdjustSheetState extends State<_StockAdjustSheet> {
                 Expanded(
                   child: Text(
                     'On hand now',
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: AppColors.textSecondary),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ),
                 Text(
                   '$_current ${widget.item.unit.label}',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ],
             ),
@@ -1490,7 +1517,7 @@ class _StockAdjustSheetState extends State<_StockAdjustSheet> {
                 variance == 0
                     ? 'No change'
                     : 'Variance: ${variance > 0 ? '+' : ''}$variance '
-                        '${widget.item.unit.label}',
+                          '${widget.item.unit.label}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: varianceColor,
                   fontWeight: FontWeight.w600,
@@ -1511,8 +1538,9 @@ class _StockAdjustSheetState extends State<_StockAdjustSheet> {
             const SizedBox(height: 12),
             Text(
               _error!,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: AppColors.danger),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.danger,
+              ),
             ),
           ],
           const SizedBox(height: 8),
@@ -1560,7 +1588,9 @@ class _CategoryManagerSheetState extends ConsumerState<_CategoryManagerSheet> {
   }
 
   void _refresh() {
-    setState(() => _future = _load());
+    setState(() {
+      _future = _load();
+    });
     ref.invalidate(inventoryProvider);
   }
 
@@ -1585,9 +1615,11 @@ class _CategoryManagerSheetState extends ConsumerState<_CategoryManagerSheet> {
           updatedAt: now,
         ),
       );
-      ref.read(syncCoordinatorProvider).triggerAutoSync();
     }, message: 'Adding category…');
-    if (mounted) _refresh();
+    if (mounted) {
+      ref.read(syncCoordinatorProvider).triggerAutoSync();
+      _refresh();
+    }
   }
 
   Future<void> _rename(String id, String current) async {
@@ -1609,9 +1641,11 @@ class _CategoryManagerSheetState extends ConsumerState<_CategoryManagerSheet> {
           updatedAt: DateTime.now().toUtc(),
         ),
       );
-      ref.read(syncCoordinatorProvider).triggerAutoSync();
     }, message: 'Renaming category…');
-    if (mounted) _refresh();
+    if (mounted) {
+      ref.read(syncCoordinatorProvider).triggerAutoSync();
+      _refresh();
+    }
   }
 
   Future<void> _delete(String id, String name, int itemCount) async {
@@ -1636,9 +1670,11 @@ class _CategoryManagerSheetState extends ConsumerState<_CategoryManagerSheet> {
     await withBusyOverlay(context, () async {
       final data = await ref.read(appDataProvider.future);
       await data.categories.softDelete(id);
-      ref.read(syncCoordinatorProvider).triggerAutoSync();
     }, message: 'Deleting category…');
-    if (mounted) _refresh();
+    if (mounted) {
+      ref.read(syncCoordinatorProvider).triggerAutoSync();
+      _refresh();
+    }
   }
 
   @override

@@ -1,6 +1,6 @@
-import 'package:rssms/core/errors/exceptions.dart';
-import 'package:rssms/data/remote/sync_api.dart';
-import 'package:rssms/domain/models/sync.dart';
+import 'package:kontaa/core/errors/exceptions.dart';
+import 'package:kontaa/data/remote/sync_api.dart';
+import 'package:kontaa/domain/models/sync.dart';
 
 /// A scriptable stand-in for the school server.
 ///

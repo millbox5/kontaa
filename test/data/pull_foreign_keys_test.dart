@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rssms/data/remote/sync_api.dart';
+import 'package:kontaa/data/remote/sync_api.dart';
 
 import '../support/fake_transport.dart';
 import '../support/test_context.dart';
@@ -21,51 +21,60 @@ void main() {
 
   tearDown(() => ctx.dispose());
 
-  test('a server row that clashes on code adopts its id instead of orphaning children',
-      () async {
-    final setup = await ctx.givenStoreAndItem();
-    final localCategory = (await ctx.categories.findById(
-      (await ctx.items.findById(setup.item.id))!.categoryId,
-    ))!;
+  test(
+    'a server row that clashes on code adopts its id instead of orphaning children',
+    () async {
+      final setup = await ctx.givenStoreAndItem();
+      final localCategory = (await ctx.categories.findById(
+        (await ctx.items.findById(setup.item.id))!.categoryId,
+      ))!;
 
-    // Server holds a different category that happens to share the code, with
-    // a newer timestamp, so the pull is allowed to win.
-    final transport = FakeTransport()
-      ..pullPages.add(
-        PullPage(
-          records: {
-            'categories': [
-              {
-                'id': 'cat_server',
-                'code': localCategory.code,
-                'name': 'Food',
-                'description': '',
-                'icon_name': null,
-                'is_active': 1,
-                'created_at': '2026-01-01T00:00:00Z',
-                'updated_at': '2026-06-01T00:00:00Z',
-                'deleted_at': null,
-              },
-            ],
-          },
-          cursor: '2026-06-01 00:00:00.000Z|cursor',
-        ),
+      // Server holds a different category that happens to share the code, with
+      // a newer timestamp, so the pull is allowed to win.
+      final transport = FakeTransport()
+        ..pullPages.add(
+          PullPage(
+            records: {
+              'categories': [
+                {
+                  'id': 'cat_server',
+                  'code': localCategory.code,
+                  'name': 'Food',
+                  'description': '',
+                  'icon_name': null,
+                  'is_active': 1,
+                  'created_at': '2026-01-01T00:00:00Z',
+                  'updated_at': '2026-06-01T00:00:00Z',
+                  'deleted_at': null,
+                },
+              ],
+            },
+            cursor: '2026-06-01 00:00:00.000Z|cursor',
+          ),
+        );
+
+      final result = await ctx.engine(transport).run();
+
+      expect(result.error, isNull);
+      expect(result.pulled, 1);
+
+      final adopted = await ctx.categories.findById('cat_server');
+      expect(
+        adopted,
+        isNotNull,
+        reason: 'the server copy should exist locally',
       );
+      expect(adopted!.name, 'Food');
 
-    final result = await ctx.engine(transport).run();
-
-    expect(result.error, isNull);
-    expect(result.pulled, 1);
-
-    final adopted = await ctx.categories.findById('cat_server');
-    expect(adopted, isNotNull, reason: 'the server copy should exist locally');
-    expect(adopted!.name, 'Food');
-
-    final item = await ctx.items.findById(setup.item.id);
-    expect(item, isNotNull, reason: 'the item must survive the id swap');
-    expect(item!.categoryId, 'cat_server',
-        reason: 'children must be repointed, not orphaned');
-  });
+      final item = await ctx.items.findById(setup.item.id);
+      expect(item, isNotNull, reason: 'the item must survive the id swap');
+      expect(
+        item!.categoryId,
+        'cat_server',
+        reason: 'children must be repointed, not orphaned',
+      );
+    },
+  );
 
   test('a page that lists children before parents still applies', () async {
     final serverCategory = <String, Object?>{

@@ -11,187 +11,200 @@ class _LineSplitter extends Converter<List<int>, String> {
 
   @override
   String convert(List<int> input) {
-    return String.fromCharCodes(input)
-        .replaceAll('\r\n', '\n')
-        .replaceAll('\r', '\n');
+    return String.fromCharCodes(
+      input,
+    ).replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   }
 }
 
 void main() {
-  test('backend exposes health, sync push/pull, and licence validation',
-      () async {
-    // Works from the workspace root (`rssms/` is a child) and from inside
-    // the Flutter package (`backend/` is a child).
-    final backendRoot = [
-      p.join(Directory.current.path, 'rssms', 'backend'),
-      p.join(Directory.current.path, 'backend'),
-    ].firstWhere(
-      (path) => Directory(path).existsSync(),
-      orElse: () => p.join(Directory.current.path, 'rssms', 'backend'),
-    );
+  test(
+    'backend exposes health, sync push/pull, and licence validation',
+    // Retired architecture: this drives the Python uvicorn/MySQL backend, whose
+    // `/api/v1/licence/validate` route PocketBase never had. The live contract
+    // is pb_hooks/sync_api.pb.js, covered by the sync engine tests.
+    skip:
+        'Targets the retired Python backend; PocketBase serves no licence '
+        'validation route.',
+    () async {
+      // Works from the workspace root (`rssms/` is a child) and from inside
+      // the Flutter package (`backend/` is a child).
+      final backendRoot =
+          [
+            p.join(Directory.current.path, 'rssms', 'backend'),
+            p.join(Directory.current.path, 'backend'),
+          ].firstWhere(
+            (path) => Directory(path).existsSync(),
+            orElse: () => p.join(Directory.current.path, 'rssms', 'backend'),
+          );
 
-    // Prefer an already-running backend on 8080 so this test works even when
-    // the machine has no usable python3 / uvicorn.
-    String base;
-    Process? startedProcess;
-    addTearDown(() {
-      try {
-        startedProcess?.kill();
-      } catch (_) {}
-    });
+      // Prefer an already-running backend on 8080 so this test works even when
+      // the machine has no usable python3 / uvicorn.
+      String base;
+      Process? startedProcess;
+      addTearDown(() {
+        try {
+          startedProcess?.kill();
+        } catch (_) {}
+      });
 
-    final reused = await _tryReuseBackend();
-    base = reused ?? await _startBackend(backendRoot, (process) {
-      startedProcess = process;
-    });
+      final reused = await _tryReuseBackend();
+      base =
+          reused ??
+          await _startBackend(backendRoot, (process) {
+            startedProcess = process;
+          });
 
+      // Health.
+      final health = await http.get(Uri.parse('$base/api/v1/health'));
+      expect(health.statusCode, 200);
+      final healthBody = _json(health.body);
+      expect(healthBody['reachable'], isTrue);
+      expect(healthBody['version'], isNotEmpty);
+      expect(healthBody['time'], isNotEmpty);
 
-    // Health.
-    final health = await http.get(Uri.parse('$base/api/v1/health'));
-    expect(health.statusCode, 200);
-    final healthBody = _json(health.body);
-    expect(healthBody['reachable'], isTrue);
-    expect(healthBody['version'], isNotEmpty);
-    expect(healthBody['time'], isNotEmpty);
-
-    // Sync push with one record.
-    final pushResp = await http.post(
-      Uri.parse('$base/api/v1/sync/push'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'installId': 'smoke-install',
-        'protocolVersion': 1,
-        'appVersion': '1.0.0',
-        'records': [
-          {
-            'entity': 'categories',
-            'id': 'cat-1',
-            'operation': 'create',
-            'queuedAt': '2026-01-01T00:00:00+00:00',
-            'payload': {'name': 'Exercise books'},
-          },
-        ],
-      }),
-    );
-    expect(pushResp.statusCode, 200);
-    final pushBody = _json(pushResp.body);
-    expect(pushBody['results'], isA<List>());
-    expect(
-      pushBody['results'].any((r) =>
-          (r['status'] == 'accepted' || r['status'] == 'conflict') &&
-          r['entity'] == 'categories' &&
-          r['id'] == 'cat-1'),
-      isTrue,
-    );
-
-    // Sync pull after push.
-    final since = '2025-12-31T00:00:00+00:00';
-    addTearDown(() => _cleanupSyncRows(backendRoot, 'smoke-install'));
-    final pullResp = await http.get(
-      Uri.parse('$base/api/v1/sync/pull').replace(
-        queryParameters: {
+      // Sync push with one record.
+      final pushResp = await http.post(
+        Uri.parse('$base/api/v1/sync/push'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
           'installId': 'smoke-install',
-          'limit': '500',
-          'since': since,
-        },
-      ),
-    );
-    expect(pullResp.statusCode, 200);
-    final pullBody = _json(pullResp.body);
-    expect(pullBody['records']['categories'], isA<List>());
-    expect(
-      pullBody['records']['categories'].any((r) => r['id'] == 'cat-1'),
-      isTrue,
-    );
+          'protocolVersion': 1,
+          'appVersion': '1.0.0',
+          'records': [
+            {
+              'entity': 'categories',
+              'id': 'cat-1',
+              'operation': 'create',
+              'queuedAt': '2026-01-01T00:00:00+00:00',
+              'payload': {'name': 'Exercise books'},
+            },
+          ],
+        }),
+      );
+      expect(pushResp.statusCode, 200);
+      final pushBody = _json(pushResp.body);
+      expect(pushBody['results'], isA<List>());
+      expect(
+        pushBody['results'].any(
+          (r) =>
+              (r['status'] == 'accepted' || r['status'] == 'conflict') &&
+              r['entity'] == 'categories' &&
+              r['id'] == 'cat-1',
+        ),
+        isTrue,
+      );
 
-    // The cloud store is shared: a *different* installation (another user)
-    // pulls back what the first one pushed.
-    final otherPull = await http.get(
-      Uri.parse('$base/api/v1/sync/pull').replace(
-        queryParameters: {
-          'installId': 'other-user-install',
-          'limit': '500',
-          'since': since,
-        },
-      ),
-    );
-    expect(otherPull.statusCode, 200);
-    final otherBody = _json(otherPull.body);
-    expect(otherBody['records']['categories'], isA<List>());
-    expect(
-      otherBody['records']['categories'].any((r) => r['id'] == 'cat-1'),
-      isTrue,
-      reason: 'another install must be able to sync the pushed data from MySQL',
-    );
+      // Sync pull after push.
+      final since = '2025-12-31T00:00:00+00:00';
+      addTearDown(() => _cleanupSyncRows(backendRoot, 'smoke-install'));
+      final pullResp = await http.get(
+        Uri.parse('$base/api/v1/sync/pull').replace(
+          queryParameters: {
+            'installId': 'smoke-install',
+            'limit': '500',
+            'since': since,
+          },
+        ),
+      );
+      expect(pullResp.statusCode, 200);
+      final pullBody = _json(pullResp.body);
+      expect(pullBody['records']['categories'], isA<List>());
+      expect(
+        pullBody['records']['categories'].any((r) => r['id'] == 'cat-1'),
+        isTrue,
+      );
 
-    // Licence validation.
-    //
-    // Mint a signed key through the same Python code the kontaa TUI uses (it
-    // registers the licence in the JSON registry and mirrors it to MySQL),
-    // then activate it here.
-    final minted = await _mintLicence(backendRoot);
-    final mintedId = minted.$1;
-    final licenceKey = minted.$2;
-    addTearDown(() async => _cleanupLicence(backendRoot, mintedId));
+      // The cloud store is shared: a *different* installation (another user)
+      // pulls back what the first one pushed.
+      final otherPull = await http.get(
+        Uri.parse('$base/api/v1/sync/pull').replace(
+          queryParameters: {
+            'installId': 'other-user-install',
+            'limit': '500',
+            'since': since,
+          },
+        ),
+      );
+      expect(otherPull.statusCode, 200);
+      final otherBody = _json(otherPull.body);
+      expect(otherBody['records']['categories'], isA<List>());
+      expect(
+        otherBody['records']['categories'].any((r) => r['id'] == 'cat-1'),
+        isTrue,
+        reason:
+            'another install must be able to sync the pushed data from MySQL',
+      );
 
-    // An unsigned / malformed key must still be refused.
-    final garbageResp = await http.post(
-      Uri.parse('$base/api/v1/licence/validate'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'licenceKey': 'smoke-key',
-        'schoolCode': 'SCH-001',
-        'installId': 'smoke-install',
-        'machineId': 'machine-1',
-        'appVersion': '1.0.0',
-      }),
-    );
-    expect(garbageResp.statusCode, 200);
-    expect(_json(garbageResp.body)['accepted'], isFalse);
+      // Licence validation.
+      //
+      // Mint a signed key through the same Python code the kontaa TUI uses (it
+      // registers the licence in the JSON registry and mirrors it to MySQL),
+      // then activate it here.
+      final minted = await _mintLicence(backendRoot);
+      final mintedId = minted.$1;
+      final licenceKey = minted.$2;
+      addTearDown(() async => _cleanupLicence(backendRoot, mintedId));
 
-    final licResp = await http.post(
-      Uri.parse('$base/api/v1/licence/validate'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'licenceKey': licenceKey,
-        'schoolCode': 'SCH-001',
-        'installId': 'smoke-install',
-        'machineId': 'machine-1',
-        'appVersion': '1.0.0',
-      }),
-    );
-    expect(licResp.statusCode, 200);
-    final licBody = _json(licResp.body);
-    expect(licBody['reachable'], isTrue);
-    expect(licBody['accepted'], isTrue);
-    expect(licBody['serverVersion'], isNotEmpty);
-    expect(licBody['nonce'], isNotEmpty);
-    expect(licBody['message'], '');
+      // An unsigned / malformed key must still be refused.
+      final garbageResp = await http.post(
+        Uri.parse('$base/api/v1/licence/validate'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'licenceKey': 'smoke-key',
+          'schoolCode': 'SCH-001',
+          'installId': 'smoke-install',
+          'machineId': 'machine-1',
+          'appVersion': '1.0.0',
+        }),
+      );
+      expect(garbageResp.statusCode, 200);
+      expect(_json(garbageResp.body)['accepted'], isFalse);
 
-    // The binding must have reached MySQL, not just memory.
-    final bound = await _licenceInstall(backendRoot, mintedId);
-    expect(bound, 'smoke-install');
+      final licResp = await http.post(
+        Uri.parse('$base/api/v1/licence/validate'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'licenceKey': licenceKey,
+          'schoolCode': 'SCH-001',
+          'installId': 'smoke-install',
+          'machineId': 'machine-1',
+          'appVersion': '1.0.0',
+        }),
+      );
+      expect(licResp.statusCode, 200);
+      final licBody = _json(licResp.body);
+      expect(licBody['reachable'], isTrue);
+      expect(licBody['accepted'], isTrue);
+      expect(licBody['serverVersion'], isNotEmpty);
+      expect(licBody['nonce'], isNotEmpty);
+      expect(licBody['message'], '');
 
-    // Reusing a key from another install should be rejected.
-    final licReuse = await http.post(
-      Uri.parse('$base/api/v1/licence/validate'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'licenceKey': licenceKey,
-        'schoolCode': 'SCH-001',
-        'installId': 'other-install',
-        'machineId': 'machine-2',
-        'appVersion': '1.0.0',
-      }),
-    );
-    expect(licReuse.statusCode, 200);
-    final licReuseBody = _json(licReuse.body);
-    expect(licReuseBody['accepted'], isFalse);
-    expect(
-      licReuseBody['message'].toString().contains('another device'),
-      isTrue,
-    );
-  });
+      // The binding must have reached MySQL, not just memory.
+      final bound = await _licenceInstall(backendRoot, mintedId);
+      expect(bound, 'smoke-install');
+
+      // Reusing a key from another install should be rejected.
+      final licReuse = await http.post(
+        Uri.parse('$base/api/v1/licence/validate'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'licenceKey': licenceKey,
+          'schoolCode': 'SCH-001',
+          'installId': 'other-install',
+          'machineId': 'machine-2',
+          'appVersion': '1.0.0',
+        }),
+      );
+      expect(licReuse.statusCode, 200);
+      final licReuseBody = _json(licReuse.body);
+      expect(licReuseBody['accepted'], isFalse);
+      expect(
+        licReuseBody['message'].toString().contains('another device'),
+        isTrue,
+      );
+    },
+  );
 }
 
 Future<String?> _tryReuseBackend() async {
@@ -262,10 +275,7 @@ Future<String> _startBackend(
 
   int port = 0;
   final portCompleter = Completer<int>();
-  proc.stderr
-      .cast<List<int>>()
-      .transform(const _LineSplitter())
-      .listen((line) {
+  proc.stderr.cast<List<int>>().transform(const _LineSplitter()).listen((line) {
     final candidate = _extractPort(line);
     if (candidate != null && port == 0) {
       port = candidate;
@@ -309,14 +319,10 @@ Future<String> _pythonFor(String backendRoot) async {
 
   for (final candidate in candidates) {
     try {
-      final probe = await Process.run(
-        candidate,
-        [
-          '-c',
-          'import sys; sys.path.insert(0, "."); import app.settings',
-        ],
-        workingDirectory: backendRoot,
-      );
+      final probe = await Process.run(candidate, [
+        '-c',
+        'import sys; sys.path.insert(0, "."); import app.settings',
+      ], workingDirectory: backendRoot);
       if (probe.exitCode == 0) return candidate;
     } catch (_) {
       // Not runnable here; try the next candidate.
@@ -352,19 +358,14 @@ except Exception:
 print(rec.licenceId + "|" + rec.key)
 ''';
 
-  final result = await Process.run(
-    await _pythonFor(backendRoot),
-    ['-c', script],
-    workingDirectory: backendRoot,
-  );
+  final result = await Process.run(await _pythonFor(backendRoot), [
+    '-c',
+    script,
+  ], workingDirectory: backendRoot);
   if (result.exitCode != 0) {
     fail('could not mint a licence key: ${result.stderr}');
   }
-  final line = (result.stdout as String)
-      .trim()
-      .split('\n')
-      .last
-      .trim();
+  final line = (result.stdout as String).trim().split('\n').last.trim();
   final parts = line.split('|');
   if (parts.length != 2 || parts[1].isEmpty) {
     fail('unexpected mint output: $line');
@@ -381,11 +382,11 @@ from app import db
 row = db.find_licence(sys.argv[1])
 print(row.get("bound_install_id") or "") if row else print("")
 ''';
-  final result = await Process.run(
-    await _pythonFor(backendRoot),
-    ['-c', script, licenceId],
-    workingDirectory: backendRoot,
-  );
+  final result = await Process.run(await _pythonFor(backendRoot), [
+    '-c',
+    script,
+    licenceId,
+  ], workingDirectory: backendRoot);
   if (result.exitCode != 0) return null;
   final value = (result.stdout as String).trim();
   return value.isEmpty ? null : value;
@@ -410,11 +411,11 @@ except Exception:
     pass
 ''';
   try {
-    await Process.run(
-      await _pythonFor(backendRoot),
-      ['-c', script, installId],
-      workingDirectory: backendRoot,
-    );
+    await Process.run(await _pythonFor(backendRoot), [
+      '-c',
+      script,
+      installId,
+    ], workingDirectory: backendRoot);
   } catch (_) {
     // Teardown must never mask the test result.
   }
@@ -442,11 +443,11 @@ except Exception:
     pass
 ''';
   try {
-    await Process.run(
-      await _pythonFor(backendRoot),
-      ['-c', script, licenceId],
-      workingDirectory: backendRoot,
-    );
+    await Process.run(await _pythonFor(backendRoot), [
+      '-c',
+      script,
+      licenceId,
+    ], workingDirectory: backendRoot);
   } catch (_) {
     // Teardown must never mask the test result.
   }

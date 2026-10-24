@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
-import 'package:rssms/core/theme/app_colors.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
 
 /// Shimmer colors that read correctly on light and dark surfaces.
 ({Color base, Color highlight}) shimmerColors(BuildContext context) {
@@ -13,12 +13,7 @@ import 'package:rssms/core/theme/app_colors.dart';
 
 /// One shimmering placeholder block.
 class SkeletonBox extends StatelessWidget {
-  const SkeletonBox({
-    super.key,
-    this.width,
-    this.height = 14,
-    this.radius = 8,
-  });
+  const SkeletonBox({super.key, this.width, this.height = 14, this.radius = 8});
 
   final double? width;
   final double height;
@@ -137,7 +132,9 @@ class ListSkeleton extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       physics: const NeverScrollableScrollPhysics(),
-      children: [for (var i = 0; i < cards; i++) SectionCardSkeleton(rows: rows)],
+      children: [
+        for (var i = 0; i < cards; i++) SectionCardSkeleton(rows: rows),
+      ],
     );
   }
 }
@@ -176,17 +173,9 @@ class DashboardSkeleton extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              SkeletonBox(
-                width: double.infinity,
-                height: 140,
-                radius: 16,
-              ),
+              SkeletonBox(width: double.infinity, height: 140, radius: 16),
               const SizedBox(height: 12),
-              SkeletonBox(
-                width: double.infinity,
-                height: 180,
-                radius: 16,
-              ),
+              SkeletonBox(width: double.infinity, height: 180, radius: 16),
             ],
           ),
         ),

@@ -2,17 +2,17 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:rssms/core/logging/app_logger.dart';
-import 'package:rssms/core/network/dio_client.dart';
-import 'package:rssms/core/security/password_hasher.dart';
-import 'package:rssms/data/local/app_data.dart';
-import 'package:rssms/data/local/dao/school_dao.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/school.dart';
-import 'package:rssms/domain/models/user.dart';
-import 'package:rssms/services/auth/auth_service.dart';
-import 'package:rssms/services/auth/auth_tokens.dart';
-import 'package:rssms/services/auth/cloud_auth_service.dart';
+import 'package:kontaa/core/logging/app_logger.dart';
+import 'package:kontaa/core/network/dio_client.dart';
+import 'package:kontaa/core/security/password_hasher.dart';
+import 'package:kontaa/data/local/app_data.dart';
+import 'package:kontaa/data/local/dao/school_dao.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/school.dart';
+import 'package:kontaa/domain/models/user.dart';
+import 'package:kontaa/services/auth/auth_service.dart';
+import 'package:kontaa/services/auth/auth_tokens.dart';
+import 'package:kontaa/services/auth/cloud_auth_service.dart';
 
 /// Bridges the PocketBase account and the local one.
 ///
@@ -36,6 +36,13 @@ class CloudAccountRepository {
   String get baseUrl => dio.baseUrl;
 
   Future<InstallIdentity> identity() => data.school.installIdentity();
+
+  /// Whether this email already belongs to a cloud account.
+  ///
+  /// Purely advisory: `unknown` means the server could not be asked, and the
+  /// caller must then say nothing.
+  Future<AccountExistence> probeExistingAccount(String email) =>
+      auth.probeExistingAccount(email);
 
   /// Signs in against PocketBase and adopts the account locally.
   Future<AuthResult> signIn({
@@ -91,7 +98,8 @@ class CloudAccountRepository {
     final email = await data.school.setting(AuthStorageKeys.email);
     if (email == null || email.trim().isEmpty) return null;
 
-    final user = await data.users.findByUsername(email.trim().toLowerCase()) ??
+    final user =
+        await data.users.findByUsername(email.trim().toLowerCase()) ??
         await data.users.findOneBy('email', email.trim().toLowerCase());
     if (user == null || !user.isActive) return null;
 
@@ -164,7 +172,8 @@ class CloudAccountRepository {
       return 'Sign in with the school account before adding staff.';
     }
 
-    final role = await data.roles.findByCode(roleCode) ??
+    final role =
+        await data.roles.findByCode(roleCode) ??
         await data.roles.findByCode(UserRoleCode.viewer.storageKey);
     if (role == null) return 'This installation has no roles.';
 
@@ -190,7 +199,9 @@ class CloudAccountRepository {
 
       final remoteId = record['id']?.toString() ?? '';
       final clientId = record['client_id']?.toString() ?? '';
-      final localId = clientId.isNotEmpty ? clientId : (remoteId.isNotEmpty ? remoteId : data.newId());
+      final localId = clientId.isNotEmpty
+          ? clientId
+          : (remoteId.isNotEmpty ? remoteId : data.newId());
       final now = DateTime.now().toUtc();
 
       await data.users.applyRemote({
@@ -268,10 +279,7 @@ class CloudAccountRepository {
   }
 
   /// Finds the PocketBase record behind a local user.
-  Future<String?> _remoteUserId(
-    AppUser user,
-    String token,
-  ) async {
+  Future<String?> _remoteUserId(AppUser user, String token) async {
     final recordId = user.id;
     if (recordId.isEmpty) return null;
 
@@ -304,10 +312,7 @@ class CloudAccountRepository {
     return null;
   }
 
-  Future<AuthResult> _adopt(
-    CloudAccount account, {
-    String? password,
-  }) async {
+  Future<AuthResult> _adopt(CloudAccount account, {String? password}) async {
     final roleCode =
         UserRoleCode.tryFromStorage(account.role) ?? UserRoleCode.viewer;
     final role = await _ensureRole(roleCode, account.permissions);
@@ -318,14 +323,17 @@ class CloudAccountRepository {
     }
 
     final school = await _ensureSchool(account);
-    final displayName =
-        account.displayName.trim().isEmpty ? account.email : account.displayName;
+    final displayName = account.displayName.trim().isEmpty
+        ? account.email
+        : account.displayName;
     final handle = account.email.trim().toLowerCase();
     final now = DateTime.now().toUtc();
 
-    var user = await data.users.findByUsername(handle) ??
+    var user =
+        await data.users.findByUsername(handle) ??
         await data.users.findOneBy('email', handle);
-    final localId = user?.id ??
+    final localId =
+        user?.id ??
         (account.clientId.isNotEmpty ? account.clientId : account.recordId);
 
     if (localId.isEmpty) {
@@ -358,16 +366,10 @@ class CloudAccountRepository {
     }
 
     if (password != null && password.isNotEmpty) {
-      await data.users.setLocalPassword(
-        user.id,
-        PasswordHasher.hash(password),
-      );
+      await data.users.setLocalPassword(user.id, PasswordHasher.hash(password));
     }
     await data.users.recordLogin(user.id);
-    await data.users.setMustChangePassword(
-      user.id,
-      account.mustChangePassword,
-    );
+    await data.users.setMustChangePassword(user.id, account.mustChangePassword);
 
     await data.school.putSetting(AuthStorageKeys.email, account.email);
     await data.school.putSetting(AuthStorageKeys.token, account.token);
@@ -411,16 +413,17 @@ class CloudAccountRepository {
         headers: {'Authorization': 'Bearer ${account.token}'},
       );
       final existing = await data.school.current();
-      final id = existing?.id ??
+      final id =
+          existing?.id ??
           (body['client_id']?.toString().isNotEmpty == true
               ? body['client_id'].toString()
               : account.schoolId);
-      final createdAt = _date(body['created_at']) ??
+      final createdAt =
+          _date(body['created_at']) ??
           _date(body['created']) ??
           DateTime.now().toUtc();
-      final updatedAt = _date(body['updated_at']) ??
-          _date(body['updated']) ??
-          createdAt;
+      final updatedAt =
+          _date(body['updated_at']) ?? _date(body['updated']) ?? createdAt;
       final school = School(
         id: id,
         name: body['name']?.toString() ?? existing?.name ?? '',
@@ -435,7 +438,8 @@ class CloudAccountRepository {
         phone: body['phone']?.toString() ?? '',
         email: body['email']?.toString() ?? '',
         headTeacherName: body['head_teacher_name']?.toString() ?? '',
-        academicYear: body['academic_year']?.toString() ??
+        academicYear:
+            body['academic_year']?.toString() ??
             AuthService.currentAcademicYear(),
         currency: body['currency']?.toString() ?? 'RWF',
         motto: body['motto']?.toString() ?? '',

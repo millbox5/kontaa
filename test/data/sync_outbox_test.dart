@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/sync.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/sync.dart';
 
 import '../support/test_context.dart';
 
@@ -25,14 +25,15 @@ void main() {
       expect(batch.single.operation, SyncOperation.create);
     });
 
-    test('editing the same record five times still sends one upload',
-        () async {
+    test('editing the same record five times still sends one upload', () async {
       final category = await ctx.givenCategory();
       for (var i = 0; i < 5; i++) {
-        await ctx.categories.save(category.copyWith(
-          name: 'Stationery v$i',
-          updatedAt: DateTime.utc(2026, 2, 1).add(Duration(minutes: i)),
-        ));
+        await ctx.categories.save(
+          category.copyWith(
+            name: 'Stationery v$i',
+            updatedAt: DateTime.utc(2026, 2, 1).add(Duration(minutes: i)),
+          ),
+        );
       }
 
       final batch = await ctx.outbox.nextBatch();
@@ -41,30 +42,34 @@ void main() {
       expect(batch.single.payload['name'], 'Stationery v4');
     });
 
-    test('a record created and deleted before it syncs is dropped entirely',
-        () async {
-      final category = await ctx.givenCategory();
-      await ctx.categories.softDelete(category.id);
+    test(
+      'a record created and deleted before it syncs is dropped entirely',
+      () async {
+        final category = await ctx.givenCategory();
+        await ctx.categories.softDelete(category.id);
 
-      expect(await ctx.outbox.nextBatch(), isEmpty);
-    });
+        expect(await ctx.outbox.nextBatch(), isEmpty);
+      },
+    );
 
-    test('create then update then delete coalesces to a single delete',
-        () async {
-      // Give the record a remote id so the create has already been accepted.
-      final category = await ctx.givenCategory();
-      await ctx.categories.markSynced(category.id, remoteId: 7);
-      await ctx.outbox.clear();
+    test(
+      'create then update then delete coalesces to a single delete',
+      () async {
+        // Give the record a remote id so the create has already been accepted.
+        final category = await ctx.givenCategory();
+        await ctx.categories.markSynced(category.id, remoteId: 7);
+        await ctx.outbox.clear();
 
-      final synced = (await ctx.categories.findById(category.id))!;
-      await ctx.categories.save(synced.copyWith(name: 'Renamed'));
-      await ctx.categories.softDelete(category.id);
+        final synced = (await ctx.categories.findById(category.id))!;
+        await ctx.categories.save(synced.copyWith(name: 'Renamed'));
+        await ctx.categories.softDelete(category.id);
 
-      final batch = await ctx.outbox.nextBatch();
-      expect(batch, hasLength(1));
-      expect(batch.single.entity, 'categories');
-      expect(batch.single.operation, SyncOperation.delete);
-    });
+        final batch = await ctx.outbox.nextBatch();
+        expect(batch, hasLength(1));
+        expect(batch.single.entity, 'categories');
+        expect(batch.single.operation, SyncOperation.delete);
+      },
+    );
 
     test('a fresh edit resets the retry counter', () async {
       final category = await ctx.givenCategory();
@@ -72,7 +77,13 @@ void main() {
       await ctx.outbox.markFailed(item.id, 'network down');
       await ctx.outbox.markFailed(item.id, 'network down again');
 
-      expect((await ctx.outbox.nextBatch()).single.attempts, 2);
+      // Backoff holds the item out of the batch until its window elapses.
+      final now = DateTime.now().toUtc();
+      expect(await ctx.outbox.nextBatch(now: now), isEmpty);
+      final due = (await ctx.outbox.nextBatch(
+        now: now.add(const Duration(minutes: 1)),
+      )).single;
+      expect(due.attempts, 2);
 
       await ctx.categories.save(category.copyWith(name: 'Edited offline'));
 
@@ -87,14 +98,14 @@ void main() {
       expect(SyncQueueItem.maxAttempts, 5);
       expect(SyncQueueItem.backoffSeconds, hasLength(5));
       Duration delay(int attempts) => SyncQueueItem(
-            id: 'q',
-            entity: 'items',
-            entityId: 'i',
-            operation: SyncOperation.create,
-            payload: const {},
-            queuedAt: DateTime.utc(2026),
-            attempts: attempts,
-          ).nextRetryDelay;
+        id: 'q',
+        entity: 'items',
+        entityId: 'i',
+        operation: SyncOperation.create,
+        payload: const {},
+        queuedAt: DateTime.utc(2026),
+        attempts: attempts,
+      ).nextRetryDelay;
 
       expect(delay(0), const Duration(seconds: 1));
       expect(delay(1), const Duration(seconds: 5));
@@ -105,6 +116,21 @@ void main() {
       expect(delay(9), const Duration(minutes: 10));
     });
 
+    test(
+      'markFailed holds an item out of the batch until its window elapses',
+      () async {
+        await ctx.givenCategory();
+        final item = (await ctx.outbox.nextBatch()).single;
+        await ctx.outbox.markFailed(item.id, 'boom');
+
+        final now = DateTime.now().toUtc();
+        expect(await ctx.outbox.nextBatch(now: now), isEmpty);
+        expect(
+          await ctx.outbox.nextBatch(now: now.add(const Duration(seconds: 2))),
+          hasLength(1),
+        );
+      },
+    );
 
     test('an item that used up its retries is reported as stuck', () async {
       // Queues two records: the category and the item.
@@ -123,19 +149,21 @@ void main() {
       expect(stuck.first.isExhausted, isTrue);
     });
 
-    test('retrying all failures clears attempts and returns to pending',
-        () async {
-      await ctx.givenCategory();
-      final item = (await ctx.outbox.nextBatch()).single;
-      await ctx.outbox.markFailed(item.id, 'boom');
+    test(
+      'retrying all failures clears attempts and returns to pending',
+      () async {
+        await ctx.givenCategory();
+        final item = (await ctx.outbox.nextBatch()).single;
+        await ctx.outbox.markFailed(item.id, 'boom');
 
-      final updated = await ctx.outbox.retryAllFailed();
-      expect(updated, 1);
+        final updated = await ctx.outbox.retryAllFailed();
+        expect(updated, 1);
 
-      final batch = await ctx.outbox.nextBatch();
-      expect(batch.single.attempts, 0);
-      expect(batch.single.state, SyncState.pending);
-    });
+        final batch = await ctx.outbox.nextBatch();
+        expect(batch.single.attempts, 0);
+        expect(batch.single.state, SyncState.pending);
+      },
+    );
 
     test('items left in flight by a crash return to pending', () async {
       await ctx.givenCategory();
@@ -170,17 +198,21 @@ void main() {
       expect(after.total, 3);
     });
 
-    test('markSynced removes the entry rather than storing a synced row',
-        () async {
-      await ctx.givenCategory();
-      final item = (await ctx.outbox.nextBatch()).single;
-      await ctx.outbox.markSynced(item.id);
+    test(
+      'markSynced removes the entry rather than storing a synced row',
+      () async {
+        await ctx.givenCategory();
+        final item = (await ctx.outbox.nextBatch()).single;
+        await ctx.outbox.markSynced(item.id);
 
-      expect(await ctx.outbox.nextBatch(), isEmpty);
-      // The record itself is untouched.
-      expect((await ctx.categories.findById('cat_stationery'))!.name,
-          'Stationery');
-    });
+        expect(await ctx.outbox.nextBatch(), isEmpty);
+        // The record itself is untouched.
+        expect(
+          (await ctx.categories.findById('cat_stationery'))!.name,
+          'Stationery',
+        );
+      },
+    );
   });
 
   group('queue ordering', () {
@@ -199,10 +231,7 @@ void main() {
       // priority 0 = categories/items/stores, 2 = movements
       expect(entities.last, 'stock_movements');
       expect(entities.where((e) => e == 'stock_movements'), hasLength(1));
-      expect(
-        batch.last.priority,
-        greaterThan(batch.first.priority),
-      );
+      expect(batch.last.priority, greaterThan(batch.first.priority));
     });
   });
 
@@ -215,8 +244,10 @@ void main() {
       await ctx.categories.softDelete(category.id);
 
       expect(await ctx.categories.findById(category.id), isNull);
-      final stillThere =
-          await ctx.categories.findById(category.id, includeDeleted: true);
+      final stillThere = await ctx.categories.findById(
+        category.id,
+        includeDeleted: true,
+      );
       expect(stillThere, isNotNull);
       expect(stillThere!.isDeleted, isTrue);
 

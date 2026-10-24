@@ -9,10 +9,7 @@ class LocalSchema {
   LocalSchema._();
 
   /// One entry per schema version, applied in order.
-  static const Map<int, List<String>> migrations = {
-    1: _v1,
-    2: _v2,
-  };
+  static const Map<int, List<String>> migrations = {1: _v1, 2: _v2, 3: _v3};
 
   static const List<String> _v1 = [
     // ---------------------------------------------------------------- school
@@ -375,5 +372,12 @@ class LocalSchema {
   static const List<String> _v2 = [
     'ALTER TABLE items ADD COLUMN supplier_id TEXT REFERENCES suppliers (id)',
     'CREATE INDEX idx_items_supplier ON items (supplier_id)',
+  ];
+
+  /// v3: honour the retry backoff in the queue itself, so a failed item is
+  /// not re-selected until its window has elapsed.
+  static const List<String> _v3 = [
+    'ALTER TABLE sync_queue ADD COLUMN next_retry_at TEXT',
+    'CREATE INDEX idx_sync_queue_due ON sync_queue (state, next_retry_at)',
   ];
 }

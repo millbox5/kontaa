@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/security/password_hasher.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/user.dart';
-import 'package:rssms/features/auth/sign_in_screen.dart';
-import 'package:rssms/features/common/illustration.dart';
-import 'package:rssms/features/common/loaders.dart';
-import 'package:rssms/features/common/ui.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/core/security/password_hasher.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/user.dart';
+import 'package:kontaa/features/auth/sign_in_screen.dart';
+import 'package:kontaa/features/common/illustration.dart';
+import 'package:kontaa/features/common/loaders.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/sync/data_changes.dart';
 
 class StaffSnapshot {
   const StaffSnapshot({required this.users, required this.roles});
@@ -19,6 +20,7 @@ class StaffSnapshot {
 }
 
 final staffProvider = FutureProvider<StaffSnapshot>((ref) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   return StaffSnapshot(
     users: await data.users.findAll(orderBy: 'full_name ASC'),
@@ -90,10 +92,7 @@ class UsersScreen extends ConsumerWidget {
                     value: null,
                     child: Text('All statuses'),
                   ),
-                  DropdownMenuItem<bool?>(
-                    value: true,
-                    child: Text('Active'),
-                  ),
+                  DropdownMenuItem<bool?>(value: true, child: Text('Active')),
                   DropdownMenuItem<bool?>(
                     value: false,
                     child: Text('Disabled'),
@@ -127,7 +126,9 @@ class UsersScreen extends ConsumerWidget {
             onRetry: () => ref.invalidate(staffProvider),
             builder: (data) {
               final users = data.users.where((user) {
-                if (roleFilter != null && user.roleId != roleFilter) return false;
+                if (roleFilter != null && user.roleId != roleFilter) {
+                  return false;
+                }
                 if (statusFilter != null && user.isActive != statusFilter) {
                   return false;
                 }
@@ -161,7 +162,9 @@ class UsersScreen extends ConsumerWidget {
                             child: Center(
                               child: Text(
                                 'No staff match these filters.',
-                                style: TextStyle(color: AppColors.textSecondary),
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                             ),
                           )
@@ -262,8 +265,7 @@ class UsersScreen extends ConsumerWidget {
     String? error;
     await withBusyOverlay(context, () async {
       final data = await ref.read(appDataProvider.future);
-      final accounts =
-          await ref.read(cloudAccountRepositoryProvider.future);
+      final accounts = await ref.read(cloudAccountRepositoryProvider.future);
       final hasCloud = await accounts.hasCloudSession();
       final role = await data.roles.findById(draft.roleId);
 
@@ -294,10 +296,7 @@ class UsersScreen extends ConsumerWidget {
     if (!context.mounted) return;
     if (error != null) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(error!),
-          backgroundColor: AppColors.danger,
-        ),
+        SnackBar(content: Text(error!), backgroundColor: AppColors.danger),
       );
       return;
     }
@@ -321,8 +320,9 @@ class UsersScreen extends ConsumerWidget {
 
     final data = await ref.read(appDataProvider.future);
     if (!isActive) {
-      final adminRole =
-          await data.roles.findByCode(UserRoleCode.schoolAdmin.storageKey);
+      final adminRole = await data.roles.findByCode(
+        UserRoleCode.schoolAdmin.storageKey,
+      );
       if (adminRole != null && user.roleId == adminRole.id) {
         final others = await data.users.otherActiveAdmins(
           adminRole.id,
@@ -382,8 +382,7 @@ class UsersScreen extends ConsumerWidget {
     String? error;
     await withBusyOverlay(context, () async {
       final data = await ref.read(appDataProvider.future);
-      final accounts =
-          await ref.read(cloudAccountRepositoryProvider.future);
+      final accounts = await ref.read(cloudAccountRepositoryProvider.future);
       if (await accounts.hasCloudSession()) {
         error = await accounts.resetStaffPassword(
           localUserId: user.id,
@@ -408,9 +407,9 @@ class UsersScreen extends ConsumerWidget {
   }
 
   static void _snack(BuildContext context, String message) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 }
 
@@ -489,8 +488,9 @@ class _Metric extends StatelessWidget {
                   Text(value, style: theme.textTheme.titleLarge),
                   Text(
                     label,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: AppColors.textSecondary),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -610,7 +610,10 @@ class _StaffSheetState extends State<_StaffSheet> {
                     decoration: const InputDecoration(labelText: 'Role'),
                     items: [
                       for (final role in widget.roles)
-                        DropdownMenuItem(value: role.id, child: Text(role.name)),
+                        DropdownMenuItem(
+                          value: role.id,
+                          child: Text(role.name),
+                        ),
                     ],
                     onChanged: (value) =>
                         setState(() => _roleId = value ?? _roleId),
@@ -619,8 +622,9 @@ class _StaffSheetState extends State<_StaffSheet> {
                     const SizedBox(height: 12),
                     Text(
                       _error!,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: AppColors.danger),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.danger,
+                      ),
                     ),
                   ],
                 ],
@@ -642,14 +646,17 @@ class _StaffSheetState extends State<_StaffSheet> {
                   onPressed: () {
                     if (_fullName.text.trim().isEmpty ||
                         _username.text.trim().isEmpty) {
-                      setState(() =>
-                          _error = 'Name and username are required.');
+                      setState(
+                        () => _error = 'Name and username are required.',
+                      );
                       return;
                     }
                     if (_email.text.trim().isEmpty ||
                         !_email.text.contains('@')) {
-                      setState(() => _error =
-                          'Enter the email address the staff member will use.');
+                      setState(
+                        () => _error =
+                            'Enter the email address the staff member will use.',
+                      );
                       return;
                     }
                     if (_password.text.length < 8) {

@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/inventory.dart';
-import 'package:rssms/domain/models/movement.dart';
-import 'package:rssms/domain/models/supplier.dart';
-import 'package:rssms/features/common/illustration.dart';
-import 'package:rssms/features/common/loaders.dart';
-import 'package:rssms/features/common/ui.dart';
-import 'package:rssms/features/dashboard/dashboard_screen.dart';
-import 'package:rssms/features/inventory/inventory_screen.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
-import 'package:rssms/features/sync/sync_controller.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/inventory.dart';
+import 'package:kontaa/domain/models/movement.dart';
+import 'package:kontaa/domain/models/supplier.dart';
+import 'package:kontaa/features/common/illustration.dart';
+import 'package:kontaa/features/common/loaders.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/dashboard/dashboard_screen.dart';
+import 'package:kontaa/features/inventory/inventory_screen.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/sync/data_changes.dart';
+import 'package:kontaa/features/sync/sync_controller.dart';
 
 /// Movement types a storekeeper can record by hand.
 const _recordableTypes = [
@@ -23,13 +24,14 @@ const _recordableTypes = [
   MovementType.adjustment,
 ];
 
-final movementFilterProvider =
-    StateProvider<MovementType?>((ref) => null);
+final movementFilterProvider = StateProvider<MovementType?>((ref) => null);
 
-final movementSearchProvider =
-    StateProvider<String>((ref) => '');
+final movementSearchProvider = StateProvider<String>((ref) => '');
 
-final movementsProvider = FutureProvider<List<Map<String, Object?>>>((ref) async {
+final movementsProvider = FutureProvider<List<Map<String, Object?>>>((
+  ref,
+) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   final type = ref.watch(movementFilterProvider);
   final search = ref.watch(movementSearchProvider).trim();
@@ -41,11 +43,15 @@ final movementsProvider = FutureProvider<List<Map<String, Object?>>>((ref) async
 });
 
 final itemsForMovementProvider = FutureProvider<List<Item>>((ref) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   return data.items.active();
 });
 
-final suppliersForMovementProvider = FutureProvider<List<Supplier>>((ref) async {
+final suppliersForMovementProvider = FutureProvider<List<Supplier>>((
+  ref,
+) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   return data.suppliers.active();
 });
@@ -121,14 +127,16 @@ class MovementsScreen extends ConsumerWidget {
                     padding: const EdgeInsets.all(16),
                     children: [
                       SectionCard(
-                        title: '${rows.length} movement'
+                        title:
+                            '${rows.length} movement'
                             '${rows.length == 1 ? '' : 's'}',
                         child: Column(
                           children: [
                             for (final row in rows)
                               EntryRow(
                                 onTap: () => _openFlow(context, row),
-                                title: '${_row(row, 'item_name') ?? 'Item'} '
+                                title:
+                                    '${_row(row, 'item_name') ?? 'Item'} '
                                     '${_row(row, 'quantity') ?? ''} '
                                     '${_unitLabel(row)}',
                                 subtitle:
@@ -143,7 +151,9 @@ class MovementsScreen extends ConsumerWidget {
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodySmall
-                                          ?.copyWith(color: AppColors.textSecondary),
+                                          ?.copyWith(
+                                            color: AppColors.textSecondary,
+                                          ),
                                     ),
                                     const SizedBox(width: 4),
                                     const Icon(
@@ -176,7 +186,9 @@ class MovementsScreen extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(
-            content: Text('Add an item under Inventory before recording a movement.'),
+            content: Text(
+              'Add an item under Inventory before recording a movement.',
+            ),
           ),
         );
       }
@@ -233,12 +245,14 @@ class MovementsScreen extends ConsumerWidget {
       ref.invalidate(movementsProvider);
       ref.invalidate(dashboardProvider);
       ref.invalidate(inventoryProvider);
-      ref.read(syncCoordinatorProvider).triggerAutoSync();
     }, message: 'Recording ${draft.type.label.toLowerCase()}…');
 
     if (context.mounted) {
+      ref.read(syncCoordinatorProvider).triggerAutoSync();
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('${draft.type.label} recorded & queued for sync.')),
+        SnackBar(
+          content: Text('${draft.type.label} recorded & queued for sync.'),
+        ),
       );
     }
   }
@@ -324,7 +338,9 @@ class _MovementSheetState extends State<_MovementSheet> {
         16,
         8,
         16,
-        MediaQuery.of(context).viewPadding.bottom + 16 + MediaQuery.of(context).viewInsets.bottom,
+        MediaQuery.of(context).viewPadding.bottom +
+            16 +
+            MediaQuery.of(context).viewInsets.bottom,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -345,7 +361,8 @@ class _MovementSheetState extends State<_MovementSheet> {
                       for (final type in _recordableTypes)
                         DropdownMenuItem(value: type, child: Text(type.label)),
                     ],
-                    onChanged: (value) => setState(() => _type = value ?? _type),
+                    onChanged: (value) =>
+                        setState(() => _type = value ?? _type),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
@@ -353,7 +370,10 @@ class _MovementSheetState extends State<_MovementSheet> {
                     decoration: const InputDecoration(labelText: 'Item'),
                     items: [
                       for (final item in widget.items)
-                        DropdownMenuItem(value: item.id, child: Text(item.name)),
+                        DropdownMenuItem(
+                          value: item.id,
+                          child: Text(item.name),
+                        ),
                     ],
                     onChanged: (value) => setState(() {
                       _itemId = value ?? _itemId;
@@ -375,8 +395,8 @@ class _MovementSheetState extends State<_MovementSheet> {
                         color: currentStock <= 0
                             ? AppColors.danger
                             : (currentStock <= selectedItem.reorderLevel
-                                ? AppColors.warning
-                                : AppColors.textSecondary),
+                                  ? AppColors.warning
+                                  : AppColors.textSecondary),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -401,8 +421,7 @@ class _MovementSheetState extends State<_MovementSheet> {
                             child: Text(supplier.name),
                           ),
                       ],
-                      onChanged: (value) =>
-                          setState(() => _supplierId = value),
+                      onChanged: (value) => setState(() => _supplierId = value),
                     ),
                   ],
                   const SizedBox(height: 12),
@@ -416,21 +435,26 @@ class _MovementSheetState extends State<_MovementSheet> {
                     TextField(
                       controller: _cost,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Unit cost (RWF)'),
+                      decoration: const InputDecoration(
+                        labelText: 'Unit cost (RWF)',
+                      ),
                     ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _note,
                     decoration: const InputDecoration(
                       labelText: 'Note',
-                      helperText: 'Who delivered it, who took it, or class/department',
+                      helperText:
+                          'Who delivered it, who took it, or class/department',
                     ),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 12),
                     Text(
                       _error!,
-                      style: theme.textTheme.bodySmall?.copyWith(color: AppColors.danger),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.danger,
+                      ),
                     ),
                   ],
                 ],
@@ -452,12 +476,17 @@ class _MovementSheetState extends State<_MovementSheet> {
                   onPressed: () {
                     final quantity = int.tryParse(_quantity.text.trim()) ?? 0;
                     if (quantity <= 0) {
-                      setState(() => _error = 'Quantity must be more than zero.');
+                      setState(
+                        () => _error = 'Quantity must be more than zero.',
+                      );
                       return;
                     }
-                    if (_type == MovementType.issue && quantity > currentStock) {
-                      setState(() => _error =
-                          'Cannot issue $quantity units; only $currentStock available in store.');
+                    if (_type == MovementType.issue &&
+                        quantity > currentStock) {
+                      setState(
+                        () => _error =
+                            'Cannot issue $quantity units; only $currentStock available in store.',
+                      );
                       return;
                     }
                     Navigator.of(context).pop(
@@ -506,8 +535,7 @@ class _MovementFlowSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final type =
-        MovementType.fromStorage(_text('type') ?? '');
+    final type = MovementType.fromStorage(_text('type') ?? '');
     final endpoints = _endpointsFor(row);
     final quantity = (row['quantity'] is num)
         ? (row['quantity'] as num).abs().toInt()
@@ -546,8 +574,9 @@ class _MovementFlowSheet extends StatelessWidget {
           Text(
             '${formatStamp(MovementsScreen._date(row['occurred_at']))}'
             '${user != null && user.isNotEmpty ? ' · $user' : ''}',
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: AppColors.textSecondary),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 20),
           _MovementFlow(
@@ -570,8 +599,7 @@ class _MovementFlowSheet extends StatelessWidget {
                     label: 'Unit cost',
                     value: cost > 0 ? formatAmount(cost) : '—',
                   ),
-                  if (note.isNotEmpty)
-                    _FlowDetail(label: 'Note', value: note),
+                  if (note.isNotEmpty) _FlowDetail(label: 'Note', value: note),
                 ],
               ),
             ),
@@ -605,9 +633,9 @@ class _TypePill extends StatelessWidget {
       child: Text(
         type.label,
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: colour,
-              fontWeight: FontWeight.w700,
-            ),
+          color: colour,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }
@@ -643,53 +671,52 @@ _FlowEndpoints _endpointsFor(Map<String, Object?> row) {
 
   return switch (type) {
     MovementType.receipt => _FlowEndpoints(
-        fromIcon: LucideIcons.truck,
-        fromLabel: (supplier?.isNotEmpty ?? false) ? supplier! : 'Supplier',
-        toIcon: LucideIcons.warehouse,
-        toLabel: store,
-        incoming: true,
-      ),
+      fromIcon: LucideIcons.truck,
+      fromLabel: (supplier?.isNotEmpty ?? false) ? supplier! : 'Supplier',
+      toIcon: LucideIcons.warehouse,
+      toLabel: store,
+      incoming: true,
+    ),
     MovementType.returnIn => _FlowEndpoints(
-        fromIcon: LucideIcons.undo2,
-        fromLabel: 'Returned goods',
-        toIcon: LucideIcons.warehouse,
-        toLabel: store,
-        incoming: true,
-      ),
+      fromIcon: LucideIcons.undo2,
+      fromLabel: 'Returned goods',
+      toIcon: LucideIcons.warehouse,
+      toLabel: store,
+      incoming: true,
+    ),
     MovementType.issue => _FlowEndpoints(
-        fromIcon: LucideIcons.warehouse,
-        fromLabel: store,
-        toIcon: LucideIcons.packageOpen,
-        toLabel: 'Issued out',
-        incoming: false,
-      ),
+      fromIcon: LucideIcons.warehouse,
+      fromLabel: store,
+      toIcon: LucideIcons.packageOpen,
+      toLabel: 'Issued out',
+      incoming: false,
+    ),
     MovementType.transfer => _FlowEndpoints(
-        fromIcon: LucideIcons.warehouse,
-        fromLabel: store,
-        toIcon: LucideIcons.store,
-        toLabel: (destination?.isNotEmpty ?? false)
-            ? destination!
-            : 'Another store',
-        incoming: false,
-      ),
+      fromIcon: LucideIcons.warehouse,
+      fromLabel: store,
+      toIcon: LucideIcons.store,
+      toLabel: (destination?.isNotEmpty ?? false)
+          ? destination!
+          : 'Another store',
+      incoming: false,
+    ),
     MovementType.disposal => _FlowEndpoints(
-        fromIcon: LucideIcons.warehouse,
-        fromLabel: store,
-        toIcon: LucideIcons.trash2,
-        toLabel: 'Written off',
-        incoming: false,
-      ),
+      fromIcon: LucideIcons.warehouse,
+      fromLabel: store,
+      toIcon: LucideIcons.trash2,
+      toLabel: 'Written off',
+      incoming: false,
+    ),
     MovementType.adjustment => _FlowEndpoints(
-        fromIcon: LucideIcons.scale,
-        fromLabel: 'Stock take',
-        toIcon: LucideIcons.warehouse,
-        toLabel: store,
-        incoming: (row['quantity'] is num
-                ? (row['quantity'] as num).isNegative
-                : false)
-            ? false
-            : true,
-      ),
+      fromIcon: LucideIcons.scale,
+      fromLabel: 'Stock take',
+      toIcon: LucideIcons.warehouse,
+      toLabel: store,
+      incoming:
+          (row['quantity'] is num ? (row['quantity'] as num).isNegative : false)
+          ? false
+          : true,
+    ),
   };
 }
 
@@ -782,8 +809,9 @@ class _MovementFlowState extends State<_MovementFlow>
           ),
           Text(
             endpoints.incoming ? 'added to stock' : 'taken out of stock',
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: AppColors.textSecondary),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
           ),
         ],
       ),
@@ -822,8 +850,10 @@ class _FlowNode extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           caption.toUpperCase(),
-          style: theme.textTheme.labelSmall
-              ?.copyWith(color: AppColors.textDisabled, letterSpacing: 1),
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: AppColors.textDisabled,
+            letterSpacing: 1,
+          ),
         ),
         const SizedBox(height: 2),
         Text(
@@ -831,8 +861,9 @@ class _FlowNode extends StatelessWidget {
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall
-              ?.copyWith(fontWeight: FontWeight.w600),
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ],
     );
@@ -869,7 +900,10 @@ class _FlowTrack extends StatelessWidget {
               child: Container(
                 width: 22,
                 height: 22,
-                decoration: BoxDecoration(color: colour, shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                  color: colour,
+                  shape: BoxShape.circle,
+                ),
                 child: Icon(
                   incoming
                       ? LucideIcons.arrowDownToLine
@@ -904,13 +938,12 @@ class _FlowDetail extends StatelessWidget {
             width: 120,
             child: Text(
               label,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textSecondary),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
-          Expanded(
-            child: Text(value, style: theme.textTheme.bodyMedium),
-          ),
+          Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
         ],
       ),
     );

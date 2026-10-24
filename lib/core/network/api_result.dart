@@ -1,4 +1,4 @@
-import 'package:rssms/core/errors/failures.dart';
+import 'package:kontaa/core/errors/failures.dart';
 
 sealed class ApiResult<T> {
   const ApiResult();

@@ -3,15 +3,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/config/constants.dart';
-import 'package:rssms/core/network/dio_client.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/features/auth/cloud_account_repository.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
-import 'package:rssms/features/sync/sync_controller.dart';
-import 'package:rssms/services/auth/auth_service.dart';
-import 'package:rssms/services/auth/cloud_auth_service.dart';
-import 'package:rssms/services/licence/licence_providers.dart';
+import 'package:kontaa/core/config/constants.dart';
+import 'package:kontaa/core/logging/app_logger.dart';
+import 'package:kontaa/core/network/dio_client.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/features/auth/cloud_account_repository.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/sync/realtime_controller.dart';
+import 'package:kontaa/features/sync/sync_controller.dart';
+import 'package:kontaa/services/auth/auth_service.dart';
+import 'package:kontaa/services/auth/cloud_auth_service.dart';
+import 'package:kontaa/services/licence/licence_providers.dart';
 
 /// The account this installation needs before anything else works.
 final authServiceProvider = FutureProvider<AuthService>((ref) async {
@@ -20,11 +22,15 @@ final authServiceProvider = FutureProvider<AuthService>((ref) async {
 });
 
 /// PocketBase sign-in: the school account that also carries sync.
-final cloudAccountRepositoryProvider =
-    FutureProvider<CloudAccountRepository>((ref) async {
+final cloudAccountRepositoryProvider = FutureProvider<CloudAccountRepository>((
+  ref,
+) async {
   final data = await ref.watch(appDataProvider.future);
   final config = ref.watch(appConfigProvider);
-  final client = DioClient(config: config, timeout: const Duration(seconds: 15));
+  final client = DioClient(
+    config: config,
+    timeout: const Duration(seconds: 15),
+  );
   return CloudAccountRepository(
     data: data,
     dio: client,
@@ -33,10 +39,7 @@ final cloudAccountRepositoryProvider =
 });
 
 /// How the user wants to get in.
-enum SignInMethod {
-  schoolAccount,
-  password,
-}
+enum SignInMethod { schoolAccount, password }
 
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key, this.setupMode = false});
@@ -61,7 +64,41 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   String? _error;
   String? _notice;
 
+  /// What the server said about the typed email address.
+  AccountExistence _existing = AccountExistence.unknown;
+  Timer? _probeTimer;
+
   bool get _setup => widget.setupMode || _showSetup;
+
+  /// A sign-up refused because the email is taken: the fix is to sign in, not
+  /// to start over, so the form offers that as a single tap.
+  bool get _duplicateAccountError => (_error ?? '').contains('already exists');
+
+  /// Asks, in the background, whether this email already has an account.
+  ///
+  /// Debounced and never blocking: an answer only ever adds a hint, and no
+  /// answer at all leaves the form exactly as it was.
+  void _probeExisting(String rawEmail) {
+    _probeTimer?.cancel();
+    final email = rawEmail.trim().toLowerCase();
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _existing = AccountExistence.unknown);
+      return;
+    }
+    _probeTimer = Timer(const Duration(milliseconds: 400), () async {
+      try {
+        final repository = await ref.read(
+          cloudAccountRepositoryProvider.future,
+        );
+        final answer = await repository.probeExistingAccount(email);
+        // The field may have moved on while the probe was in flight.
+        if (!mounted || email != _email.text.trim().toLowerCase()) return;
+        setState(() => _existing = answer);
+      } catch (error) {
+        AppLogger.debug('Account probe skipped: $error');
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -79,6 +116,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   @override
   void dispose() {
+    _probeTimer?.cancel();
     _email.dispose();
     _username.dispose();
     _password.dispose();
@@ -125,10 +163,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               email: email,
               password: _password.text,
             )
-          : await repository.signIn(
-              email: email,
-              password: _password.text,
-            );
+          : await repository.signIn(email: email, password: _password.text);
 
       if (!mounted) return;
       if (!result.isSuccess) {
@@ -140,16 +175,30 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       }
 
       ref.read(sessionProvider.notifier).signIn(result.user!, result.role!);
-      await _refreshLicence();
+      // Signing in swaps this screen for the shell, so everything that touches
+      // `ref` has to happen before the first await: afterwards the widget is
+      // gone and `ref` would throw.
       ref.invalidate(hasUsersProvider);
+      // A returning user wants the data that is already in the cloud: download
+      // first, then push whatever this machine changed. Everything after this
+      // point is background work — the shell paints from the local database.
+      final coordinator = ref.read(syncCoordinatorProvider);
+      unawaited(() async {
+        try {
+          await coordinator.pullNow();
+          await coordinator.syncNow(silent: true);
+        } on Object catch (error) {
+          AppLogger.warning('Post sign-in sync failed: $error');
+        }
+      }());
+      unawaited(ref.read(realtimeCoordinatorProvider).start());
+      await _refreshLicence();
       if (mounted) {
         setState(() {
           _busy = false;
           _notice = 'Signed in. Your school data will sync in the background.';
         });
       }
-
-      unawaited(ref.read(syncCoordinatorProvider).syncNow(silent: true));
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -187,8 +236,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     }
 
     ref.read(sessionProvider.notifier).signIn(result.user!, result.role!);
-    await _refreshLicence();
+    // The shell replaces this screen, so `ref` is only usable until the first
+    // await below.
     ref.invalidate(hasUsersProvider);
+    await _refreshLicence();
     if (mounted) setState(() => _busy = false);
   }
 
@@ -267,11 +318,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       Text(
                         cloud
                             ? (_setup
-                                ? 'Create the school account. It is stored in PocketBase and keeps working offline.'
-                                : 'Sign in with the school account. The data syncs in the background.')
+                                  ? 'Create the school account. It is stored in PocketBase and keeps working offline.'
+                                  : 'Sign in with the school account. The data syncs in the background.')
                             : (_setup
-                                ? 'Create a username and password that work with no internet.'
-                                : 'Sign in with the username and password stored on this computer.'),
+                                  ? 'Create a username and password that work with no internet.'
+                                  : 'Sign in with the username and password stored on this computer.'),
                         style: theme.textTheme.bodySmall,
                         textAlign: TextAlign.center,
                       ),
@@ -284,16 +335,61 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         const SizedBox(height: 12),
                         Text(
                           _error!,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: AppColors.danger),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ],
+                      if (_duplicateAccountError) ...[
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            onPressed: () => setState(() {
+                              _showSetup = false;
+                              _method = SignInMethod.schoolAccount;
+                              _error = null;
+                              _existing = AccountExistence.exists;
+                            }),
+                            icon: const Icon(LucideIcons.logIn, size: 16),
+                            label: const Text('Sign in instead'),
+                          ),
                         ),
                       ],
                       if (_notice != null) ...[
                         const SizedBox(height: 12),
                         Text(
                           _notice!,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: AppColors.info),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.info,
+                          ),
+                        ),
+                      ],
+                      // A returning user is offered the door they came in by,
+                      // and told plainly that nothing on this machine is lost.
+                      if (cloud && _existing == AccountExistence.exists) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _setup
+                              ? 'An account already exists for this email. '
+                                    'Sign in instead of creating another one.'
+                              : 'We found an account for this email — sign in '
+                                    'to continue. Your data on this computer '
+                                    'stays.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.info,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ] else if (cloud &&
+                          _existing == AccountExistence.absent &&
+                          _setup) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          'No account exists for this email yet. Everything '
+                          'recorded here will be kept and merged.',
+                          style: theme.textTheme.bodySmall,
+                          textAlign: TextAlign.center,
                         ),
                       ],
                       const SizedBox(height: 20),
@@ -302,10 +398,12 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         const SizedBox(height: 12),
                         TextButton(
                           onPressed: () => setState(() => _showSetup = true),
-                          child: const Text('No account yet? Create the school account'),
+                          child: const Text(
+                            'No account yet? Create the school account',
+                          ),
                         ),
                       ],
-                      if (_setup) ...[
+                      if (_setup || _existing == AccountExistence.exists) ...[
                         const SizedBox(height: 12),
                         TextButton(
                           onPressed: () => setState(() {
@@ -317,25 +415,26 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           child: const Text('Already have an account? Sign in'),
                         ),
                       ],
-                      if (!_setup) ...[
-                        const SizedBox(height: 12),
-                        TextButton(
-                          onPressed: _busy
-                              ? null
-                              : () => setState(() {
-                                    _method = cloud
-                                        ? SignInMethod.password
-                                        : SignInMethod.schoolAccount;
-                                    _error = null;
-                                    _notice = null;
-                                  }),
-                          child: Text(
-                            cloud
-                                ? 'Use a local username and password instead'
-                                : 'Use the school account instead',
-                          ),
+                      // A school with no connection still has to be able to
+                      // create its first administrator, so the local-password
+                      // path is offered during first-run setup too.
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                _method = cloud
+                                    ? SignInMethod.password
+                                    : SignInMethod.schoolAccount;
+                                _error = null;
+                                _notice = null;
+                              }),
+                        child: Text(
+                          cloud
+                              ? 'Use a local username and password instead'
+                              : 'Use the school account instead',
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
@@ -348,7 +447,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   }
 
   Widget _primaryButton(bool cloud) {
-    final label = _setup ? 'Create school account' : 'Sign in';
+    // In setup mode the label names what is actually created: a PocketBase
+    // school account, or the local administrator that works offline.
+    final label = _setup
+        ? (cloud ? 'Create school account' : 'Create account')
+        : 'Sign in';
 
     return FilledButton(
       onPressed: _busy
@@ -384,8 +487,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         TextFormField(
           controller: _fullName,
           textInputAction: TextInputAction.next,
-          decoration:
-              const InputDecoration(labelText: 'Administrator full name'),
+          decoration: const InputDecoration(
+            labelText: 'Administrator full name',
+          ),
         ),
         const SizedBox(height: 12),
       ],
@@ -394,6 +498,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         keyboardType: TextInputType.emailAddress,
         autofillHints: const [AutofillHints.email],
         textInputAction: TextInputAction.next,
+        onChanged: _probeExisting,
         decoration: const InputDecoration(labelText: 'Email address'),
       ),
       const SizedBox(height: 12),
@@ -414,9 +519,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       Text(
         _setup
             ? 'The school and administrator are created in PocketBase. You can '
-                'still sign in offline after the first successful sign-in.'
+                  'still sign in offline after the first successful sign-in.'
             : 'The account is saved on this computer, so later sign-ins work '
-                'offline.',
+                  'offline.',
         style: theme.textTheme.bodySmall,
         textAlign: TextAlign.center,
       ),
@@ -438,8 +543,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         TextFormField(
           controller: _fullName,
           textInputAction: TextInputAction.next,
-          decoration:
-              const InputDecoration(labelText: 'Administrator full name'),
+          decoration: const InputDecoration(
+            labelText: 'Administrator full name',
+          ),
           validator: (value) => (value == null || value.trim().isEmpty)
               ? 'Enter the full name'
               : null,

@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rssms/data/local/local_database.dart';
-import 'package:rssms/data/local/local_schema.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/sync.dart';
-import 'package:rssms/domain/rbac/permissions.dart';
-import 'package:rssms/domain/models/school.dart';
-import 'package:rssms/domain/models/user.dart';
+import 'package:kontaa/data/local/local_database.dart';
+import 'package:kontaa/data/local/local_schema.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/sync.dart';
+import 'package:kontaa/domain/rbac/permissions.dart';
+import 'package:kontaa/domain/models/school.dart';
+import 'package:kontaa/domain/models/user.dart';
 
 void main() {
   late LocalDatabase db;
@@ -62,24 +62,27 @@ void main() {
     );
   });
 
-  test('seeds one row per built-in role with its default permissions', () async {
-    final handle = await db.database;
-    final rows = await handle.query('roles');
-    expect(rows, hasLength(UserRoleCode.values.length));
+  test(
+    'seeds one row per built-in role with its default permissions',
+    () async {
+      final handle = await db.database;
+      final rows = await handle.query('roles');
+      expect(rows, hasLength(UserRoleCode.values.length));
 
-    final storekeeper = rows.firstWhere((r) => r['code'] == 'storekeeper');
-    final role = Role.fromMap(storekeeper);
+      final storekeeper = rows.firstWhere((r) => r['code'] == 'storekeeper');
+      final role = Role.fromMap(storekeeper);
 
-    expect(role.isSystem, isTrue);
-    expect(role.builtInCode, UserRoleCode.storekeeper);
-    expect(
-      role.permissions,
-      Permissions.defaultMatrix[UserRoleCode.storekeeper],
-    );
-    // A storekeeper must not be able to manage users or approve requisitions.
-    expect(role.permissions, isNot(contains('users.manage')));
-    expect(role.permissions, isNot(contains('requisitions.approve')));
-  });
+      expect(role.isSystem, isTrue);
+      expect(role.builtInCode, UserRoleCode.storekeeper);
+      expect(
+        role.permissions,
+        Permissions.defaultMatrix[UserRoleCode.storekeeper],
+      );
+      // A storekeeper must not be able to manage users or approve requisitions.
+      expect(role.permissions, isNot(contains('users.manage')));
+      expect(role.permissions, isNot(contains('requisitions.approve')));
+    },
+  );
 
   test('seeds the single onboarding progress row', () async {
     final handle = await db.database;
@@ -170,7 +173,9 @@ void main() {
     );
 
     await handle.insert('sync_queue', item.toMap());
-    final reloaded = SyncQueueItem.fromMap((await handle.query('sync_queue')).single);
+    final reloaded = SyncQueueItem.fromMap(
+      (await handle.query('sync_queue')).single,
+    );
 
     expect(reloaded.entity, 'stock_movements');
     expect(reloaded.operation, SyncOperation.create);

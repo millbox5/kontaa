@@ -54,6 +54,14 @@ class SyncEngine {
 
   bool get isRunning => _isRunning;
 
+  ServerHealth? _lastServer;
+
+  /// Reachability learned from real sync traffic, or the last explicit check.
+  /// Starts as [ServerHealth.unknown] until something actually reaches the
+  /// server, so no UI ever claims "offline" before the first check.
+  ServerHealth get lastServerHealth =>
+      _lastServer ?? const ServerHealth.unknown();
+
   /// Human-readable device name for the admin panel's sync devices list.
   static String get _deviceLabel {
     try {
@@ -64,34 +72,53 @@ class SyncEngine {
     }
   }
 
+  /// One explicit, bounded server check. Feeds [lastServerHealth].
+  Future<ServerHealth> checkServer() async {
+    final server = await transport.health();
+    _lastServer = server;
+    return server;
+  }
+
   /// Everything the Sync Health screen needs, in one query batch.
-  Future<SyncHealth> health() async {
+  ///
+  /// Never touches the network: pass [server] or rely on [lastServerHealth],
+  /// so the panel renders instantly from SQLite even when the server is down.
+  Future<SyncHealth> health({ServerHealth? server}) async {
     final counts = await outbox.counts();
     final conflicts = await syncDao.openConflictCount();
-    final server = await transport.health();
+    final status = server ?? lastServerHealth;
 
     final unsynced = counts.unsynced;
     final String message;
-    if (!server.reachable) {
+    if (!status.checked) {
+      message = unsynced == 0
+          ? 'The server has not been contacted yet. Everything recorded here '
+                'is saved on this computer.'
+          : 'Not connected yet, with $unsynced change'
+                '${unsynced == 1 ? '' : 's'} saved on this device.';
+    } else if (!status.reachable) {
       message = unsynced == 0
           ? 'Working offline. Everything recorded here is saved on this '
                 'computer and will sync when the server is reachable.'
           : 'Working offline with $unsynced change'
                 '${unsynced == 1 ? '' : 's'} waiting to sync.';
     } else if (counts.failed > 0) {
-      message = '${counts.failed} change${counts.failed == 1 ? '' : 's'} could '
+      message =
+          '${counts.failed} change${counts.failed == 1 ? '' : 's'} could '
           'not be sent. Review the details below.';
     } else if (conflicts > 0) {
-      message = '$conflicts record${conflicts == 1 ? '' : 's'} changed on the '
+      message =
+          '$conflicts record${conflicts == 1 ? '' : 's'} changed on the '
           'server as well as here. Choose which version to keep.';
     } else if (counts.pending > 0) {
-      message = '${counts.pending} change${counts.pending == 1 ? '' : 's'} '
+      message =
+          '${counts.pending} change${counts.pending == 1 ? '' : 's'} '
           'waiting to sync.';
     } else {
       message = 'Everything is synced.';
     }
 
-    final state = !server.reachable
+    final state = status.checked && !status.reachable
         ? SyncState.failed
         : (counts.failed > 0 || conflicts > 0
               ? SyncState.conflict
@@ -105,7 +132,7 @@ class SyncEngine {
       syncedCount: counts.synced,
       lastSuccessAt: await syncDao.lastSuccessAt(),
       lastAttemptAt: await syncDao.lastAttemptAt(),
-      isOnline: server.reachable,
+      isOnline: status.reachable,
       isRunning: _isRunning,
       serverUrl: transport.describeServer(),
       serverVersion: await syncDao.serverVersion(),
@@ -145,7 +172,11 @@ class SyncEngine {
         error: pushResult.error,
       );
     } on Object catch (error, stackTrace) {
-      AppLogger.error('Sync run failed unexpectedly', error: error, stackTrace: stackTrace);
+      AppLogger.error(
+        'Sync run failed unexpectedly',
+        error: error,
+        stackTrace: stackTrace,
+      );
       stopwatch.stop();
       return SyncRunResult(
         pushed: 0,
@@ -155,6 +186,29 @@ class SyncEngine {
         duration: stopwatch.elapsed,
         error: error.toString(),
       );
+    } finally {
+      _isRunning = false;
+    }
+  }
+
+  /// Downloads and applies everything the server has changed since the last
+  /// cursor, without pushing.
+  ///
+  /// Used by the realtime layer and right after sign-in. Shares the
+  /// single-flight gate with [run]: returns 0 when a full sync is already in
+  /// progress rather than racing it for the cursor.
+  Future<int> pullNow() async {
+    if (_isRunning) return 0;
+    _isRunning = true;
+    try {
+      return await _pull();
+    } on Object catch (error, stackTrace) {
+      AppLogger.error(
+        'Pull failed unexpectedly',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return 0;
     } finally {
       _isRunning = false;
     }
@@ -185,6 +239,7 @@ class SyncEngine {
       } on AppException catch (error) {
         // Keep everything queued and count one attempt against each record, so
         // the backoff grows instead of hammering a struggling server.
+        _lastServer = ServerHealth.unreachable(error.message);
         for (final item in batch) {
           await outbox.markFailed(item.id, error.message);
         }
@@ -196,9 +251,11 @@ class SyncEngine {
           error: error.message,
         );
       }
+      _lastServer = const ServerHealth(reachable: true);
 
       final byRecord = <String, PushResult>{
-        for (final result in results) '${result.entity}:${result.entityId}': result,
+        for (final result in results)
+          '${result.entity}:${result.entityId}': result,
       };
 
       for (final item in batch) {
@@ -280,9 +337,11 @@ class SyncEngine {
       } on AppException catch (error) {
         // A failed pull is harmless: the cursor has not moved, so the next run
         // asks for the same window again.
+        _lastServer = ServerHealth.unreachable(error.message);
         AppLogger.warning('Sync pull failed: ${error.message}');
         return applied;
       }
+      _lastServer = const ServerHealth(reachable: true);
 
       applied += await _applyPage(page);
 
@@ -342,7 +401,8 @@ class SyncEngine {
         final localState = await target.localState(id);
         final queued = await outbox.forRecord(entityKey, id);
 
-        final localIsNewer = localState != null &&
+        final localIsNewer =
+            localState != null &&
             remoteUpdatedAt != null &&
             localState.updatedAt.isAfter(remoteUpdatedAt);
 
@@ -372,9 +432,7 @@ class SyncEngine {
           // One bad record (a missing parent, a constraint the server does
           // not model) must never fail the whole run: skip it, log it, and
           // keep applying the rest of the page.
-          AppLogger.warning(
-            'Skipping $entityKey $id from pull: $error',
-          );
+          AppLogger.warning('Skipping $entityKey $id from pull: $error');
           AppLogger.debug('Pull skip detail: $error $stackTrace');
           continue;
         }

@@ -2,32 +2,33 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:rssms/core/config/env.dart';
-import 'package:rssms/data/local/app_data.dart';
-import 'package:rssms/data/local/local_database.dart';
-import 'package:rssms/core/theme/app_theme.dart';
-import 'package:rssms/data/local/sync_target.dart';
-import 'package:rssms/data/remote/sync_api.dart';
-import 'package:rssms/domain/models/sync.dart';
-import 'package:rssms/services/sync/sync_engine.dart';
-import 'package:rssms/features/audit/audit_screen.dart';
-import 'package:rssms/features/dashboard/dashboard_screen.dart';
-import 'package:rssms/features/inventory/inventory_screen.dart';
-import 'package:rssms/features/licence/licence_screen.dart';
-import 'package:rssms/features/movements/movements_screen.dart';
-import 'package:rssms/features/reports/reports_screen.dart';
-import 'package:rssms/features/requisitions/requisitions_screen.dart';
-import 'package:rssms/features/settings/settings_screen.dart';
-import 'package:rssms/features/shell/app_shell.dart';
-import 'package:rssms/features/shell/destinations.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
-import 'package:rssms/features/suppliers/suppliers_screen.dart';
-import 'package:rssms/features/sync/sync_health_screen.dart';
-import 'package:rssms/features/users/users_screen.dart';
-import 'package:rssms/main.dart';
+import 'package:kontaa/core/config/env.dart';
+import 'package:kontaa/data/local/app_data.dart';
+import 'package:kontaa/data/local/local_database.dart';
+import 'package:kontaa/core/theme/app_theme.dart';
+import 'package:kontaa/data/local/sync_target.dart';
+import 'package:kontaa/data/remote/sync_api.dart';
+import 'package:kontaa/domain/models/sync.dart';
+import 'package:kontaa/services/sync/sync_engine.dart';
+import 'package:kontaa/features/audit/audit_screen.dart';
+import 'package:kontaa/features/dashboard/dashboard_screen.dart';
+import 'package:kontaa/features/inventory/inventory_screen.dart';
+import 'package:kontaa/features/licence/licence_screen.dart';
+import 'package:kontaa/features/movements/movements_screen.dart';
+import 'package:kontaa/features/reports/reports_screen.dart';
+import 'package:kontaa/features/requisitions/requisitions_screen.dart';
+import 'package:kontaa/features/settings/settings_screen.dart';
+import 'package:kontaa/features/shell/app_shell.dart';
+import 'package:kontaa/features/shell/destinations.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/suppliers/suppliers_screen.dart';
+import 'package:kontaa/features/sync/sync_health_screen.dart';
+import 'package:kontaa/features/users/users_screen.dart';
+import 'package:kontaa/main.dart';
 import 'package:shimmer/shimmer.dart';
 
 /// Configure the test screen size to be large enough for the sign-in form.
@@ -72,8 +73,7 @@ class _OfflineTransport implements SyncTransport {
     String machineId = '',
     String deviceLabel = '',
     required List<SyncQueueItem> items,
-  }) async =>
-      const [];
+  }) async => const [];
 
   @override
   Future<PullPage> pull({
@@ -83,8 +83,7 @@ class _OfflineTransport implements SyncTransport {
     String? since,
     List<String>? entities,
     int limit = 500,
-  }) async =>
-      const PullPage.empty();
+  }) async => const PullPage.empty();
 
   @override
   String describeServer() => 'offline-test';
@@ -92,25 +91,27 @@ class _OfflineTransport implements SyncTransport {
 
 /// The screen each sidebar entry opens.
 Widget _screenFor(ShellDestination destination) => switch (destination) {
-      ShellDestination.dashboard => const DashboardScreen(),
-      ShellDestination.inventory => const InventoryScreen(),
-      ShellDestination.movements => const MovementsScreen(),
-      ShellDestination.suppliers => const SuppliersScreen(),
-      ShellDestination.requisitions => const RequisitionsScreen(),
-      ShellDestination.reports => const ReportsScreen(),
-      ShellDestination.users => const UsersScreen(),
-      ShellDestination.licence => const LicenceScreen(),
-      ShellDestination.settings => const SettingsScreen(),
-      ShellDestination.audit => const AuditScreen(),
-      ShellDestination.sync => const SyncHealthScreen(),
-    };
+  ShellDestination.dashboard => const DashboardScreen(),
+  ShellDestination.inventory => const InventoryScreen(),
+  ShellDestination.movements => const MovementsScreen(),
+  ShellDestination.suppliers => const SuppliersScreen(),
+  ShellDestination.requisitions => const RequisitionsScreen(),
+  ShellDestination.reports => const ReportsScreen(),
+  ShellDestination.users => const UsersScreen(),
+  ShellDestination.licence => const LicenceScreen(),
+  ShellDestination.settings => const SettingsScreen(),
+  ShellDestination.audit => const AuditScreen(),
+  ShellDestination.sync => const SyncHealthScreen(),
+};
 
 /// Fills the first-run form and signs in with a local password.
 ///
 /// Shared by the flow tests so they cannot drift apart.
 Future<void> _signUpLocally(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 100));
-  await tester.ensureVisible(find.text('Use a local username and password instead'));
+  await tester.ensureVisible(
+    find.text('Use a local username and password instead'),
+  );
   await tester.tap(find.text('Use a local username and password instead'));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 50));
@@ -153,7 +154,8 @@ Future<void> _settle(WidgetTester tester) async {
     );
     await tester.pump();
 
-    final settled = find.byType(SplashScreen).evaluate().isEmpty &&
+    final settled =
+        find.byType(SplashScreen).evaluate().isEmpty &&
         find.byType(CircularProgressIndicator).evaluate().isEmpty &&
         find.byType(Shimmer).evaluate().isEmpty;
     if (settled && i >= 6) break;
@@ -163,28 +165,34 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// The real sync engine, wired to an offline transport.
 SyncEngine _testEngine(AppData data) => SyncEngine(
-      outbox: data.outbox,
-      syncDao: data.sync,
-      school: data.school,
-      targets: SyncTargetRegistry.fromDaos(
-        categories: data.categories,
-        stores: data.stores,
-        items: data.items,
-        suppliers: data.suppliers,
-        movements: data.movements,
-        requisitions: data.requisitions,
-        stockTakes: data.stockTakes,
-        roles: data.roles,
-        users: data.users,
-      ),
-      transport: _OfflineTransport(),
-    );
+  outbox: data.outbox,
+  syncDao: data.sync,
+  school: data.school,
+  targets: SyncTargetRegistry.fromDaos(
+    categories: data.categories,
+    stores: data.stores,
+    items: data.items,
+    suppliers: data.suppliers,
+    movements: data.movements,
+    requisitions: data.requisitions,
+    stockTakes: data.stockTakes,
+    roles: data.roles,
+    users: data.users,
+  ),
+  transport: _OfflineTransport(),
+);
 
 void main() {
   _configureTestScreen();
 
-  testWidgets('a fresh installation asks for the first administrator',
-      (tester) async {
+  // `rootBundle` caches load futures process-wide, and a future started inside
+  // one test's fake-async zone never resumes in the next one's. Dropping the
+  // cache keeps the licence public key loading fresh per test.
+  setUp(() => rootBundle.clear());
+
+  testWidgets('a fresh installation asks for the first administrator', (
+    tester,
+  ) async {
     final data = await _freshInstallation(tester);
 
     await tester.pumpWidget(
@@ -207,8 +215,9 @@ void main() {
     );
   });
 
-  testWidgets('creating the administrator signs in and opens the dashboard',
-      (tester) async {
+  testWidgets('creating the administrator signs in and opens the dashboard', (
+    tester,
+  ) async {
     final data = await _freshInstallation(tester);
 
     await tester.pumpWidget(
@@ -283,8 +292,9 @@ void main() {
     }
   });
 
-  testWidgets('an unreachable backend degrades to an offline banner',
-      (tester) async {
+  testWidgets('an unreachable backend degrades to an offline banner', (
+    tester,
+  ) async {
     final data = await _freshInstallation(tester);
     final probe = Completer<String?>();
 
@@ -299,11 +309,10 @@ void main() {
       ),
     );
 
-    // While the probe is pending the splash is shown...
+    // The shell paints immediately — the probe is background work.
     await tester.pump();
-    expect(find.byType(SplashScreen), findsOneWidget);
 
-    // ...and once it fails, boot still finishes.
+    // ...and when it fails, the banner appears without blocking anything.
     probe.complete('Could not reach the server.');
     await _settle(tester);
 
@@ -312,9 +321,6 @@ void main() {
       find.text('Working offline — Could not reach the server.'),
       findsOneWidget,
     );
-    expect(
-      find.text('v1.0.0 · Development'),
-      findsOneWidget,
-    );
+    expect(find.text('v1.0.0 · Development'), findsOneWidget);
   });
 }

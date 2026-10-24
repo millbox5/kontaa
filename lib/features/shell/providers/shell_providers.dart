@@ -1,19 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:rssms/core/config/env.dart';
-import 'package:rssms/core/session/session.dart';
-import 'package:rssms/data/local/app_data.dart';
-import 'package:rssms/domain/models/licence.dart';
-import 'package:rssms/domain/models/school.dart';
-import 'package:rssms/domain/models/user.dart';
+import 'package:kontaa/core/config/env.dart';
+import 'package:kontaa/core/session/session.dart';
+import 'package:kontaa/data/local/app_data.dart';
+import 'package:kontaa/domain/models/licence.dart';
+import 'package:kontaa/domain/models/school.dart';
+import 'package:kontaa/domain/models/user.dart';
 
 /// The runtime app configuration, resolved once at start-up.
 ///
 /// `main()` overrides this with the config it parsed from the environment, so
 /// the shell, the API client and the drawer all agree on one base URL.
 final appConfigProvider = Provider<AppConfig>((ref) {
-  return AppConfig.fromEnvironment(
-    defaultEnvironment: Environment.production,
-  );
+  return AppConfig.fromEnvironment(defaultEnvironment: Environment.production);
 });
 
 /// The local database, sync queue and DAOs, opened once per app run.
@@ -40,8 +38,8 @@ final sessionProvider = StateNotifierProvider<SessionNotifier, Session>((ref) {
 /// The most recently observed sync health state.
 final syncHealthProvider =
     StateNotifierProvider<SyncHealthNotifier, SyncHealth>((ref) {
-  return SyncHealthNotifier();
-});
+      return SyncHealthNotifier();
+    });
 
 /// A small holder for the last sync health observation.
 class SyncHealth {

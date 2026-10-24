@@ -8,6 +8,7 @@ import '../../data/remote/sync_mock.dart';
 import '../../domain/models/sync.dart';
 import '../../services/auth/auth_tokens.dart';
 import '../../services/sync/sync_engine.dart';
+import 'data_changes.dart';
 import '../shell/providers/shell_providers.dart' hide SyncHealth;
 
 /// Builds a sync engine bound to this installation's database and server.
@@ -55,9 +56,13 @@ final _syncTransportProvider = FutureProvider<SyncTransport>((ref) async {
 });
 
 /// Detailed health information for the Sync Health screen.
+///
+/// Renders from SQLite plus the reachability already learned from real sync
+/// traffic — it never blocks on the network. The screen offers an explicit
+/// "Check connection" action via `SyncCoordinator.checkServer`.
 final syncHealthDetailProvider = FutureProvider<SyncHealth>((ref) async {
   final engine = await ref.watch(syncEngineProvider.future);
-  return engine.health();
+  return engine.health(server: engine.lastServerHealth);
 });
 
 /// Currently open unresolved conflicts.
@@ -83,6 +88,11 @@ class SyncCoordinator {
   Timer? _periodicTimer;
   Timer? _debounceTimer;
   bool _isDisposed = false;
+  bool _inFlight = false;
+
+  /// Whether a manual or automatic sync is mid-run. The UI stays usable
+  /// regardless — this only drives the spinner.
+  bool get isSyncing => _inFlight;
 
   void dispose() {
     _isDisposed = true;
@@ -96,9 +106,9 @@ class SyncCoordinator {
       final data = await _ref.read(appDataProvider.future);
       final counts = await data.outbox.counts();
       if (_isDisposed) return;
-      _ref.read(syncHealthProvider.notifier).record(
-            pendingCount: counts.unsynced,
-          );
+      _ref
+          .read(syncHealthProvider.notifier)
+          .record(pendingCount: counts.unsynced);
     } catch (_) {
       // Ignored during early boot or teardown.
     }
@@ -139,9 +149,15 @@ class SyncCoordinator {
         return const SyncRunResult.skipped('Sync already in progress.');
       }
 
+      _inFlight = true;
       shellNotifier.record(status: SyncHealthStatus.inFlight);
 
-      final result = await engine.run();
+      final SyncRunResult result;
+      try {
+        result = await engine.run();
+      } finally {
+        _inFlight = false;
+      }
 
       final data = await _ref.read(appDataProvider.future);
       final counts = await data.outbox.counts();
@@ -157,13 +173,22 @@ class SyncCoordinator {
         lastError: result.error,
       );
 
-      // Invalidate health details and open conflicts so screens update live
+      // Remote rows landed: invalidate health details and open conflicts,
+      // and fan out a refresh to every screen watching dataVersionProvider.
       _ref.invalidate(syncHealthDetailProvider);
       _ref.invalidate(openConflictsProvider);
+      if (result.pulled > 0) {
+        _ref.read(dataVersionProvider.notifier).state++;
+      }
 
       return result;
     } catch (e, stack) {
-      AppLogger.error('Sync failed in coordinator', error: e, stackTrace: stack);
+      _inFlight = false;
+      AppLogger.error(
+        'Sync failed in coordinator',
+        error: e,
+        stackTrace: stack,
+      );
       shellNotifier.record(
         lastRunAt: DateTime.now(),
         status: SyncHealthStatus.failed,
@@ -181,8 +206,56 @@ class SyncCoordinator {
     }
   }
 
+  /// Downloads and applies remote changes without pushing first.
+  ///
+  /// Used by the realtime layer and immediately after sign-in so a returning
+  /// user sees their cloud data within seconds. Silently does nothing when a
+  /// full sync already holds the engine gate — the periodic timer retries.
+  Future<SyncRunResult> pullNow({bool silent = true}) async {
+    try {
+      final engine = await _ref.read(syncEngineProvider.future);
+      final pulled = await engine.pullNow();
+      if (pulled > 0) {
+        _ref.read(dataVersionProvider.notifier).state++;
+        _ref.invalidate(syncHealthDetailProvider);
+        _ref.invalidate(openConflictsProvider);
+        await _refreshPendingCount();
+      }
+      return SyncRunResult(
+        pushed: 0,
+        pulled: pulled,
+        failed: 0,
+        conflicts: 0,
+        duration: Duration.zero,
+      );
+    } catch (e, stack) {
+      AppLogger.error(
+        'Pull failed in coordinator',
+        error: e,
+        stackTrace: stack,
+      );
+      return SyncRunResult.skipped(e.toString());
+    }
+  }
+
+  /// One explicit server check for the Sync Health screen's button.
+  Future<ServerHealth> checkServer() async {
+    try {
+      final engine = await _ref.read(syncEngineProvider.future);
+      return await engine.checkServer();
+    } catch (e, stack) {
+      AppLogger.error('Server check failed', error: e, stackTrace: stack);
+      return ServerHealth.unreachable(e.toString());
+    } finally {
+      _ref.invalidate(syncHealthDetailProvider);
+    }
+  }
+
   /// Resolves a conflict and triggers sync.
-  Future<void> resolveConflict(SyncConflict conflict, {required bool keepLocal}) async {
+  Future<void> resolveConflict(
+    SyncConflict conflict, {
+    required bool keepLocal,
+  }) async {
     final engine = await _ref.read(syncEngineProvider.future);
     await engine.resolveConflict(conflict, keepLocal: keepLocal);
     _ref.invalidate(openConflictsProvider);

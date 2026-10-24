@@ -118,3 +118,29 @@ routerAdd("GET", "/api/v1/sync/pull", (e) => {
     serverVersion: version,
   });
 });
+
+// Tells a returning user whether this installation already has their account.
+//
+// The answer is one bit. No name, school, or record id is ever returned, so the
+// route cannot be used to look people up: knowing an email is enough to learn
+// only that an account exists for it, which a failed sign-up would reveal
+// anyway. The client treats any non-200 as "unknown" and hides the hint.
+routerAdd("POST", "/api/rssms/account-exists", (e) => {
+  const body = e.requestInfo().body || {};
+  const email = String(body.email || "").trim().toLowerCase();
+
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return e.json(400, { message: "Enter a valid email address." });
+  }
+
+  let exists = false;
+  try {
+    const record = $app.findAuthRecordByEmail("users", email);
+    exists = !!record;
+  } catch (_) {
+    // PocketBase raises a 404 for an unknown email: that is the absent case.
+    exists = false;
+  }
+
+  return e.json(200, { exists: exists });
+});

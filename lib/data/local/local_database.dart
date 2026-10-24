@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart' show databaseFactorySqflitePlugin;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../core/logging/app_logger.dart';
@@ -12,9 +13,9 @@ import 'local_schema.dart';
 /// Opens and migrates the on-device SQLite database.
 ///
 /// The app is offline-first: every read and write goes to SQLite, and the sync
-/// engine later pushes the same rows to the school server. The desktop build
-/// reaches SQLite through `sqflite_common_ffi`; tests open an in-memory
-/// database so they never touch the user's data.
+/// engine later pushes the same rows to the school server. Desktop builds and
+/// tests reach SQLite through `sqflite_common_ffi`; Android and iOS use the
+/// `sqflite` plugin, which hands them the platform's own SQLite library.
 class LocalDatabase {
   LocalDatabase({required this.path, this.logStatements = false});
 
@@ -22,14 +23,14 @@ class LocalDatabase {
   final String path;
   final bool logStatements;
 
-  static const int schemaVersion = 2;
+  static const int schemaVersion = 3;
 
   Database? _db;
   Future<Database>? _opening;
 
   /// Resolves the production database location under the app support folder.
   static Future<LocalDatabase> forApplication() async {
-    sqfliteFfiInit();
+    _preparePlatform();
     final directory = await getApplicationSupportDirectory();
     await directory.create(recursive: true);
     final database = LocalDatabase(path: p.join(directory.path, 'rssms.db'));
@@ -42,22 +43,34 @@ class LocalDatabase {
   /// Used by tests (one file per test, so they never share state) and by an
   /// installation that keeps its data on a different drive.
   factory LocalDatabase.atPath(String path) {
-    sqfliteFfiInit();
+    _preparePlatform();
     _applyFactory();
     return LocalDatabase(path: path);
   }
 
   /// In-memory instance used by tests.
   factory LocalDatabase.inMemory() {
-    sqfliteFfiInit();
+    _preparePlatform();
     _applyFactory();
     return LocalDatabase(path: inMemoryDatabasePath);
   }
 
+  /// Android and iOS get SQLite from the platform, so the FFI layer must not be
+  /// initialised there — it would look for a `libsqlite3` that is not bundled.
+  static bool get _isMobile => Platform.isAndroid || Platform.isIOS;
+
+  static void _preparePlatform() {
+    if (!_isMobile) sqfliteFfiInit();
+  }
+
   static void _applyFactory() {
-    // Point the global factory at the FFI implementation once per process.
-    if (databaseFactoryOrNull != databaseFactoryFfi) {
-      databaseFactory = databaseFactoryFfi;
+    // Point the global factory at the platform's implementation once per
+    // process.
+    final target = _isMobile
+        ? databaseFactorySqflitePlugin
+        : databaseFactoryFfi;
+    if (databaseFactoryOrNull != target) {
+      databaseFactory = target;
     }
   }
 
@@ -129,48 +142,42 @@ class LocalDatabase {
     final batch = db.batch();
 
     for (final role in UserRoleCode.values) {
-      batch.insert(
-        'roles',
-        {
-          'id': 'role_${role.storageKey}',
-          'code': role.storageKey,
-          'name': role.label,
-          'description': _roleDescription(role),
-          'is_system': 1,
-          'permissions': _jsonList(
-            (Permissions.defaultMatrix[role] ?? const <String>{}).toList(),
-          ),
-          'created_at': now,
-          'updated_at': now,
-          // Seeded rows are already consistent with the server catalogue.
-          'sync_state': SyncState.synced.storageKey,
-        },
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+      batch.insert('roles', {
+        'id': 'role_${role.storageKey}',
+        'code': role.storageKey,
+        'name': role.label,
+        'description': _roleDescription(role),
+        'is_system': 1,
+        'permissions': _jsonList(
+          (Permissions.defaultMatrix[role] ?? const <String>{}).toList(),
+        ),
+        'created_at': now,
+        'updated_at': now,
+        // Seeded rows are already consistent with the server catalogue.
+        'sync_state': SyncState.synced.storageKey,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
 
-    batch.insert(
-      'onboarding_progress',
-      {
-        'id': 1,
-        'completed_steps': '[]',
-        'current_step': 0,
-        'started_at': null,
-      },
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
+    batch.insert('onboarding_progress', {
+      'id': 1,
+      'completed_steps': '[]',
+      'current_step': 0,
+      'started_at': null,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
 
     await batch.commit(noResult: true);
   }
 
   static String _roleDescription(UserRoleCode role) => switch (role) {
-        UserRoleCode.superAdmin => 'Full access, including licence and sync administration.',
-        UserRoleCode.schoolAdmin => 'Head Teacher / Director: full access within the school.',
-        UserRoleCode.storekeeper => 'Records receipts, issues and transfers.',
-        UserRoleCode.departmentHead => 'Raises requisitions for a department.',
-        UserRoleCode.auditor => 'Read-only access with report export.',
-        UserRoleCode.viewer => 'Read-only access to stock and reports.',
-      };
+    UserRoleCode.superAdmin =>
+      'Full access, including licence and sync administration.',
+    UserRoleCode.schoolAdmin =>
+      'Head Teacher / Director: full access within the school.',
+    UserRoleCode.storekeeper => 'Records receipts, issues and transfers.',
+    UserRoleCode.departmentHead => 'Raises requisitions for a department.',
+    UserRoleCode.auditor => 'Read-only access with report export.',
+    UserRoleCode.viewer => 'Read-only access to stock and reports.',
+  };
 
   static String _jsonList(List<String> values) {
     final sorted = [...values]..sort();

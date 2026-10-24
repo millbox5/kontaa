@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/models/supplier.dart';
-import 'package:rssms/features/common/illustration.dart';
-import 'package:rssms/features/common/loaders.dart';
-import 'package:rssms/features/common/ui.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/models/supplier.dart';
+import 'package:kontaa/features/common/illustration.dart';
+import 'package:kontaa/features/common/loaders.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/sync/data_changes.dart';
 
 /// Suppliers with how much the school has bought from each.
-final suppliersProvider =
-    FutureProvider<List<Map<String, Object?>>>((ref) async {
+final suppliersProvider = FutureProvider<List<Map<String, Object?>>>((
+  ref,
+) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   return data.suppliers.withPurchaseTotals();
 });
@@ -57,7 +60,8 @@ class SuppliersScreen extends ConsumerWidget {
                     padding: const EdgeInsets.all(16),
                     children: [
                       SectionCard(
-                        title: '${rows.length} supplier'
+                        title:
+                            '${rows.length} supplier'
                             '${rows.length == 1 ? '' : 's'}',
                         child: Column(
                           children: [
@@ -69,17 +73,19 @@ class SuppliersScreen extends ConsumerWidget {
                                       .toString()
                                       .isNotEmpty)
                                     row['contact_person'].toString(),
-                                  if ((row['phone'] ?? '').toString().isNotEmpty)
+                                  if ((row['phone'] ?? '')
+                                      .toString()
+                                      .isNotEmpty)
                                     row['phone'].toString(),
                                 ].join(' · '),
                                 trailing: Text(
                                   formatAmount(
                                     (row['purchase_total'] as num?) ?? 0,
                                   ),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(color: AppColors.textSecondary),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: AppColors.textSecondary,
+                                      ),
                                 ),
                               ),
                           ],
@@ -127,9 +133,9 @@ class SuppliersScreen extends ConsumerWidget {
       ref.invalidate(suppliersProvider);
     }, message: 'Adding supplier…');
     if (context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('${values['name']} added.')),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text('${values['name']} added.')));
     }
   }
 }

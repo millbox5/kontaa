@@ -3,34 +3,33 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/config/constants.dart';
-import 'package:rssms/core/config/env.dart';
-import 'package:rssms/core/errors/exceptions.dart';
-import 'package:rssms/core/logging/app_logger.dart';
-import 'package:rssms/core/network/dio_client.dart';
-import 'package:rssms/core/session/session.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/models/user.dart';
-import 'package:rssms/features/audit/audit_screen.dart';
-import 'package:rssms/features/auth/sign_in_screen.dart';
-import 'package:rssms/features/common/app_background.dart';
-import 'package:rssms/features/common/pattern_top_bar.dart';
-import 'package:rssms/features/dashboard/dashboard_screen.dart';
-import 'package:rssms/features/inventory/inventory_screen.dart';
-import 'package:rssms/features/licence/licence_screen.dart';
-import 'package:rssms/features/movements/movements_screen.dart';
-import 'package:rssms/features/reports/reports_screen.dart';
-import 'package:rssms/features/requisitions/requisitions_screen.dart';
-import 'package:rssms/features/settings/settings_screen.dart';
-import 'package:rssms/features/shell/destinations.dart';
-import 'package:rssms/features/suppliers/suppliers_screen.dart';
-import 'package:rssms/features/sync/sync_health_screen.dart';
-import 'package:rssms/features/users/users_screen.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
-import 'package:rssms/services/licence/licence_providers.dart';
-import 'package:rssms/services/licence/offline_licence.dart';
-import 'package:flutter/services.dart' show rootBundle;
-import 'package:rssms/domain/enums.dart';
+import 'package:kontaa/core/config/constants.dart';
+import 'package:kontaa/core/config/env.dart';
+import 'package:kontaa/core/errors/exceptions.dart';
+import 'package:kontaa/core/logging/app_logger.dart';
+import 'package:kontaa/core/network/dio_client.dart';
+import 'package:kontaa/core/session/session.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/models/user.dart';
+import 'package:kontaa/features/audit/audit_screen.dart';
+import 'package:kontaa/features/auth/sign_in_screen.dart';
+import 'package:kontaa/features/common/app_background.dart';
+import 'package:kontaa/features/common/pattern_top_bar.dart';
+import 'package:kontaa/features/dashboard/dashboard_screen.dart';
+import 'package:kontaa/features/inventory/inventory_screen.dart';
+import 'package:kontaa/features/licence/licence_screen.dart';
+import 'package:kontaa/features/movements/movements_screen.dart';
+import 'package:kontaa/features/reports/reports_screen.dart';
+import 'package:kontaa/features/requisitions/requisitions_screen.dart';
+import 'package:kontaa/features/settings/settings_screen.dart';
+import 'package:kontaa/features/shell/destinations.dart';
+import 'package:kontaa/features/suppliers/suppliers_screen.dart';
+import 'package:kontaa/features/sync/realtime_controller.dart';
+import 'package:kontaa/features/sync/sync_health_screen.dart';
+import 'package:kontaa/features/users/users_screen.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/services/licence/licence_providers.dart';
+import 'package:kontaa/domain/enums.dart';
 
 /// Root widget: splash while the app initializes, then the app shell or an
 /// error screen if initialization fails.
@@ -63,13 +62,14 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// A school with no connection must still be able to open the app, so a
   /// failed probe degrades to an offline banner instead of blocking boot.
   Future<void> _boot() async {
-    String? startupError;
     String? fatalError;
 
     // The local database is the one thing the app cannot work without, so a
     // failure here is fatal and surfaced with a retry. The server is optional.
     try {
-      final data = await ref.read(appDataProvider.future);
+      final data = await ref
+          .read(appDataProvider.future)
+          .timeout(const Duration(seconds: 8));
       final school = await data.school.current();
       if (mounted) ref.read(schoolProvider.notifier).state = school;
 
@@ -78,66 +78,69 @@ class _AppShellState extends ConsumerState<AppShell> {
       final accounts = await ref.read(cloudAccountRepositoryProvider.future);
       final restored = await accounts.restore();
       if (restored != null && mounted) {
-        ref.read(sessionProvider.notifier).signIn(
-              restored.user!,
-              restored.role!,
-            );
+        ref
+            .read(sessionProvider.notifier)
+            .signIn(restored.user!, restored.role!);
         // Refresh the PocketBase token in the background. A failure here is
         // harmless: the local account still opens the app offline.
         unawaited(accounts.refreshSession());
       }
 
-      // Evaluate the installed licence so the write gate and the banner are
-      // correct from the first frame. A failure here must never block boot.
-      try {
-        var licence = await ref.read(licenceStateProvider.future);
-        // If no licence is installed, auto-activate a lifetime demo licence
-        // so the app works fully offline with no activation prompt.
-        if (licence.payload == null || licence.status == LicenseStatus.unlicensed) {
-          try {
-            final pem = await rootBundle.loadString('assets/keys/public.pem');
-            final codec = OfflineLicenceCodec(publicKeyPem: pem);
-            final key = await rootBundle.loadString('assets/demo/demo.lic');
-            final res = await codec.read(key.trim());
-            if (res.isValid) {
-              final service = await ref.read(licenceServiceProvider.future);
-              final act = await service.activate(key.trim());
-              if (act.succeeded) {
-                licence = act.state ?? licence;
-                ref.invalidate(licenceStateProvider);
-              }
-            }
-          } catch (e) {
-            AppLogger.warning('Demo licence auto-activation failed: $e');
-          }
-        }
-        if (mounted) ref.read(sessionProvider.notifier).applyLicence(licence);
-      } catch (e) {
-        AppLogger.warning('Licence evaluation failed at startup: $e');
-      }
+      // The licence decides the write gate and the banner, not whether the app
+      // opens: it is evaluated in the background and applied when it lands.
+      unawaited(_applyLicence());
     } catch (e, stack) {
-      AppLogger.error('Local database failed to open', error: e, stackTrace: stack);
+      AppLogger.error(
+        'Local database failed to open',
+        error: e,
+        stackTrace: stack,
+      );
       fatalError = 'The local database could not be opened. $e';
     }
 
-    if (fatalError == null) {
-      try {
-        final probe = widget.bootstrap ?? _probeBackend;
-        startupError = await probe();
-      } catch (e) {
-        startupError = e.toString();
-      }
-    }
-
     if (!mounted) return;
+    // Paint the shell immediately: the server probe is background work that
+    // can only ever add a banner. Nothing network-related gates the app.
     setState(() {
       _booting = false;
-      _startupError = startupError;
       _fatalError = fatalError;
     });
 
     if (fatalError == null) {
       ref.read(syncCoordinatorProvider);
+      // Realtime only speaks when a cloud session exists; start() checks that
+      // itself and stays silent otherwise. The periodic sync is unaffected.
+      unawaited(ref.read(realtimeCoordinatorProvider).start());
+      final probe = widget.bootstrap ?? _probeBackend;
+      unawaited(
+        probe()
+            .then((error) {
+              if (!mounted || error == null) return;
+              setState(() => _startupError = error);
+            })
+            .catchError((Object e) {
+              if (!mounted) return;
+              setState(() => _startupError = e.toString());
+            }),
+      );
+    }
+  }
+
+  /// Evaluates the installed licence and hands the result to the session.
+  ///
+  /// Runs off the boot path: reads never wait for it, and a licence that cannot
+  /// be evaluated simply leaves writing gated until the Licence screen
+  /// activates one.
+  Future<void> _applyLicence() async {
+    try {
+      final licence = await ref.read(licenceStateProvider.future);
+      if (mounted) ref.read(sessionProvider.notifier).applyLicence(licence);
+    } catch (e, stack) {
+      AppLogger.warning(
+        'Licence evaluation failed',
+        error: e,
+        stackTrace: stack,
+      );
     }
   }
 
@@ -154,10 +157,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       await client
           .getJson(config.environment.healthPath)
           .timeout(const Duration(seconds: 6));
-      sync.record(
-        lastRunAt: DateTime.now(),
-        status: SyncHealthStatus.ok,
-      );
+      sync.record(lastRunAt: DateTime.now(), status: SyncHealthStatus.ok);
       return null;
     } on AppException catch (e) {
       sync.record(
@@ -247,7 +247,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
   }
 
-  Widget _destinationBody(ShellDestination destination) => switch (destination) {
+  Widget _destinationBody(ShellDestination destination) =>
+      switch (destination) {
         ShellDestination.dashboard => const DashboardScreen(),
         ShellDestination.inventory => const InventoryScreen(),
         ShellDestination.movements => const MovementsScreen(),
@@ -327,8 +328,8 @@ class _FatalErrorScreen extends StatelessWidget {
                 Text(
                   message,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
+                    color: AppColors.textSecondary,
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
@@ -361,14 +362,18 @@ class _StartupBanner extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(
           children: [
-            const Icon(LucideIcons.cloudOff, size: 18, color: AppColors.warning),
+            const Icon(
+              LucideIcons.cloudOff,
+              size: 18,
+              color: AppColors.warning,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 'Working offline — $message',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppColors.textPrimary,
-                    ),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textPrimary),
               ),
             ),
             TextButton(onPressed: onRetry, child: const Text('Retry')),
@@ -429,8 +434,7 @@ class SplashScreen extends StatelessWidget {
             SizedBox(
               width: 200,
               child: LinearProgressIndicator(
-                backgroundColor:
-                    AppColors.surface.withValues(alpha: 0.2),
+                backgroundColor: AppColors.surface.withValues(alpha: 0.2),
                 valueColor: const AlwaysStoppedAnimation<Color>(
                   AppColors.accent,
                 ),
@@ -456,36 +460,39 @@ class _LicenceBanner extends ConsumerWidget {
     final String message;
     final String action;
     if (licence == null || licence.status == LicenseStatus.unlicensed) {
-      message = 'This installation is not activated. '
+      message =
+          'This installation is not activated. '
           'Activate the licence or contact your admin.';
       action = 'Activate';
     } else if (licence.status == LicenseStatus.invalid) {
       message = licence.message.isEmpty
           ? 'This licence is not valid for this installation. '
-              'Contact your admin.'
+                'Contact your admin.'
           : licence.message;
       action = 'Activate';
     } else if (blocked) {
       message = licence.message.isEmpty
           ? 'The licence has expired. Activate a new licence or contact '
-              'your admin.'
+                'your admin.'
           : licence.message;
       action = 'Renew';
     } else if (licence.status == LicenseStatus.inGrace) {
-      message = 'Licence expired — using grace period '
+      message =
+          'Licence expired — using grace period '
           '(${licence.graceDaysRemaining} days left).';
       action = 'Renew';
     } else {
-      message = 'Licence expires in ${licence.daysRemaining} '
+      message =
+          'Licence expires in ${licence.daysRemaining} '
           'day${licence.daysRemaining == 1 ? '' : 's'}.';
       action = 'Renew';
     }
 
     final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: blocked
-              ? Theme.of(context).colorScheme.onError
-              : AppColors.textPrimary,
-        );
+      color: blocked
+          ? Theme.of(context).colorScheme.onError
+          : AppColors.textPrimary,
+    );
 
     return Container(
       color: blocked
@@ -507,8 +514,7 @@ class _LicenceBanner extends ConsumerWidget {
                   ShellDestination.licence;
             },
             style: TextButton.styleFrom(
-              foregroundColor:
-                  blocked ? AppColors.surface : AppColors.primary,
+              foregroundColor: blocked ? AppColors.surface : AppColors.primary,
               padding: const EdgeInsets.symmetric(horizontal: 12),
             ),
             child: Text(action),
@@ -566,8 +572,8 @@ class BottomStatus extends ConsumerWidget {
                       color: sync.isHealthy
                           ? AppColors.success
                           : (sync.lastError != null
-                              ? AppColors.danger
-                              : AppColors.warning),
+                                ? AppColors.danger
+                                : AppColors.warning),
                     ),
                     const SizedBox(width: 6),
                     Text(
@@ -672,17 +678,17 @@ class AppShellAppBar extends ConsumerWidget implements PreferredSizeWidget {
           Text(
             title,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: AppColors.surface,
-                  fontWeight: FontWeight.w700,
-                ),
+              color: AppColors.surface,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           Text(
             isSignedIn && roleName.isNotEmpty
                 ? '$schoolName · $roleName'
                 : schoolName,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.surface.withValues(alpha: 0.85),
-                ),
+              color: AppColors.surface.withValues(alpha: 0.85),
+            ),
           ),
         ],
       ),
@@ -716,38 +722,45 @@ class AppShellAppBar extends ConsumerWidget implements PreferredSizeWidget {
           tooltip: isSyncing
               ? 'Sync in progress…'
               : (sync.pendingCount > 0
-                  ? 'Sync now (${sync.pendingCount} pending)'
-                  : 'Sync now'),
-          onPressed: isSyncing
-              ? null
-              : () async {
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    const SnackBar(
-                      content: Text('Starting synchronisation…'),
-                      duration: Duration(seconds: 1),
-                    ),
-                  );
-                  final coordinator = ref.read(syncCoordinatorProvider);
-                  final result = await coordinator.syncNow();
-                  if (!context.mounted) return;
-                  final String msg;
-                  if (result.error != null) {
-                    msg = 'Sync error: ${result.error}';
-                  } else if (result.pushed > 0 || result.pulled > 0) {
-                    msg =
-                        'Synced ${result.pushed} uploaded, ${result.pulled} downloaded.';
-                  } else {
-                    msg = 'Everything is up to date.';
-                  }
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    SnackBar(
-                      content: Text(msg),
-                      backgroundColor: result.error != null
-                          ? AppColors.danger
-                          : AppColors.primary,
-                    ),
-                  );
-                },
+                    ? 'Sync now (${sync.pendingCount} pending)'
+                    : 'Sync now'),
+          onPressed: () async {
+            final coordinator = ref.read(syncCoordinatorProvider);
+            if (coordinator.isSyncing) {
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                const SnackBar(
+                  content: Text('A sync is already running…'),
+                  duration: Duration(seconds: 1),
+                ),
+              );
+              return;
+            }
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              const SnackBar(
+                content: Text('Starting synchronisation…'),
+                duration: Duration(seconds: 1),
+              ),
+            );
+            final result = await coordinator.syncNow();
+            if (!context.mounted) return;
+            final String msg;
+            if (result.error != null) {
+              msg = 'Sync error: ${result.error}';
+            } else if (result.pushed > 0 || result.pulled > 0) {
+              msg =
+                  'Synced ${result.pushed} uploaded, ${result.pulled} downloaded.';
+            } else {
+              msg = 'Everything is up to date.';
+            }
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(
+                content: Text(msg),
+                backgroundColor: result.error != null
+                    ? AppColors.danger
+                    : AppColors.primary,
+              ),
+            );
+          },
           color: AppColors.surface,
         ),
         const SizedBox(width: 8),
@@ -763,10 +776,7 @@ class _UserPill extends StatelessWidget {
   final String displayName;
   final String initials;
 
-  const _UserPill({
-    required this.displayName,
-    required this.initials,
-  });
+  const _UserPill({required this.displayName, required this.initials});
 
   @override
   Widget build(BuildContext context) {
@@ -775,8 +785,7 @@ class _UserPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface.withValues(alpha: 0.16),
         borderRadius: BorderRadius.zero,
-        border: Border.all(
-            color: AppColors.surface.withValues(alpha: 0.35)),
+        border: Border.all(color: AppColors.surface.withValues(alpha: 0.35)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -788,18 +797,18 @@ class _UserPill extends StatelessWidget {
             child: Text(
               initials,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
+                color: AppColors.primary,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const SizedBox(width: 6),
           Text(
             displayName,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: AppColors.surface,
-                  fontWeight: FontWeight.w600,
-                ),
+              color: AppColors.surface,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),
@@ -849,8 +858,7 @@ class AppShellDrawer extends ConsumerWidget {
                   Text(
                     AppConstants.appNameLong,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color:
-                          AppColors.surface.withValues(alpha: 0.85),
+                      color: AppColors.surface.withValues(alpha: 0.85),
                     ),
                   ),
                 ],
@@ -881,8 +889,9 @@ class AppShellDrawer extends ConsumerWidget {
                   onPressed: () async {
                     // Clearing the cached cloud account is what makes the next
                     // launch ask for the school account again.
-                    final accounts =
-                        await ref.read(cloudAccountRepositoryProvider.future);
+                    final accounts = await ref.read(
+                      cloudAccountRepositoryProvider.future,
+                    );
                     await accounts.signOut();
                     ref.read(sessionProvider.notifier).signOut();
                     if (context.mounted) Navigator.of(context).maybePop();
@@ -933,16 +942,15 @@ class DrawerListItem extends StatelessWidget {
     final colour = selected ? AppColors.primary : theme.colorScheme.onSurface;
 
     return Padding(
-      padding:
-          const EdgeInsets.symmetric(horizontal: 16, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 1),
       child: TextButton(
         onPressed: onTap,
         style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(
-              horizontal: 12, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           foregroundColor: colour,
-          backgroundColor:
-              selected ? AppColors.primary.withValues(alpha: 0.10) : null,
+          backgroundColor: selected
+              ? AppColors.primary.withValues(alpha: 0.10)
+              : null,
         ),
         child: Row(
           children: [

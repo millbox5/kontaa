@@ -1,13 +1,13 @@
-import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/licence.dart';
-import 'package:rssms/features/common/illustration.dart';
-import 'package:rssms/features/common/skeleton.dart';
-import 'package:rssms/features/shell/destinations.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/licence.dart';
+import 'package:kontaa/features/common/illustration.dart';
+import 'package:kontaa/features/common/skeleton.dart';
+import 'package:kontaa/features/shell/destinations.dart';
 
 /// Renders an [AsyncValue] with a shimmering skeleton while loading and one
 /// consistent error panel on failure.
@@ -29,21 +29,42 @@ class AsyncPanel<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return value.when(
-      loading: () => skeleton ?? const ListSkeleton(),
-      error: (error, _) => EmptyState(
-        illustration: Illustrations.error,
-        title: 'Could not load this',
-        message: 'Something went wrong. Please try again.',
-        action: onRetry == null
-            ? null
-            : FilledButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(LucideIcons.refreshCw),
-                label: const Text('Retry'),
-              ),
-      ),
-      data: builder,
+    // Stale-while-refresh. A background reload would otherwise drop every
+    // screen back to a skeleton for the length of a sync, which reads as a
+    // crash to a user who was watching their data. Keep the previous value and
+    // mark the refresh with a hairline strip; the skeleton is for a cold load
+    // with nothing to show yet, and the error panel only when there is no
+    // earlier value to fall back on.
+    if (value.hasValue) {
+      final child = builder(value.requireValue);
+      if (!value.isLoading) return child;
+      return Stack(
+        fit: StackFit.passthrough,
+        children: [
+          child,
+          const PositionedDirectional(
+            top: 0,
+            start: 0,
+            end: 0,
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        ],
+      );
+    }
+
+    if (value.isLoading) return skeleton ?? const ListSkeleton();
+
+    return EmptyState(
+      illustration: Illustrations.error,
+      title: 'Could not load this',
+      message: 'Something went wrong. Please try again.',
+      action: onRetry == null
+          ? null
+          : FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(LucideIcons.refreshCw),
+              label: const Text('Retry'),
+            ),
     );
   }
 }
@@ -91,14 +112,12 @@ class EmptyState extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: AppColors.textSecondary),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
               ),
             ],
-            if (action != null) ...[
-              const SizedBox(height: 16),
-              action!,
-            ],
+            if (action != null) ...[const SizedBox(height: 16), action!],
           ],
         ),
       ),
@@ -248,7 +267,9 @@ class _FormSheetState extends State<_FormSheet> {
         16,
         8,
         16,
-        MediaQuery.of(context).viewPadding.bottom + 16 + MediaQuery.of(context).viewInsets.bottom,
+        MediaQuery.of(context).viewPadding.bottom +
+            16 +
+            MediaQuery.of(context).viewInsets.bottom,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -271,7 +292,10 @@ class _FormSheetState extends State<_FormSheet> {
                       controller: _controllers[field.key],
                       obscureText: field.obscure,
                       keyboardType: field.numeric
-                          ? const TextInputType.numberWithOptions(signed: false, decimal: false)
+                          ? const TextInputType.numberWithOptions(
+                              signed: false,
+                              decimal: false,
+                            )
                           : TextInputType.text,
                       maxLines: field.maxLines,
                       decoration: InputDecoration(
@@ -317,7 +341,6 @@ class _FormSheetState extends State<_FormSheet> {
     );
   }
 }
-
 
 /// Asks the user to confirm a destructive action, as a bottom sheet.
 ///
@@ -408,8 +431,9 @@ class EntryRow extends StatelessWidget {
           ? null
           : Text(
               subtitle,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textSecondary),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textSecondary,
+              ),
             ),
       trailing: trailing,
     );

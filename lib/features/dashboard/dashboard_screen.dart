@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/features/common/skeleton.dart';
-import 'package:rssms/features/shell/destinations.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
-import 'package:rssms/features/sync/sync_controller.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/features/common/skeleton.dart';
+import 'package:kontaa/features/shell/destinations.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/sync/data_changes.dart';
+import 'package:kontaa/features/sync/realtime_controller.dart';
+import 'package:kontaa/features/sync/sync_controller.dart';
+import 'package:kontaa/data/remote/realtime_transport.dart';
 
 /// Everything the dashboard shows, read in one pass from the local database.
 class DashboardSnapshot {
@@ -29,6 +32,7 @@ class DashboardSnapshot {
 }
 
 final dashboardProvider = FutureProvider<DashboardSnapshot>((ref) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
 
   final school = await data.school.current();
@@ -51,6 +55,30 @@ final dashboardProvider = FutureProvider<DashboardSnapshot>((ref) async {
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
+  /// Small indicator of how remote changes reach this screen: subscribed to
+  /// the server's change stream, or falling back to the periodic sync.
+  Widget _liveUpdateBadge(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(realtimeStatusProvider);
+    final live = status == RealtimeStatus.connected;
+    final label = switch (status) {
+      RealtimeStatus.connected => 'Live updates',
+      RealtimeStatus.connecting || RealtimeStatus.retrying => 'Reconnecting…',
+      _ => 'Updates every 90s',
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          live ? LucideIcons.wifi : LucideIcons.wifiOff,
+          size: 14,
+          color: AppColors.textSecondary,
+        ),
+        const SizedBox(width: 6),
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(dashboardProvider);
@@ -67,9 +95,16 @@ class DashboardScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(16),
           children: [
             if (data.schoolName.isNotEmpty) ...[
-              Text(
-                data.schoolName,
-                style: Theme.of(context).textTheme.titleLarge,
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      data.schoolName,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  _liveUpdateBadge(context, ref),
+                ],
               ),
               const SizedBox(height: 12),
             ],
@@ -119,7 +154,10 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                   child: Row(
                     children: [
                       const Icon(
@@ -134,7 +172,8 @@ class DashboardScreen extends ConsumerWidget {
                           children: [
                             Text(
                               '${data.lowStock} item${data.lowStock == 1 ? '' : 's'} at or below reorder level',
-                              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.textPrimary,
                                   ),
@@ -170,7 +209,10 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                   child: Row(
                     children: [
                       const Icon(
@@ -277,11 +319,10 @@ class DashboardScreen extends ConsumerWidget {
                       data.items == 0
                           ? 'Next: add your first item under Inventory.'
                           : 'Inventory, movements and reports are the next '
-                              'screens to wire up.',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: AppColors.textSecondary),
+                                'screens to wire up.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -352,8 +393,9 @@ class _MetricCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   label,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: AppColors.textSecondary),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ],
             ),
@@ -383,7 +425,11 @@ class _DashboardError extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(LucideIcons.circleAlert, size: 48, color: AppColors.danger),
+            const Icon(
+              LucideIcons.circleAlert,
+              size: 48,
+              color: AppColors.danger,
+            ),
             const SizedBox(height: 12),
             Text(
               'Could not read local data',
@@ -393,10 +439,9 @@ class _DashboardError extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: AppColors.textSecondary),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
             ),
             const SizedBox(height: 16),
             FilledButton.icon(

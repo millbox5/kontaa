@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/rbac/permissions.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/rbac/permissions.dart';
 
 /// The server seed and the Flutter app each carry a copy of the permission
 /// catalogue. If they drift, the app shows a button the API rejects — the worst
@@ -19,7 +19,8 @@ void main() {
     expect(
       seedFile.existsSync(),
       isTrue,
-      reason: 'Run tests from the package root: ${seedFile.path} was not found.',
+      reason:
+          'Run tests from the package root: ${seedFile.path} was not found.',
     );
     seed = seedFile.readAsStringSync();
   });
@@ -40,9 +41,12 @@ void main() {
       dotAll: true,
     ).allMatches(seed)) {
       final body = match.group(1)!;
-      for (final grant
-          in RegExp(r"\('(role_[a-z_]+)', '([a-z]+\.[a-z]+)'\)").allMatches(body)) {
-        result.putIfAbsent(grant.group(1)!, () => <String>{}).add(grant.group(2)!);
+      for (final grant in RegExp(
+        r"\('(role_[a-z_]+)', '([a-z]+\.[a-z]+)'\)",
+      ).allMatches(body)) {
+        result
+            .putIfAbsent(grant.group(1)!, () => <String>{})
+            .add(grant.group(2)!);
       }
     }
     return result;
@@ -51,8 +55,9 @@ void main() {
   /// Roles whose grants are built with `SELECT ... FROM permissions`, i.e. all.
   Set<String> rolesGrantedEverything() {
     final result = <String>{};
-    for (final match in RegExp(r"SELECT '(role_[a-z_]+)', code FROM permissions")
-        .allMatches(seed)) {
+    for (final match in RegExp(
+      r"SELECT '(role_[a-z_]+)', code FROM permissions",
+    ).allMatches(seed)) {
       result.add(match.group(1)!);
     }
     return result;
@@ -63,16 +68,20 @@ void main() {
       expect(
         permissionCodesFromSeed(),
         Permissions.allCodes,
-        reason: 'database/migrations/002_seed_rbac.sql and '
+        reason:
+            'database/migrations/002_seed_rbac.sql and '
             'lib/domain/rbac/permissions.dart have drifted apart.',
       );
     });
 
     test('every permission code is module.action and unique', () {
-      expect(Permissions.allCodes.length, Permissions.byModule.values.fold<int>(
-        0,
-        (sum, list) => sum + list.length,
-      ));
+      expect(
+        Permissions.allCodes.length,
+        Permissions.byModule.values.fold<int>(
+          0,
+          (sum, list) => sum + list.length,
+        ),
+      );
       for (final code in Permissions.allCodes) {
         final parts = code.split('.');
         expect(parts, hasLength(2), reason: '$code is not module.action');
@@ -82,15 +91,11 @@ void main() {
 
   group('built-in roles', () {
     test('the seed defines exactly the roles the app knows about', () {
-      final seeded = RegExp(r"\('(role_[a-z_]+)',\s+NULL, '([a-z_]+)'")
-          .allMatches(seed)
-          .map((m) => m.group(2)!)
-          .toSet();
+      final seeded = RegExp(
+        r"\('(role_[a-z_]+)',\s+NULL, '([a-z_]+)'",
+      ).allMatches(seed).map((m) => m.group(2)!).toSet();
 
-      expect(
-        seeded,
-        UserRoleCode.values.map((r) => r.storageKey).toSet(),
-      );
+      expect(seeded, UserRoleCode.values.map((r) => r.storageKey).toSet());
     });
 
     test('super_admin and school_admin are granted the whole catalogue', () {
@@ -101,9 +106,13 @@ void main() {
       for (final code in UserRoleCode.values) {
         final expected = Permissions.defaultMatrix[code]!;
         if (all.contains('role_${code.storageKey}')) {
-          expect(expected, Permissions.allCodes,
-              reason: '${code.label} is granted everything in SQL, so the Dart '
-                  'matrix must also list every code.');
+          expect(
+            expected,
+            Permissions.allCodes,
+            reason:
+                '${code.label} is granted everything in SQL, so the Dart '
+                'matrix must also list every code.',
+          );
         }
       }
     });
@@ -113,8 +122,9 @@ void main() {
       expect(grants, isNotEmpty);
 
       for (final entry in grants.entries) {
-        final code = UserRoleCode.values
-            .firstWhere((r) => 'role_${r.storageKey}' == entry.key);
+        final code = UserRoleCode.values.firstWhere(
+          (r) => 'role_${r.storageKey}' == entry.key,
+        );
         expect(
           entry.value,
           Permissions.defaultMatrix[code],
@@ -155,8 +165,7 @@ void main() {
 
     test('only administrators and auditors may read the audit trail', () {
       final allowed = UserRoleCode.values
-          .where((r) =>
-              Permissions.defaultMatrix[r]!.contains('audit.view'))
+          .where((r) => Permissions.defaultMatrix[r]!.contains('audit.view'))
           .toSet();
 
       expect(allowed, {
@@ -199,10 +208,7 @@ void main() {
         Permissions.roleHas(UserRoleCode.storekeeper, 'stock.create'),
         isTrue,
       );
-      expect(
-        Permissions.roleHas(UserRoleCode.viewer, 'stock.create'),
-        isFalse,
-      );
+      expect(Permissions.roleHas(UserRoleCode.viewer, 'stock.create'), isFalse);
     });
   });
 }
@@ -217,6 +223,5 @@ String _statement(String sql, String keyword) {
 
 extension on Iterable<RegExpMatch> {
   /// Convenience accessor: group [index] of every match.
-  Set<String> groupValues(int index) =>
-      map((m) => m.group(index)!).toSet();
+  Set<String> groupValues(int index) => map((m) => m.group(index)!).toSet();
 }

@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/models/sync.dart';
-import 'package:rssms/features/common/loaders.dart';
-import 'package:rssms/features/common/ui.dart';
-import 'package:rssms/features/sync/sync_controller.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/models/sync.dart';
+import 'package:kontaa/features/common/loaders.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/sync/sync_controller.dart';
 
-export 'package:rssms/features/sync/sync_controller.dart'
+export 'package:kontaa/features/sync/sync_controller.dart'
     show
         syncEngineProvider,
         syncHealthDetailProvider,
@@ -45,6 +45,27 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                 )
               else
                 const Spacer(),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final server = await coordinator.checkServer();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        server.reachable
+                            ? 'Connected to ${server.version ?? 'the server'}.'
+                            : 'Cannot reach the server: ${server.message}',
+                      ),
+                      backgroundColor: server.reachable
+                          ? AppColors.primary
+                          : AppColors.danger,
+                    ),
+                  );
+                },
+                icon: const Icon(LucideIcons.wifi, size: 16),
+                label: const Text('Check connection'),
+              ),
+              const SizedBox(width: 8),
               BusyButton(
                 onPressed: _runNow,
                 busyLabel: 'Syncing…',
@@ -79,9 +100,7 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                           const SizedBox(width: 8),
                           Text(
                             data.indicator.toUpperCase(),
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
+                            style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(color: _indicatorColor(data)),
                           ),
                         ],
@@ -96,10 +115,9 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                       const SizedBox(height: 8),
                       Text(
                         'Server: ${data.serverUrl.isEmpty ? 'not configured' : data.serverUrl}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: AppColors.textSecondary),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -112,7 +130,8 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                   data: (conflictList) {
                     if (conflictList.isEmpty) return const SizedBox.shrink();
                     return SectionCard(
-                      title: 'Conflicts requiring your decision (${conflictList.length})',
+                      title:
+                          'Conflicts requiring your decision (${conflictList.length})',
                       child: Column(
                         children: [
                           for (final conflict in conflictList)
@@ -149,7 +168,9 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                                     const SizedBox(height: 8),
                                     Text(
                                       'Modified locally at ${formatStamp(conflict.localUpdatedAt)} and on server at ${formatStamp(conflict.remoteUpdatedAt)}.',
-                                      style: Theme.of(context).textTheme.bodySmall,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
                                     ),
                                     const SizedBox(height: 10),
                                     Row(
@@ -163,8 +184,9 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                                               keepLocal: false,
                                             );
                                             if (context.mounted) {
-                                              ScaffoldMessenger.maybeOf(context)
-                                                  ?.showSnackBar(
+                                              ScaffoldMessenger.maybeOf(
+                                                context,
+                                              )?.showSnackBar(
                                                 const SnackBar(
                                                   content: Text(
                                                     'Server version kept.',
@@ -183,8 +205,9 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                                               keepLocal: true,
                                             );
                                             if (context.mounted) {
-                                              ScaffoldMessenger.maybeOf(context)
-                                                  ?.showSnackBar(
+                                              ScaffoldMessenger.maybeOf(
+                                                context,
+                                              )?.showSnackBar(
                                                 const SnackBar(
                                                   content: Text(
                                                     'Local version kept and queued.',
@@ -263,8 +286,9 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                             onPressed: () async {
                               final count = await coordinator.retryAllFailed();
                               if (context.mounted) {
-                                ScaffoldMessenger.maybeOf(context)
-                                    ?.showSnackBar(
+                                ScaffoldMessenger.maybeOf(
+                                  context,
+                                )?.showSnackBar(
                                   SnackBar(
                                     content: Text(
                                       'Retrying $count item${count == 1 ? '' : 's'}.',
@@ -284,32 +308,36 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                               children: [
                                 Expanded(
                                   child: EntryRow(
-                                    title: '${failure.entity} · ${failure.entityId}',
-                                    subtitle: '${failure.lastError ?? ''} (${failure.attempts} attempts)',
+                                    title:
+                                        '${failure.entity} · ${failure.entityId}',
+                                    subtitle:
+                                        '${failure.lastError ?? ''} (${failure.attempts} attempts)',
                                   ),
                                 ),
                                 IconButton(
                                   tooltip: 'Discard change',
-                                  icon: const Icon(LucideIcons.trash2, size: 18),
-                                  onPressed: () => withBusyOverlay(
-                                    context,
-                                    () async {
-                                      await coordinator.discardChange(
-                                        failure.entity,
-                                        failure.entityId,
-                                      );
-                                      if (context.mounted) {
-                                        ScaffoldMessenger.maybeOf(context)
-                                            ?.showSnackBar(
-                                          const SnackBar(
-                                            content:
-                                                Text('Queued change discarded.'),
-                                          ),
-                                        );
-                                      }
-                                    },
-                                    message: 'Discarding…',
+                                  icon: const Icon(
+                                    LucideIcons.trash2,
+                                    size: 18,
                                   ),
+                                  onPressed: () =>
+                                      withBusyOverlay(context, () async {
+                                        await coordinator.discardChange(
+                                          failure.entity,
+                                          failure.entityId,
+                                        );
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.maybeOf(
+                                            context,
+                                          )?.showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Queued change discarded.',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      }, message: 'Discarding…'),
                                 ),
                               ],
                             ),
@@ -326,18 +354,18 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
   }
 
   IconData _indicatorIcon(SyncHealth data) => switch (data.indicator) {
-        'healthy' => LucideIcons.checkCircle,
-        'busy' => LucideIcons.cloudUpload,
-        'degraded' => LucideIcons.circleAlert,
-        _ => LucideIcons.cloudOff,
-      };
+    'healthy' => LucideIcons.checkCircle,
+    'busy' => LucideIcons.cloudUpload,
+    'degraded' => LucideIcons.circleAlert,
+    _ => LucideIcons.cloudOff,
+  };
 
   Color _indicatorColor(SyncHealth data) => switch (data.indicator) {
-        'healthy' => AppColors.success,
-        'busy' => AppColors.info,
-        'degraded' => AppColors.warning,
-        _ => AppColors.danger,
-      };
+    'healthy' => AppColors.success,
+    'busy' => AppColors.info,
+    'degraded' => AppColors.warning,
+    _ => AppColors.danger,
+  };
 
   /// Pushes the queue and pulls changes. Failure is reported, never swallowed.
   Future<void> _runNow() async {
@@ -348,7 +376,8 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
       final result = await coordinator.syncNow();
       if (!mounted) return;
       setState(() {
-        _result = result.error ??
+        _result =
+            result.error ??
             'Uploaded ${result.pushed}, downloaded ${result.pulled}'
                 '${result.conflicts > 0 ? ', ${result.conflicts} conflicts' : ''}.';
       });

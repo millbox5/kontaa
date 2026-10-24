@@ -84,6 +84,13 @@ class CloudAccount {
   }
 }
 
+/// What the server said about an email address.
+///
+/// `unknown` is deliberately separate from `absent`: a probe that timed out or
+/// was refused must not talk the user out of signing in, so the UI only ever
+/// acts on a definite answer.
+enum AccountExistence { exists, absent, unknown }
+
 /// Talks to PocketBase about school sign-in.
 ///
 /// PocketBase is the only backend: users authenticate against the `users` auth
@@ -107,10 +114,7 @@ class CloudAuthService {
   }) async {
     final body = await client.postJson(
       config.environment.authWithPasswordPath,
-      {
-        'identity': email.trim().toLowerCase(),
-        'password': password,
-      },
+      {'identity': email.trim().toLowerCase(), 'password': password},
     );
 
     final token = body['token']?.toString() ?? '';
@@ -137,18 +141,38 @@ class CloudAuthService {
     String installId = '',
     String clientId = '',
   }) async {
-    await client.postJson(
-      config.environment.schoolSignupPath,
-      {
-        'name': schoolName.trim(),
-        'full_name': fullName.trim(),
-        'email': email.trim().toLowerCase(),
-        'password': password,
-        'client_id': clientId,
-      },
-    );
+    await client.postJson(config.environment.schoolSignupPath, {
+      'name': schoolName.trim(),
+      'full_name': fullName.trim(),
+      'email': email.trim().toLowerCase(),
+      'password': password,
+      'client_id': clientId,
+    });
 
     return signIn(email: email, password: password, installId: installId);
+  }
+
+  /// Whether this email already belongs to a cloud account.
+  ///
+  /// Uses the server's one-bit probe route: an unauthenticated record list is
+  /// refused, and an empty list cannot be told apart from a filtered-out
+  /// record. Anything but a clean answer is `unknown`, which the UI renders as
+  /// no hint at all — a slow or refusing server must never delay signing in.
+  Future<AccountExistence> probeExistingAccount(String email) async {
+    final identity = email.trim().toLowerCase();
+    if (identity.isEmpty) return AccountExistence.unknown;
+    try {
+      final body = await client
+          .postJson(config.environment.accountExistsPath, {'email': identity})
+          .timeout(const Duration(seconds: 3));
+      final exists = body['exists'];
+      if (exists is bool) {
+        return exists ? AccountExistence.exists : AccountExistence.absent;
+      }
+      return AccountExistence.unknown;
+    } on Object {
+      return AccountExistence.unknown;
+    }
   }
 
   /// Refreshes a cached PocketBase token. Returns the new token, or null when

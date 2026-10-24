@@ -48,19 +48,19 @@ class PushResult {
   final Map<String, Object?>? remotePayload;
 
   factory PushResult.fromJson(Map<String, Object?> json) => PushResult(
-        entity: _string(json['entity']),
-        entityId: _string(json['id']),
-        outcome: PushOutcome.tryParse(json['status'] as String?) ??
-            PushOutcome.rejected,
-        remoteId: json['remoteId'] is num
-            ? (json['remoteId']! as num).toInt()
-            : null,
-        serverUpdatedAt: _date(json['serverUpdatedAt']),
-        reason: json['reason'] as String?,
-        remotePayload: json['payload'] is Map
-            ? (json['payload']! as Map).map((k, v) => MapEntry(k.toString(), v))
-            : null,
-      );
+    entity: _string(json['entity']),
+    entityId: _string(json['id']),
+    outcome:
+        PushOutcome.tryParse(json['status'] as String?) ?? PushOutcome.rejected,
+    remoteId: json['remoteId'] is num
+        ? (json['remoteId']! as num).toInt()
+        : null,
+    serverUpdatedAt: _date(json['serverUpdatedAt']),
+    reason: json['reason'] as String?,
+    remotePayload: json['payload'] is Map
+        ? (json['payload']! as Map).map((k, v) => MapEntry(k.toString(), v))
+        : null,
+  );
 
   static String _string(Object? value) => value?.toString() ?? '';
 
@@ -78,10 +78,10 @@ class PullPage {
   });
 
   const PullPage.empty()
-      : records = const {},
-        cursor = null,
-        serverVersion = null,
-        hasMore = false;
+    : records = const {},
+      cursor = null,
+      serverVersion = null,
+      hasMore = false;
 
   /// Entity name -> rows.
   final Map<String, List<Map<String, Object?>>> records;
@@ -105,8 +105,7 @@ class PullPage {
         if (rows is List) {
           records[entry.key.toString()] = [
             for (final row in rows)
-              if (row is Map)
-                row.map((k, v) => MapEntry(k.toString(), v)),
+              if (row is Map) row.map((k, v) => MapEntry(k.toString(), v)),
           ];
         }
       }
@@ -127,18 +126,33 @@ class ServerHealth {
     this.version,
     this.serverTime,
     this.message = '',
+    this.checked = true,
   });
 
   const ServerHealth.unreachable(String reason)
-      : reachable = false,
-        version = null,
-        serverTime = null,
-        message = reason;
+    : reachable = false,
+      version = null,
+      serverTime = null,
+      message = reason,
+      checked = true;
+
+  /// The server has not been contacted yet. Distinct from [unreachable] so
+  /// the health screen never claims "offline" before the first check lands.
+  const ServerHealth.unknown()
+    : reachable = false,
+      version = null,
+      serverTime = null,
+      message = 'Not checked yet',
+      checked = false;
 
   final bool reachable;
   final String? version;
   final DateTime? serverTime;
   final String message;
+
+  /// False until something — a sync, a probe, an explicit check — has
+  /// actually reached the server.
+  final bool checked;
 }
 
 /// The part of the server the sync engine depends on.
@@ -178,7 +192,7 @@ abstract class SyncTransport {
 /// the wire format has exactly one implementation to keep correct.
 class SyncApi implements SyncTransport {
   SyncApi({required this.client, AppConfig? config})
-      : _config = config ?? const AppConfig();
+    : _config = config ?? const AppConfig();
 
   /// The configured HTTP client. Public so a caller can add interceptors.
   final DioClient client;
@@ -217,26 +231,23 @@ class SyncApi implements SyncTransport {
   }) async {
     if (items.isEmpty) return const [];
 
-    final response = await client.postJson(
-      _config.environment.syncPushPath,
-      {
-        'installId': installId,
-        'machineId': machineId,
-        'deviceLabel': deviceLabel,
-        'protocolVersion': AppConstants.syncProtocolVersion,
-        'appVersion': AppConstants.appVersion,
-        'records': [
-          for (final item in items)
-            {
-              'entity': item.entity,
-              'id': item.entityId,
-              'operation': item.operation.storageKey,
-              'queuedAt': item.queuedAt.toUtc().toIso8601String(),
-              'payload': item.payload,
-            },
-        ],
-      },
-    );
+    final response = await client.postJson(_config.environment.syncPushPath, {
+      'installId': installId,
+      'machineId': machineId,
+      'deviceLabel': deviceLabel,
+      'protocolVersion': AppConstants.syncProtocolVersion,
+      'appVersion': AppConstants.appVersion,
+      'records': [
+        for (final item in items)
+          {
+            'entity': item.entity,
+            'id': item.entityId,
+            'operation': item.operation.storageKey,
+            'queuedAt': item.queuedAt.toUtc().toIso8601String(),
+            'payload': item.payload,
+          },
+      ],
+    });
 
     final results = response['results'];
     if (results is! List) {
@@ -271,7 +282,8 @@ class SyncApi implements SyncTransport {
         'appVersion': AppConstants.appVersion,
         'limit': limit,
         if (since != null && since.isNotEmpty) 'since': since,
-        if (entities != null && entities.isNotEmpty) 'entities': entities.join(','),
+        if (entities != null && entities.isNotEmpty)
+          'entities': entities.join(','),
       },
     );
     return PullPage.fromJson(json);
@@ -283,10 +295,8 @@ class SyncApi implements SyncTransport {
 /// Lives here rather than on `SyncApi` itself so the licence layer never has to
 /// know about sync entities.
 class RemoteLicenceValidationClient implements LicenceValidationClient {
-  RemoteLicenceValidationClient({
-    required this.client,
-    AppConfig? config,
-  }) : _config = config ?? const AppConfig();
+  RemoteLicenceValidationClient({required this.client, AppConfig? config})
+    : _config = config ?? const AppConfig();
 
   final DioClient client;
   final AppConfig _config;
@@ -300,20 +310,19 @@ class RemoteLicenceValidationClient implements LicenceValidationClient {
     required String appVersion,
   }) async {
     try {
-      final json = await client.postJson(
-        _config.environment.licenceValidatePath,
-        {
-          'licenceKey': licenceKey,
-          'schoolCode': schoolCode,
-          'installId': installId,
-          'machineId': machineId,
-          'appVersion': appVersion,
-        },
-      );
+      final json = await client
+          .postJson(_config.environment.licenceValidatePath, {
+            'licenceKey': licenceKey,
+            'schoolCode': schoolCode,
+            'installId': installId,
+            'machineId': machineId,
+            'appVersion': appVersion,
+          });
 
       return LicenceValidationResponse(
         reachable: true,
-        accepted: json['accepted'] == true ||
+        accepted:
+            json['accepted'] == true ||
             json['status'] == 'active' ||
             json['status'] == 'in_grace',
         nonce: json['nonce'] as String?,
@@ -326,6 +335,15 @@ class RemoteLicenceValidationClient implements LicenceValidationClient {
     } on NetworkException catch (error) {
       return LicenceValidationResponse.unreachable(error.message);
     } on ServerException catch (error) {
+      // A 404/405 is not a judgement about the key: this backend has no
+      // licence route at all. Report it as unreachable so the offline path and
+      // its grace period keep the school working.
+      final code = error.code;
+      if (code == 404 || code == 405) {
+        return LicenceValidationResponse.unreachable(
+          'This server has no licence validation endpoint ($code).',
+        );
+      }
       // A 4xx here is a genuine refusal: the key was revoked, or it is already
       // activated on another machine.
       return LicenceValidationResponse(

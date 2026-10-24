@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rssms/data/remote/sync_api.dart';
-import 'package:rssms/domain/enums.dart';
+import 'package:kontaa/data/remote/sync_api.dart';
+import 'package:kontaa/domain/enums.dart';
 
 import '../support/fake_transport.dart';
 import '../support/test_context.dart';

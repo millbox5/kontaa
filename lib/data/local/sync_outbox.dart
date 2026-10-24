@@ -19,11 +19,11 @@ class SyncQueueCounts {
   });
 
   const SyncQueueCounts.empty()
-      : pending = 0,
-        syncing = 0,
-        synced = 0,
-        failed = 0,
-        conflict = 0;
+    : pending = 0,
+      syncing = 0,
+      synced = 0,
+      failed = 0,
+      conflict = 0;
 
   final int pending;
   final int syncing;
@@ -91,6 +91,7 @@ class SyncOutbox {
           'payload': _encodePayload(payload),
           'state': SyncState.pending.storageKey,
           'last_error': null,
+          'next_retry_at': null,
           // A fresh edit deserves a fresh retry budget; the backoff counter is
           // about network failures, not about how often the user typed.
           'attempts': 0,
@@ -164,12 +165,18 @@ class SyncOutbox {
   static String _encodePayload(Map<String, Object?> payload) =>
       jsonEncode(payload);
 
-  /// Oldest highest-priority entries, skipping ones already in flight.
-  Future<List<SyncQueueItem>> nextBatch({int limit = 50}) async {
+  /// Oldest highest-priority entries that are actually due, skipping ones
+  /// already in flight, still backed off, or out of retry budget.
+  Future<List<SyncQueueItem>> nextBatch({int limit = 50, DateTime? now}) async {
     final handle = await _handle;
+    final dueBefore = (now ?? DateTime.now().toUtc()).toIso8601String();
     final rows = await handle.query(
       _table,
-      where: "state IN ('pending', 'failed')",
+      where:
+          "state IN ('pending', 'failed') "
+          'AND (next_retry_at IS NULL OR next_retry_at <= ?) '
+          'AND attempts < ?',
+      whereArgs: [dueBefore, SyncQueueItem.maxAttempts],
       orderBy: 'priority ASC, queued_at ASC',
       limit: limit,
     );
@@ -208,14 +215,23 @@ class SyncOutbox {
     );
     if (rows.isEmpty) return;
     final attempts = (rows.single['attempts'] as int? ?? 0) + 1;
+    final now = DateTime.now().toUtc();
+    final delaySeconds =
+        SyncQueueItem.backoffSeconds[(attempts - 1).clamp(
+          0,
+          SyncQueueItem.backoffSeconds.length - 1,
+        )];
 
     await handle.update(
       _table,
       {
         'attempts': attempts,
-        'last_attempt_at': DateTime.now().toUtc().toIso8601String(),
+        'last_attempt_at': now.toIso8601String(),
         'last_error': error,
         'state': SyncState.failed.storageKey,
+        'next_retry_at': now
+            .add(Duration(seconds: delaySeconds))
+            .toIso8601String(),
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -311,15 +327,12 @@ class SyncOutbox {
   /// Re-queues everything that has failed, clearing the backoff counters.
   Future<int> retryAllFailed() async {
     final handle = await _handle;
-    return handle.update(
-      _table,
-      {
-        'state': SyncState.pending.storageKey,
-        'attempts': 0,
-        'last_error': null,
-      },
-      where: "state IN ('failed', 'conflict')",
-    );
+    return handle.update(_table, {
+      'state': SyncState.pending.storageKey,
+      'attempts': 0,
+      'last_error': null,
+      'next_retry_at': null,
+    }, where: "state IN ('failed', 'conflict')");
   }
 
   /// The queue state for one record, or null when it has nothing pending.

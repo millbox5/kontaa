@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/features/common/illustration.dart';
-import 'package:rssms/features/common/ui.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/common/illustration.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/sync/data_changes.dart';
 
 final auditProvider = FutureProvider<List<Map<String, Object?>>>((ref) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   return data.audit.listDetailed(limit: 200);
 });
@@ -44,7 +46,8 @@ class AuditScreen extends ConsumerWidget {
                     children: [
                       for (final row in rows)
                         EntryRow(
-                          title: '${row['action']} · ${row['entity']}'
+                          title:
+                              '${row['action']} · ${row['entity']}'
                               '${(row['entity_id'] ?? '').toString().isEmpty ? '' : ' (${row['entity_id']})'}',
                           subtitle: [
                             if ((row['performed_by_name'] ?? '')

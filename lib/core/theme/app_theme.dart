@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/core/theme/app_radii.dart';
-import 'package:rssms/core/theme/app_typography.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/core/theme/app_radii.dart';
+import 'package:kontaa/core/theme/app_typography.dart';
 
 /// Builds the app's [ThemeData].
 ///
@@ -12,24 +12,24 @@ class AppTheme {
   AppTheme._();
 
   static ThemeData light() => _build(
-        brightness: Brightness.light,
-        bg: AppColors.bg,
-        surface: AppColors.surface,
-        surfaceAlt: AppColors.surfaceAlt,
-        textPrimary: AppColors.textPrimary,
-        textSecondary: AppColors.textSecondary,
-        border: AppColors.border,
-      );
+    brightness: Brightness.light,
+    bg: AppColors.bg,
+    surface: AppColors.surface,
+    surfaceAlt: AppColors.surfaceAlt,
+    textPrimary: AppColors.textPrimary,
+    textSecondary: AppColors.textSecondary,
+    border: AppColors.border,
+  );
 
   static ThemeData dark() => _build(
-        brightness: Brightness.dark,
-        bg: AppColors.bgDark,
-        surface: AppColors.surfaceDark,
-        surfaceAlt: AppColors.surfaceDark,
-        textPrimary: AppColors.surface,
-        textSecondary: AppColors.textDisabled,
-        border: AppColors.textSecondary,
-      );
+    brightness: Brightness.dark,
+    bg: AppColors.bgDark,
+    surface: AppColors.surfaceDark,
+    surfaceAlt: AppColors.surfaceDark,
+    textPrimary: AppColors.surface,
+    textSecondary: AppColors.textDisabled,
+    border: AppColors.textSecondary,
+  );
 
   static ThemeData _build({
     required Brightness brightness,
@@ -150,7 +150,9 @@ class AppTheme {
           borderSide: const BorderSide(color: AppColors.danger, width: 2),
         ),
         labelStyle: textTheme.bodyMedium?.copyWith(color: textSecondary),
-        hintStyle: textTheme.bodyMedium?.copyWith(color: AppColors.textDisabled),
+        hintStyle: textTheme.bodyMedium?.copyWith(
+          color: AppColors.textDisabled,
+        ),
         errorStyle: textTheme.bodySmall?.copyWith(color: AppColors.danger),
       ),
       // Buttons are made rectangular with hard edges.

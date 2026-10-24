@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/requisition.dart';
-import 'package:rssms/domain/models/supplier.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/requisition.dart';
+import 'package:kontaa/domain/models/supplier.dart';
 
 import '../support/test_context.dart';
 
@@ -61,7 +61,10 @@ void main() {
         quantity: 3,
       );
 
-      expect(await ctx.movements.quantityOnHand(pair.item.id, pair.store.id), 9);
+      expect(
+        await ctx.movements.quantityOnHand(pair.item.id, pair.store.id),
+        9,
+      );
     });
 
     test('adjustments carry a signed variance', () async {
@@ -81,7 +84,10 @@ void main() {
         quantity: -3,
       );
 
-      expect(await ctx.movements.quantityOnHand(pair.item.id, pair.store.id), 27);
+      expect(
+        await ctx.movements.quantityOnHand(pair.item.id, pair.store.id),
+        27,
+      );
     });
 
     test('a transfer is an outflow from the source store', () async {
@@ -157,11 +163,17 @@ void main() {
         quantity: 12,
       );
 
-      expect(await ctx.movements.quantityOnHand(pair.item.id, pair.store.id), 12);
+      expect(
+        await ctx.movements.quantityOnHand(pair.item.id, pair.store.id),
+        12,
+      );
 
       await ctx.movements.softDelete(movement.id);
 
-      expect(await ctx.movements.quantityOnHand(pair.item.id, pair.store.id), 0);
+      expect(
+        await ctx.movements.quantityOnHand(pair.item.id, pair.store.id),
+        0,
+      );
     });
   });
 
@@ -196,51 +208,55 @@ void main() {
       expect(levels.single.isOutOfStock, isTrue);
     });
 
-    test('lowStockOnly filters to items at or below the reorder level',
-        () async {
-      final pair = await ctx.givenStoreAndItem(reorderLevel: 10);
-      final other = await ctx.givenItem(
-        id: 'item_chalk',
-        categoryId: 'cat_stationery',
-        name: 'Chalk',
-        reorderLevel: 5,
-      );
+    test(
+      'lowStockOnly filters to items at or below the reorder level',
+      () async {
+        final pair = await ctx.givenStoreAndItem(reorderLevel: 10);
+        final other = await ctx.givenItem(
+          id: 'item_chalk',
+          categoryId: 'cat_stationery',
+          name: 'Chalk',
+          reorderLevel: 5,
+        );
 
-      await ctx.recordMovement(
-        type: MovementType.receipt,
-        itemId: pair.item.id,
-        storeId: pair.store.id,
-        quantity: 4, // below 10 -> flagged
-      );
-      await ctx.recordMovement(
-        type: MovementType.receipt,
-        itemId: other.id,
-        storeId: pair.store.id,
-        quantity: 50, // well above 5
-      );
+        await ctx.recordMovement(
+          type: MovementType.receipt,
+          itemId: pair.item.id,
+          storeId: pair.store.id,
+          quantity: 4, // below 10 -> flagged
+        );
+        await ctx.recordMovement(
+          type: MovementType.receipt,
+          itemId: other.id,
+          storeId: pair.store.id,
+          quantity: 50, // well above 5
+        );
 
-      final low = await ctx.items.stockLevels(lowStockOnly: true);
-      expect(low.map((l) => l.itemName), ['Exercise Book']);
-    });
+        final low = await ctx.items.stockLevels(lowStockOnly: true);
+        expect(low.map((l) => l.itemName), ['Exercise Book']);
+      },
+    );
 
-    test('lowStock report carries category and suggested reorder quantity',
-        () async {
-      final pair = await ctx.givenStoreAndItem(reorderLevel: 10);
-      await ctx.recordMovement(
-        type: MovementType.receipt,
-        itemId: pair.item.id,
-        storeId: pair.store.id,
-        quantity: 2,
-      );
+    test(
+      'lowStock report carries category and suggested reorder quantity',
+      () async {
+        final pair = await ctx.givenStoreAndItem(reorderLevel: 10);
+        await ctx.recordMovement(
+          type: MovementType.receipt,
+          itemId: pair.item.id,
+          storeId: pair.store.id,
+          quantity: 2,
+        );
 
-      final rows = await ctx.movements.lowStock();
+        final rows = await ctx.movements.lowStock();
 
-      expect(rows, hasLength(1));
-      expect(rows.single['item_name'], 'Exercise Book');
-      expect(rows.single['category_name'], 'Stationery');
-      expect(rows.single['quantity'], 2);
-      expect(rows.single['reorder_quantity'], 20);
-    });
+        expect(rows, hasLength(1));
+        expect(rows.single['item_name'], 'Exercise Book');
+        expect(rows.single['category_name'], 'Stationery');
+        expect(rows.single['quantity'], 2);
+        expect(rows.single['reorder_quantity'], 20);
+      },
+    );
 
     test('stockValue totals the whole school or one store', () async {
       final main = await ctx.givenStore(id: 's1', name: 'Main');
@@ -359,13 +375,15 @@ void main() {
     test('purchasesBySupplier sums receipt value per supplier', () async {
       final pair = await ctx.givenStoreAndItem();
       final now = DateTime.utc(2026, 1, 1);
-      await ctx.suppliers.save(Supplier(
-        id: 'sup_1',
-        code: 'SUP-001',
-        name: 'Kigali Books Ltd',
-        createdAt: now,
-        updatedAt: now,
-      ));
+      await ctx.suppliers.save(
+        Supplier(
+          id: 'sup_1',
+          code: 'SUP-001',
+          name: 'Kigali Books Ltd',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
 
       await ctx.recordMovement(
         type: MovementType.receipt,
@@ -506,16 +524,18 @@ void main() {
     test('a draft with no lines cannot be submitted', () async {
       final pair = await ctx.givenStoreAndItem();
       final now = DateTime.utc(2026, 4, 1);
-      await ctx.requisitions.saveWithLines(Requisition(
-        id: 'req_empty',
-        code: 'REQ-2026-0099',
-        department: 'Sciences',
-        requestedBy: 'usr_hod',
-        requestedAt: now,
-        storeId: pair.store.id,
-        createdAt: now,
-        updatedAt: now,
-      ));
+      await ctx.requisitions.saveWithLines(
+        Requisition(
+          id: 'req_empty',
+          code: 'REQ-2026-0099',
+          department: 'Sciences',
+          requestedBy: 'usr_hod',
+          requestedAt: now,
+          storeId: pair.store.id,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
 
       expect(
         () => ctx.requisitions.submit('req_empty'),
@@ -607,27 +627,26 @@ void main() {
       expect(second.status, RequisitionStatus.draft);
     });
 
-    test('issuedQuantity totals movements already booked against the order',
-        () async {
-      final requisition = await draftWithLine(quantity: 12);
-      await ctx.requisitions.submit(requisition.id);
-      await ctx.requisitions.approve(requisition.id, approvedBy: 'usr_dir');
+    test(
+      'issuedQuantity totals movements already booked against the order',
+      () async {
+        final requisition = await draftWithLine(quantity: 12);
+        await ctx.requisitions.submit(requisition.id);
+        await ctx.requisitions.approve(requisition.id, approvedBy: 'usr_dir');
 
-      final store = await ctx.stores.defaultStore();
-      final itemId = requisition.lines.single.itemId;
-      await ctx.recordMovement(
-        type: MovementType.issue,
-        itemId: itemId,
-        storeId: store!.id,
-        quantity: 4,
-        requisitionId: requisition.id,
-      );
+        final store = await ctx.stores.defaultStore();
+        final itemId = requisition.lines.single.itemId;
+        await ctx.recordMovement(
+          type: MovementType.issue,
+          itemId: itemId,
+          storeId: store!.id,
+          quantity: 4,
+          requisitionId: requisition.id,
+        );
 
-      expect(
-        await ctx.movements.issuedQuantity(requisition.id, itemId),
-        4,
-      );
-    });
+        expect(await ctx.movements.issuedQuantity(requisition.id, itemId), 4);
+      },
+    );
   });
 
   group('stock takes', () {
@@ -653,29 +672,31 @@ void main() {
       expect(take.hasVariance, isFalse);
     });
 
-    test('an untouched count has no variance and writes no adjustments',
-        () async {
-      final pair = await ctx.givenStoreAndItem();
-      await ctx.recordMovement(
-        type: MovementType.receipt,
-        itemId: pair.item.id,
-        storeId: pair.store.id,
-        quantity: 8,
-      );
-      final take = await ctx.stockTakes.start(
-        storeId: pair.store.id,
-        createdBy: 'usr_sk',
-      );
+    test(
+      'an untouched count has no variance and writes no adjustments',
+      () async {
+        final pair = await ctx.givenStoreAndItem();
+        await ctx.recordMovement(
+          type: MovementType.receipt,
+          itemId: pair.item.id,
+          storeId: pair.store.id,
+          quantity: 8,
+        );
+        final take = await ctx.stockTakes.start(
+          storeId: pair.store.id,
+          createdBy: 'usr_sk',
+        );
 
-      final created = await ctx.stockTakes.complete(
-        take.id,
-        completedBy: 'usr_sk',
-      );
+        final created = await ctx.stockTakes.complete(
+          take.id,
+          completedBy: 'usr_sk',
+        );
 
-      expect(created, isEmpty);
-      final reloaded = await ctx.stockTakes.withLines(take.id);
-      expect(reloaded!.status, StockTakeStatus.completed);
-    });
+        expect(created, isEmpty);
+        final reloaded = await ctx.stockTakes.withLines(take.id);
+        expect(reloaded!.status, StockTakeStatus.completed);
+      },
+    );
 
     test('a shortage writes a negative adjustment movement', () async {
       final pair = await ctx.givenStoreAndItem();

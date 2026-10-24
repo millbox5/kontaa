@@ -45,13 +45,13 @@ class Session {
 
   /// Whether the licence currently allows writing.
   ///
-  /// Always true: the app ships free — a lifetime demo key is activated at
-  /// boot and the write gate never blocks anyone. The licence evaluator still
-  /// reports honest expiry states for the banner; it just no longer stops work.
-  bool get licenceAllowsWrite => true;
+  /// Reads are never gated: a school must always be able to look at its own
+  /// records. Writes require an active or in-grace licence.
+  bool get licenceAllowsWrite => licence?.allowsWrite ?? false;
 
   bool get isLicenceWarning =>
-      licence != null && (licence!.isExpiringSoon || licence!.status == LicenseStatus.inGrace);
+      licence != null &&
+      (licence!.isExpiringSoon || licence!.status == LicenseStatus.inGrace);
 
   /// The one permission check the whole UI funnels through.
   ///
@@ -66,10 +66,10 @@ class Session {
   ///
   /// Reads stay available on an expired licence: a school must always be able
   /// to look at its own records, for inspection purposes if nothing else.
-  bool canWrite(String permissionCode) => can(permissionCode) && licenceAllowsWrite;
+  bool canWrite(String permissionCode) =>
+      can(permissionCode) && licenceAllowsWrite;
 
-  bool canAny(Iterable<String> permissionCodes) =>
-      permissionCodes.any(can);
+  bool canAny(Iterable<String> permissionCodes) => permissionCodes.any(can);
 
   /// Whether the plan includes a feature, e.g. `multi_store`.
   bool hasFeature(String feature) =>
@@ -83,14 +83,15 @@ class Session {
     String? lockedReason,
     bool clearUser = false,
     bool clearLockedReason = false,
-  }) =>
-      Session(
-        user: clearUser ? null : (user ?? this.user),
-        role: clearUser ? null : (role ?? this.role),
-        licence: licence ?? this.licence,
-        startedAt: clearUser ? null : (startedAt ?? this.startedAt),
-        lockedReason: clearLockedReason ? null : (lockedReason ?? this.lockedReason),
-      );
+  }) => Session(
+    user: clearUser ? null : (user ?? this.user),
+    role: clearUser ? null : (role ?? this.role),
+    licence: licence ?? this.licence,
+    startedAt: clearUser ? null : (startedAt ?? this.startedAt),
+    lockedReason: clearLockedReason
+        ? null
+        : (lockedReason ?? this.lockedReason),
+  );
 
   Session signedOut() => Session(licence: licence);
 }
