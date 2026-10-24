@@ -64,3 +64,23 @@ tools/rssms-license/keys/private.pem
 tools/rssms-license/keys/*.pem
 !tools/rssms-license/keys/.gitkeep
 license_keypair/private.pem
+
+# Android upload keystore and its passwords. NEVER commit: whoever holds these
+# can publish updates as this app. `android/key.properties.example` points the
+# store at the repo-root keystore/ directory, so that path is covered too.
+android/key.properties
+/keystore/
+*.jks
+*.keystore
+
+# Next.js admin panel: dependencies, build output and real environment files.
+node_modules/
+.next/
+.env
+.env.local
+.env.*.local
+
+# File-recovery debris from a repaired disk, and local agent scratch space.
+/apps/
+/recovered_blobs/
+/.qoder/

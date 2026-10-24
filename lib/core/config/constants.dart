@@ -7,7 +7,17 @@ class AppConstants {
 
   static const String appName = 'kontaa';
   static const String appNameLong = 'Rwandan Schools Stock Management System';
-  static const String appVersion = '1.0.0';
+
+  /// Version of this build, as `x.y.z+build`.
+  ///
+  /// CI passes `--dart-define=APP_VERSION=` from the git tag so the About
+  /// screen, the update check and the release can never drift apart. The
+  /// fallback must be kept equal to `version:` in `pubspec.yaml` for local
+  /// builds.
+  static const String appVersion = String.fromEnvironment(
+    'APP_VERSION',
+    defaultValue: '1.3.0+1300',
+  );
 
   /// The brand mark shown on the splash, drawer and sign-in screens.
   static const String logoAsset = 'assets/images/logo.png';
