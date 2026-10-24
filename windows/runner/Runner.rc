@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "rssms" "\0"
+            VALUE "CompanyName", "com.kontaa.app" "\0"
+            VALUE "FileDescription", "Kontaa" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "rssms" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
+            VALUE "InternalName", "Kontaa" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Kontaa. All rights reserved." "\0"
             VALUE "OriginalFilename", "rssms.exe" "\0"
-            VALUE "ProductName", "rssms" "\0"
+            VALUE "ProductName", "Kontaa" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
