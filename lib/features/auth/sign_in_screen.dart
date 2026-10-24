@@ -88,8 +88,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     super.dispose();
   }
 
-  // ------------------------------------------------------- PocketBase account
-
   Future<void> _signInWithSchoolAccount() async {
     final email = _email.text.trim().toLowerCase();
     if (email.isEmpty || !email.contains('@')) {
@@ -152,8 +150,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         });
       }
 
-      // Pull the school's existing data and push anything that was recorded
-      // offline before the first cloud sign-in. Never block the UI on it.
       unawaited(ref.read(syncCoordinatorProvider).syncNow(silent: true));
     } catch (error) {
       if (!mounted) return;
@@ -163,8 +159,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       });
     }
   }
-
-  // ---------------------------------------------------------------- password
 
   Future<void> _signInWithPassword() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -199,8 +193,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
-  /// Loads the installed licence and applies it to the session so the write
-  /// gate and the banner are correct as soon as the user is in.
   Future<void> _refreshLicence() async {
     try {
       final licence = await ref.read(licenceStateProvider.future);
@@ -312,6 +304,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         TextButton(
                           onPressed: () => setState(() => _showSetup = true),
                           child: const Text('No account yet? Create the school account'),
+                        ),
+                      ],
+                      if (_setup) ...[
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _showSetup = false;
+                            _method = SignInMethod.schoolAccount;
+                            _error = null;
+                            _notice = null;
+                          }),
+                          child: const Text('Already have an account? Sign in'),
                         ),
                       ],
                       if (!_setup) ...[
@@ -492,4 +496,3 @@ final hasUsersProvider = FutureProvider<bool>((ref) async {
   final auth = await ref.watch(authServiceProvider.future);
   return auth.hasUsers();
 });
-
