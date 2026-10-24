@@ -314,23 +314,25 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           child: const Text('No account yet? Create the school account'),
                         ),
                       ],
-                      const SizedBox(height: 12),
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => setState(() {
-                                  _method = cloud
-                                      ? SignInMethod.password
-                                      : SignInMethod.schoolAccount;
-                                  _error = null;
-                                  _notice = null;
-                                }),
-                        child: Text(
-                          cloud
-                              ? 'Use a local username and password instead'
-                              : 'Use the school account instead',
+                      if (!_setup) ...[
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() {
+                                    _method = cloud
+                                        ? SignInMethod.password
+                                        : SignInMethod.schoolAccount;
+                                    _error = null;
+                                    _notice = null;
+                                  }),
+                          child: Text(
+                            cloud
+                                ? 'Use a local username and password instead'
+                                : 'Use the school account instead',
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
