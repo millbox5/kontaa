@@ -61,12 +61,20 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   String? _error;
   String? _notice;
 
-  bool get _setup => _showSetup;
+  bool get _setup => widget.setupMode || _showSetup;
 
   @override
   void initState() {
     super.initState();
     _showSetup = widget.setupMode;
+  }
+
+  @override
+  void didUpdateWidget(covariant SignInScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.setupMode != widget.setupMode) {
+      _showSetup = widget.setupMode;
+    }
   }
 
   @override
