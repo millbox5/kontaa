@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/inventory.dart';
-import 'package:rssms/domain/models/requisition.dart';
-import 'package:rssms/features/common/illustration.dart';
-import 'package:rssms/features/common/loaders.dart';
-import 'package:rssms/features/common/ui.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/inventory.dart';
+import 'package:kontaa/domain/models/requisition.dart';
+import 'package:kontaa/features/common/illustration.dart';
+import 'package:kontaa/features/common/loaders.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/needs/need_list_sheet.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/sync/data_changes.dart';
 
 class RequisitionBoard {
   const RequisitionBoard({required this.rows, required this.counts});
@@ -17,8 +19,8 @@ class RequisitionBoard {
   final Map<RequisitionStatus, int> counts;
 }
 
-final requisitionBoardProvider =
-    FutureProvider<RequisitionBoard>((ref) async {
+final requisitionBoardProvider = FutureProvider<RequisitionBoard>((ref) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   return RequisitionBoard(
     rows: await data.requisitions.listDetailed(),
@@ -27,6 +29,7 @@ final requisitionBoardProvider =
 });
 
 final requisitionItemsProvider = FutureProvider<List<Item>>((ref) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   return data.items.active();
 });
@@ -39,6 +42,7 @@ class RequisitionsScreen extends ConsumerWidget {
     final board = ref.watch(requisitionBoardProvider);
     final session = ref.watch(sessionProvider);
     final canApprove = session.can('requisitions.approve');
+    final canExport = session.can('reports.export');
 
     return Column(
       children: [
@@ -47,8 +51,20 @@ class RequisitionsScreen extends ConsumerWidget {
           child: Row(
             children: [
               const Spacer(),
+              if (canExport) ...[
+                OutlinedButton.icon(
+                  onPressed: session.isSignedIn
+                      ? () => openNeedListSheet(context, ref)
+                      : null,
+                  icon: const Icon(LucideIcons.clipboardList),
+                  label: const Text('Need list'),
+                ),
+                const SizedBox(width: 12),
+              ],
               FilledButton.icon(
-                onPressed: session.isSignedIn ? () => _raise(context, ref) : null,
+                onPressed: session.isSignedIn
+                    ? () => _raise(context, ref)
+                    : null,
                 icon: const Icon(LucideIcons.plus),
                 label: const Text('Requisition'),
               ),
@@ -92,13 +108,16 @@ class RequisitionsScreen extends ConsumerWidget {
                       children: [
                         for (final row in data.rows)
                           EntryRow(
-                            title: '${row['code']} · '
+                            title:
+                                '${row['code']} · '
                                 '${row['requester_name'] ?? 'Unknown'}',
-                            subtitle: '${row['status']} · '
+                            subtitle:
+                                '${row['status']} · '
                                 '${row['line_count']} line'
                                 '${(row['line_count'] as num?) == 1 ? '' : 's'} · '
                                 '${formatStamp(_date(row['requested_at']))}',
-                            trailing: canApprove &&
+                            trailing:
+                                canApprove &&
                                     row['status'] ==
                                         RequisitionStatus.submitted.storageKey
                                 ? BusyButton(
@@ -131,7 +150,9 @@ class RequisitionsScreen extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(
-            content: Text('Add items under Inventory before raising a request.'),
+            content: Text(
+              'Add items under Inventory before raising a request.',
+            ),
           ),
         );
       }
@@ -206,9 +227,9 @@ class RequisitionsScreen extends ConsumerWidget {
     await data.requisitions.approve(id, approvedBy: approverId);
     ref.invalidate(requisitionBoardProvider);
     if (context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('Requisition approved.')),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('Requisition approved.')));
     }
   }
 
@@ -264,7 +285,9 @@ class _RequisitionSheetState extends State<_RequisitionSheet> {
         16,
         8,
         16,
-        MediaQuery.of(context).viewPadding.bottom + 16 + MediaQuery.of(context).viewInsets.bottom,
+        MediaQuery.of(context).viewPadding.bottom +
+            16 +
+            MediaQuery.of(context).viewInsets.bottom,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -283,9 +306,13 @@ class _RequisitionSheetState extends State<_RequisitionSheet> {
                     decoration: const InputDecoration(labelText: 'Item'),
                     items: [
                       for (final item in widget.items)
-                        DropdownMenuItem(value: item.id, child: Text(item.name)),
+                        DropdownMenuItem(
+                          value: item.id,
+                          child: Text(item.name),
+                        ),
                     ],
-                    onChanged: (value) => setState(() => _itemId = value ?? _itemId),
+                    onChanged: (value) =>
+                        setState(() => _itemId = value ?? _itemId),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -307,7 +334,9 @@ class _RequisitionSheetState extends State<_RequisitionSheet> {
                     const SizedBox(height: 12),
                     Text(
                       _error!,
-                      style: theme.textTheme.bodySmall?.copyWith(color: AppColors.danger),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.danger,
+                      ),
                     ),
                   ],
                 ],
@@ -329,7 +358,9 @@ class _RequisitionSheetState extends State<_RequisitionSheet> {
                   onPressed: () {
                     final quantity = int.tryParse(_quantity.text.trim()) ?? 0;
                     if (quantity <= 0) {
-                      setState(() => _error = 'Quantity must be more than zero.');
+                      setState(
+                        () => _error = 'Quantity must be more than zero.',
+                      );
                       return;
                     }
                     Navigator.of(context).pop(

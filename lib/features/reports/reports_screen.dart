@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/models/inventory.dart';
-import 'package:rssms/features/common/ui.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/models/inventory.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/needs/need_list_sheet.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/sync/data_changes.dart';
 
 /// How far back the period reports look.
 final reportWindowProvider = StateProvider<int>((ref) => 30);
@@ -28,6 +30,7 @@ class ReportsSnapshot {
 }
 
 final reportsProvider = FutureProvider<ReportsSnapshot>((ref) async {
+  ref.watch(dataVersionProvider);
   final data = await ref.watch(appDataProvider.future);
   final days = ref.watch(reportWindowProvider);
   final now = DateTime.now().toUtc();
@@ -50,6 +53,7 @@ class ReportsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(reportsProvider);
     final days = ref.watch(reportWindowProvider);
+    final canExport = ref.watch(sessionProvider).can('reports.export');
 
     return Column(
       children: [
@@ -66,9 +70,9 @@ class ReportsScreen extends ConsumerWidget {
                   DropdownMenuItem(value: 30, child: Text('Last 30 days')),
                   DropdownMenuItem(value: 90, child: Text('Last 90 days')),
                 ],
-                onChanged: (value) => ref
-                    .read(reportWindowProvider.notifier)
-                    .state = value ?? days,
+                onChanged: (value) =>
+                    ref.read(reportWindowProvider.notifier).state =
+                        value ?? days,
               ),
               const Spacer(),
               IconButton(
@@ -90,10 +94,9 @@ class ReportsScreen extends ConsumerWidget {
                   title: 'Stock on hand',
                   child: Text(
                     '${formatAmount(data.stockValue)} RWF',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 SectionCard(
@@ -117,6 +120,16 @@ class ReportsScreen extends ConsumerWidget {
                 ),
                 SectionCard(
                   title: 'Low stock (${data.lowStock.length})',
+                  trailing: canExport
+                      ? TextButton(
+                          onPressed: () => openNeedListSheet(
+                            context,
+                            ref,
+                            purpose: 'Reorder — low stock',
+                          ),
+                          child: const Text('Export need list'),
+                        )
+                      : null,
                   child: data.lowStock.isEmpty
                       ? const Text('Nothing is below its reorder level.')
                       : Column(
@@ -128,9 +141,7 @@ class ReportsScreen extends ConsumerWidget {
                                     '${row['category_name'] ?? ''} · reorder at ${row['reorder_level']}',
                                 trailing: Text(
                                   '${row['quantity']}',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
+                                  style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(color: AppColors.warning),
                                 ),
                               ),

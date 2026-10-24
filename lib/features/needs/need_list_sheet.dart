@@ -1,0 +1,596 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/core/utils/saved_files.dart';
+import 'package:kontaa/features/common/loaders.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/needs/need_list_draft.dart';
+import 'package:kontaa/features/needs/need_list_providers.dart';
+import 'package:kontaa/features/requisitions/requisitions_screen.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/services/documents/need_list_document.dart';
+import 'package:kontaa/services/documents/need_list_pdf.dart';
+import 'package:printing/printing.dart';
+
+/// Opens the need-list builder.
+///
+/// Reached from the requisitions board and from the low-stock report: both want
+/// the same printed document, only arriving with a different starting point.
+Future<void> openNeedListSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  String purpose = '',
+}) async {
+  final options = await ref.read(needListOptionsProvider.future);
+  final session = ref.read(sessionProvider);
+  if (!context.mounted) return;
+
+  if (options.all.isEmpty) {
+    _notify(context, 'Add items under Inventory before printing a need list.');
+    return;
+  }
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (context) => _NeedListSheet(
+      options: options,
+      department: session.user?.department ?? '',
+      preparedBy: session.user?.fullName ?? '',
+      purpose: purpose,
+    ),
+  );
+}
+
+void _notify(BuildContext context, String message) {
+  ScaffoldMessenger.maybeOf(
+    context,
+  )?.showSnackBar(SnackBar(content: Text(message)));
+}
+
+class _NeedListSheet extends ConsumerStatefulWidget {
+  const _NeedListSheet({
+    required this.options,
+    required this.department,
+    required this.preparedBy,
+    required this.purpose,
+  });
+
+  final NeedListOptions options;
+  final String department;
+  final String preparedBy;
+  final String purpose;
+
+  @override
+  ConsumerState<_NeedListSheet> createState() => _NeedListSheetState();
+}
+
+class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
+  /// The list being built: item id -> quantity asked for.
+  late final Map<String, int> _quantities = {
+    // Everything at or below its reorder level starts on the list.
+    for (final candidate in widget.options.short)
+      candidate.itemId: candidate.suggestedQuantity,
+  };
+
+  late final _department = TextEditingController(text: widget.department);
+  late final _preparedBy = TextEditingController(text: widget.preparedBy);
+  late final _purpose = TextEditingController(text: widget.purpose);
+
+  String _term = '';
+  bool _busy = false;
+
+  /// One builder for the whole session so the fonts load once, not per print.
+  final NeedListPdfBuilder _pdf = NeedListPdfBuilder();
+
+  @override
+  void dispose() {
+    _department.dispose();
+    _preparedBy.dispose();
+    _purpose.dispose();
+    super.dispose();
+  }
+
+  List<NeedListCandidate> get _rows => [
+    for (final id in _quantities.keys) ?widget.options.byId(id),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final canDraft = ref.watch(sessionProvider).can('requisitions.create');
+
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.92,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('List of needed items', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text(
+              'Print it on school letterhead, or save it as a requisition '
+              'the store can approve.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: ListView(
+                children: [
+                  TextField(
+                    controller: _department,
+                    decoration: const InputDecoration(labelText: 'Department'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _preparedBy,
+                    decoration: const InputDecoration(labelText: 'Prepared by'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _purpose,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Why these are needed',
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  _ItemsEditor(
+                    rows: _rows,
+                    quantities: _quantities,
+                    onChanged: (itemId, quantity) =>
+                        setState(() => _quantities[itemId] = quantity),
+                    onRemoved: (itemId) =>
+                        setState(() => _quantities.remove(itemId)),
+                  ),
+                  const SizedBox(height: 20),
+                  _AddItemSearch(
+                    options: widget.options,
+                    selectedIds: _quantities.keys.toSet(),
+                    term: _term,
+                    onSearch: (value) => setState(() => _term = value),
+                    onPick: (candidate) => setState(() {
+                      _quantities[candidate.itemId] =
+                          candidate.suggestedQuantity;
+                      _term = '';
+                    }),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _preview,
+                    icon: const Icon(Icons.visibility_outlined),
+                    label: const Text('Preview'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _saveFile,
+                    icon: const Icon(Icons.download_outlined),
+                    label: const Text('Save PDF'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _share,
+                    icon: const Icon(Icons.ios_share),
+                    label: const Text('Share'),
+                  ),
+                ),
+              ],
+            ),
+            if (canDraft) ...[
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: _busy ? null : _saveDraft,
+                icon: const Icon(Icons.playlist_add_check),
+                label: const Text('Save as draft requisition'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Actions
+  // ---------------------------------------------------------------------------
+
+  /// Assembles the document, or reports why it could not be assembled.
+  Future<NeedListDocument?> _document({String? documentNo}) async {
+    final data = await ref.read(appDataProvider.future);
+    final school = await data.school.current();
+    if (school == null) {
+      _say('Finish the school setup before printing a list.');
+      return null;
+    }
+
+    final lines = [
+      for (final candidate in _rows)
+        candidate.line(_quantities[candidate.itemId] ?? 0),
+    ];
+    if (lines.isEmpty) {
+      _say('The list is empty — add at least one item.');
+      return null;
+    }
+
+    final install = await data.school.installIdentity();
+    final store = await data.stores.defaultStore();
+
+    return NeedListDocument(
+      school: school,
+      // A saved requisition and its printed list share one reference.
+      documentNo: documentNo ?? await data.requisitions.nextCode(),
+      preparedAt: DateTime.now(),
+      lines: lines,
+      department: _department.text.trim(),
+      purpose: _purpose.text.trim(),
+      preparedBy: _preparedBy.text.trim(),
+      storeName: store?.name ?? '',
+      machineLabel:
+          '${Platform.localHostname} · ${_shorten(install.machineId)}',
+    );
+  }
+
+  Future<void> _guard(Future<void> Function() action) async {
+    setState(() => _busy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _preview() => _guard(() async {
+    final document = await _document();
+    if (document == null || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _PdfPreviewPage(
+          title: document.documentNo,
+          pdf: _pdf,
+          document: document,
+        ),
+      ),
+    );
+  });
+
+  Future<void> _saveFile() => _guard(() async {
+    final document = await _document();
+    if (document == null || !mounted) return;
+
+    final path = await withBusyOverlay(context, () async {
+      final bytes = await _pdf.build(document);
+      final directory = await savedFilesDirectory();
+      final file = File(
+        '${directory.path}${Platform.pathSeparator}${_fileName(document)}',
+      );
+      await file.writeAsBytes(bytes, flush: true);
+      return file.path;
+    }, message: 'Saving PDF…');
+
+    if (!mounted) return;
+    _say(
+      'Saved to $path',
+      actionLabel: 'Show file',
+      onAction: () => revealSavedFile(path),
+    );
+  });
+
+  Future<void> _share() => _guard(() async {
+    final document = await _document();
+    if (document == null || !mounted) return;
+
+    final bytes = await withBusyOverlay(
+      context,
+      () => _pdf.build(document),
+      message: 'Building PDF…',
+    );
+    if (!mounted) return;
+    await Printing.sharePdf(bytes: bytes, filename: _fileName(document));
+  });
+
+  Future<void> _saveDraft() => _guard(() async {
+    if (!ensureLicenceWritable(context, ref)) return;
+
+    final data = await ref.read(appDataProvider.future);
+    final code = await data.requisitions.nextCode();
+    final document = await _document(documentNo: code);
+    if (document == null || !mounted) return;
+
+    final requisition = await withBusyOverlay(
+      context,
+      () => saveNeedListDraft(
+        data,
+        code: document.documentNo,
+        rows: _rows,
+        quantities: _quantities,
+        department: document.department,
+        purpose: document.purpose,
+        requestedBy: ref.read(sessionProvider).user?.id ?? '',
+      ),
+      message: 'Saving requisition…',
+    );
+
+    ref.invalidate(requisitionBoardProvider);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    _notify(context, '${requisition.code} saved as a draft requisition.');
+  });
+
+  String _fileName(NeedListDocument document) =>
+      'need-list-${document.documentNo.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '-')}.pdf';
+
+  String _shorten(String value) =>
+      value.length <= 8 ? value : value.substring(0, 8);
+
+  void _say(
+    String message, {
+    String? actionLabel,
+    Future<void> Function()? onAction,
+  }) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: actionLabel == null || onAction == null
+            ? null
+            : SnackBarAction(label: actionLabel, onPressed: () => onAction()),
+      ),
+    );
+  }
+}
+
+/// The rows already on the list, each with its own quantity.
+class _ItemsEditor extends StatelessWidget {
+  const _ItemsEditor({
+    required this.rows,
+    required this.quantities,
+    required this.onChanged,
+    required this.onRemoved,
+  });
+
+  final List<NeedListCandidate> rows;
+  final Map<String, int> quantities;
+  final void Function(String itemId, int quantity) onChanged;
+  final void Function(String itemId) onRemoved;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    if (rows.isEmpty) {
+      return Text(
+        'Nothing on the list yet — add an item below.',
+        style: theme.textTheme.bodySmall?.copyWith(color: AppColors.warning),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('On the list (${rows.length})', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 4),
+        for (final row in rows)
+          _ItemRow(
+            candidate: row,
+            quantity: quantities[row.itemId] ?? row.suggestedQuantity,
+            onChanged: (quantity) => onChanged(row.itemId, quantity),
+            onRemoved: () => onRemoved(row.itemId),
+          ),
+      ],
+    );
+  }
+}
+
+class _ItemRow extends StatefulWidget {
+  const _ItemRow({
+    required this.candidate,
+    required this.quantity,
+    required this.onChanged,
+    required this.onRemoved,
+  });
+
+  final NeedListCandidate candidate;
+  final int quantity;
+  final ValueChanged<int> onChanged;
+  final VoidCallback onRemoved;
+
+  @override
+  State<_ItemRow> createState() => _ItemRowState();
+}
+
+class _ItemRowState extends State<_ItemRow> {
+  late final _controller = TextEditingController(text: '${widget.quantity}');
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  int get _value => int.tryParse(_controller.text.trim()) ?? 1;
+
+  void _set(int value) {
+    final quantity = value < 1 ? 1 : value;
+    _controller.text = '$quantity';
+    widget.onChanged(quantity);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final candidate = widget.candidate;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(candidate.itemName, style: theme.textTheme.bodyMedium),
+                Text(
+                  '${candidate.itemCode} · on hand ${candidate.onHand}'
+                  '${candidate.reorderLevel > 0 ? ' · reorder at ${candidate.reorderLevel}' : ''}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: candidate.isShort ? AppColors.warning : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Less',
+            onPressed: () => _set(_value - 1),
+            icon: const Icon(Icons.remove_circle_outline),
+          ),
+          SizedBox(
+            width: 56,
+            child: TextField(
+              controller: _controller,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              onChanged: (value) {
+                final parsed = int.tryParse(value.trim());
+                if (parsed != null && parsed >= 1) widget.onChanged(parsed);
+              },
+            ),
+          ),
+          IconButton(
+            tooltip: 'More',
+            onPressed: () => _set(_value + 1),
+            icon: const Icon(Icons.add_circle_outline),
+          ),
+          IconButton(
+            tooltip: 'Take off the list',
+            onPressed: widget.onRemoved,
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Search over the items that are not below their reorder level.
+class _AddItemSearch extends StatelessWidget {
+  const _AddItemSearch({
+    required this.options,
+    required this.selectedIds,
+    required this.term,
+    required this.onSearch,
+    required this.onPick,
+  });
+
+  final NeedListOptions options;
+  final Set<String> selectedIds;
+  final String term;
+  final ValueChanged<String> onSearch;
+  final ValueChanged<NeedListCandidate> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final needle = term.trim().toLowerCase();
+    final matches = <NeedListCandidate>[
+      for (final candidate in options.others)
+        if (!selectedIds.contains(candidate.itemId) &&
+            (needle.isEmpty ||
+                candidate.itemName.toLowerCase().contains(needle) ||
+                candidate.itemCode.toLowerCase().contains(needle)))
+          candidate,
+    ];
+    final shown = matches.take(12).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Add item', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 4),
+        TextField(
+          onChanged: onSearch,
+          decoration: const InputDecoration(
+            hintText: 'Search the other items',
+            prefixIcon: Icon(Icons.search),
+          ),
+        ),
+        if (needle.isNotEmpty && shown.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'No item matches “$term”.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        for (final candidate in shown)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(candidate.itemName),
+            subtitle: Text(
+              '${candidate.itemCode} · on hand ${candidate.onHand}',
+              style: theme.textTheme.bodySmall,
+            ),
+            trailing: const Icon(Icons.add),
+            onTap: () => onPick(candidate),
+          ),
+      ],
+    );
+  }
+}
+
+class _PdfPreviewPage extends StatelessWidget {
+  const _PdfPreviewPage({
+    required this.title,
+    required this.pdf,
+    required this.document,
+  });
+
+  final String title;
+  final NeedListPdfBuilder pdf;
+  final NeedListDocument document;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: PdfPreview(
+        build: (_) => pdf.build(document),
+        canChangePageFormat: false,
+        canChangeOrientation: false,
+        canDebug: false,
+        pdfFileName: 'need-list-$title.pdf',
+      ),
+    );
+  }
+}
