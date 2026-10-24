@@ -25,14 +25,11 @@ enum MovementType {
   /// receipt is written at the destination, so the sum of movements for a store
   /// always equals its stock on hand.
   int get stockEffect => switch (this) {
-        MovementType.receipt || MovementType.returnIn => 1,
-        MovementType.issue ||
-        MovementType.disposal ||
-        MovementType.transfer =>
-          -1,
-        // Signed quantity: a stock take may find more or less than the ledger.
-        MovementType.adjustment => 1,
-      };
+    MovementType.receipt || MovementType.returnIn => 1,
+    MovementType.issue || MovementType.disposal || MovementType.transfer => -1,
+    // Signed quantity: a stock take may find more or less than the ledger.
+    MovementType.adjustment => 1,
+  };
 
   /// Whether a positive quantity of this type increases stock on hand.
   bool get increasesStock => stockEffect > 0;
@@ -59,8 +56,7 @@ enum RequisitionStatus {
   final String storageKey;
   final String label;
 
-  bool get isOpen =>
-      this == draft || this == submitted || this == approved;
+  bool get isOpen => this == draft || this == submitted || this == approved;
 
   bool get isFinal =>
       this == fulfilled || this == rejected || this == cancelled;
@@ -121,9 +117,6 @@ enum LicenseStatus {
 
   /// Whether the app should let the user work (read and write).
   bool get allowsWrite => this == active || this == inGrace;
-
-  /// Whether the app may be opened at all (read-only fallback).
-  bool get allowsLaunch => this != unlicensed || true;
 
   static LicenseStatus fromStorage(String value) =>
       values.firstWhere((e) => e.storageKey == value, orElse: () => unlicensed);

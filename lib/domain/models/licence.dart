@@ -7,7 +7,13 @@ import '../enums.dart';
 enum LicencePlan {
   basic('basic', 'Basic', ['core']),
   standard('standard', 'Standard', ['core', 'reports', 'sync']),
-  premium('premium', 'Premium', ['core', 'reports', 'sync', 'multi_store', 'audit']);
+  premium('premium', 'Premium', [
+    'core',
+    'reports',
+    'sync',
+    'multi_store',
+    'audit',
+  ]);
 
   const LicencePlan(this.storageKey, this.label, this.features);
 
@@ -15,10 +21,8 @@ enum LicencePlan {
   final String label;
   final List<String> features;
 
-  static LicencePlan fromStorage(String value) => values.firstWhere(
-        (e) => e.storageKey == value,
-        orElse: () => basic,
-      );
+  static LicencePlan fromStorage(String value) =>
+      values.firstWhere((e) => e.storageKey == value, orElse: () => basic);
 }
 
 /// The signed content of a licence key.
@@ -77,45 +81,45 @@ class LicencePayload {
 
   /// Canonical JSON. Key order is fixed so the signature is reproducible.
   String canonicalJson() => jsonEncode({
-        'licenceId': licenceId,
-        'schoolCode': schoolCode,
-        'schoolName': schoolName,
-        'plan': plan.storageKey,
-        'seats': seats,
-        'issuedAt': issuedAt.toUtc().toIso8601String(),
-        'expiresAt': expiresAt.toUtc().toIso8601String(),
-        'machineId': machineId,
-        'issuedTo': issuedTo,
-        'notes': notes,
-      });
+    'licenceId': licenceId,
+    'schoolCode': schoolCode,
+    'schoolName': schoolName,
+    'plan': plan.storageKey,
+    'seats': seats,
+    'issuedAt': issuedAt.toUtc().toIso8601String(),
+    'expiresAt': expiresAt.toUtc().toIso8601String(),
+    'machineId': machineId,
+    'issuedTo': issuedTo,
+    'notes': notes,
+  });
 
   factory LicencePayload.fromJson(Map<String, Object?> json) => LicencePayload(
-        licenceId: readString(json, 'licenceId'),
-        schoolCode: readString(json, 'schoolCode'),
-        schoolName: readString(json, 'schoolName'),
-        plan: LicencePlan.fromStorage(readString(json, 'plan')),
-        seats: readInt(json, 'seats'),
-        issuedAt: readDateTime(json, 'issuedAt'),
-        expiresAt: readDateTime(json, 'expiresAt'),
-        durationLabel: readString(json, 'durationLabel'),
-        machineId: readStringOrNull(json, 'machineId'),
-        issuedTo: readString(json, 'issuedTo'),
-        notes: readString(json, 'notes'),
-      );
+    licenceId: readString(json, 'licenceId'),
+    schoolCode: readString(json, 'schoolCode'),
+    schoolName: readString(json, 'schoolName'),
+    plan: LicencePlan.fromStorage(readString(json, 'plan')),
+    seats: readInt(json, 'seats'),
+    issuedAt: readDateTime(json, 'issuedAt'),
+    expiresAt: readDateTime(json, 'expiresAt'),
+    durationLabel: readString(json, 'durationLabel'),
+    machineId: readStringOrNull(json, 'machineId'),
+    issuedTo: readString(json, 'issuedTo'),
+    notes: readString(json, 'notes'),
+  );
 
   Map<String, Object?> toJson() => {
-        'licenceId': licenceId,
-        'schoolCode': schoolCode,
-        'schoolName': schoolName,
-        'plan': plan.storageKey,
-        'seats': seats,
-        'issuedAt': issuedAt.toUtc().toIso8601String(),
-        'expiresAt': expiresAt.toUtc().toIso8601String(),
-        'durationLabel': durationLabel,
-        'machineId': machineId,
-        'issuedTo': issuedTo,
-        'notes': notes,
-      };
+    'licenceId': licenceId,
+    'schoolCode': schoolCode,
+    'schoolName': schoolName,
+    'plan': plan.storageKey,
+    'seats': seats,
+    'issuedAt': issuedAt.toUtc().toIso8601String(),
+    'expiresAt': expiresAt.toUtc().toIso8601String(),
+    'durationLabel': durationLabel,
+    'machineId': machineId,
+    'issuedTo': issuedTo,
+    'notes': notes,
+  };
 }
 
 /// How urgently a licence needs the administrator's attention.
@@ -157,12 +161,12 @@ class LicenceState {
   });
 
   const LicenceState.unlicensed()
-      : status = LicenseStatus.unlicensed,
-        daysRemaining = 0,
-        graceDaysUsed = 0,
-        graceDaysRemaining = 0,
-        payload = null,
-        message = 'No licence has been activated on this computer.';
+    : status = LicenseStatus.unlicensed,
+      daysRemaining = 0,
+      graceDaysUsed = 0,
+      graceDaysRemaining = 0,
+      payload = null,
+      message = 'No licence has been activated on this computer.';
 
   final LicenseStatus status;
 
@@ -219,7 +223,9 @@ class LicenceState {
     final remaining = expiresAt.toUtc().difference(DateTime.now().toUtc());
     if (remaining.isNegative) return 'Expired';
     final totalMinutes = remaining.inMinutes;
-    if (totalMinutes < 60) return '$totalMinutes minute${totalMinutes == 1 ? '' : 's'}';
+    if (totalMinutes < 60) {
+      return '$totalMinutes minute${totalMinutes == 1 ? '' : 's'}';
+    }
     final totalHours = remaining.inHours;
     if (totalHours < 48) {
       return '$totalHours hour${totalHours == 1 ? '' : 's'}';
@@ -265,28 +271,28 @@ class Licence {
   final String? serverNonce;
 
   factory Licence.fromMap(Map<String, Object?> map) => Licence(
-        id: readString(map, 'id'),
-        key: readString(map, 'key'),
-        payload: LicencePayload.fromJson(readMap(map, 'payload')),
-        signature: readString(map, 'signature'),
-        activatedAt: readDateTime(map, 'activated_at'),
-        installId: readString(map, 'install_id'),
-        machineId: readString(map, 'machine_id'),
-        lastValidatedAt: readDateTimeOrNull(map, 'last_validated_at'),
-        serverNonce: readStringOrNull(map, 'server_nonce'),
-      );
+    id: readString(map, 'id'),
+    key: readString(map, 'key'),
+    payload: LicencePayload.fromJson(readMap(map, 'payload')),
+    signature: readString(map, 'signature'),
+    activatedAt: readDateTime(map, 'activated_at'),
+    installId: readString(map, 'install_id'),
+    machineId: readString(map, 'machine_id'),
+    lastValidatedAt: readDateTimeOrNull(map, 'last_validated_at'),
+    serverNonce: readStringOrNull(map, 'server_nonce'),
+  );
 
   Map<String, Object?> toMap() => {
-        'id': id,
-        'key': key,
-        'payload': encodeJson(payload.toJson()),
-        'signature': signature,
-        'activated_at': encodeDateTime(activatedAt),
-        'install_id': installId,
-        'machine_id': machineId,
-        'last_validated_at': encodeDateTimeOrNull(lastValidatedAt),
-        'server_nonce': serverNonce,
-      };
+    'id': id,
+    'key': key,
+    'payload': encodeJson(payload.toJson()),
+    'signature': signature,
+    'activated_at': encodeDateTime(activatedAt),
+    'install_id': installId,
+    'machine_id': machineId,
+    'last_validated_at': encodeDateTimeOrNull(lastValidatedAt),
+    'server_nonce': serverNonce,
+  };
 
   Licence copyWith({
     String? key,
@@ -295,16 +301,15 @@ class Licence {
     DateTime? lastValidatedAt,
     String? serverNonce,
     String? machineId,
-  }) =>
-      Licence(
-        id: id,
-        key: key ?? this.key,
-        payload: payload ?? this.payload,
-        signature: signature ?? this.signature,
-        activatedAt: activatedAt,
-        installId: installId,
-        machineId: machineId ?? this.machineId,
-        lastValidatedAt: lastValidatedAt ?? this.lastValidatedAt,
-        serverNonce: serverNonce ?? this.serverNonce,
-      );
+  }) => Licence(
+    id: id,
+    key: key ?? this.key,
+    payload: payload ?? this.payload,
+    signature: signature ?? this.signature,
+    activatedAt: activatedAt,
+    installId: installId,
+    machineId: machineId ?? this.machineId,
+    lastValidatedAt: lastValidatedAt ?? this.lastValidatedAt,
+    serverNonce: serverNonce ?? this.serverNonce,
+  );
 }

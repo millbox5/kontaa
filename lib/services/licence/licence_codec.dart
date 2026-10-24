@@ -7,13 +7,19 @@ import '../../domain/models/licence.dart';
 /// Why a licence key could not be read.
 enum LicenceKeyError {
   empty('No licence key was entered.'),
-  malformed('This does not look like a licence key. '
-      'Copy the whole key, including the dot.'),
+  malformed(
+    'This does not look like a licence key. '
+    'Copy the whole key, including the dot.',
+  ),
   badPayload('The licence key is damaged. Ask for a new one.'),
   badSignature('This licence key is not valid for this product.'),
   wrongSchool('This licence was issued to a different school.'),
   wrongMachine('This licence was issued for a different computer.'),
-  badWindow('The licence dates are impossible. Ask for a new one.');
+  badWindow('The licence dates are impossible. Ask for a new one.'),
+  offlineOnly(
+    'This build accepts offline licence keys only. Ask the vendor for a key '
+    'issued by the Kontaa licence tool.',
+  );
 
   const LicenceKeyError(this.message);
 
@@ -25,7 +31,7 @@ class LicenceKeyResult {
   const LicenceKeyResult._({this.payload, this.signature, this.error});
 
   const LicenceKeyResult.valid(LicencePayload payload, String signature)
-      : this._(payload: payload, signature: signature);
+    : this._(payload: payload, signature: signature);
 
   const LicenceKeyResult.invalid(LicenceKeyError error) : this._(error: error);
 
@@ -57,10 +63,8 @@ class LicenceKeyResult {
 /// only ever holds the public one. [LicenceCodec] takes the verification step as
 /// a constructor argument so that change is confined to one class.
 class LicenceCodec {
-  const LicenceCodec({
-    required this.secret,
-    LicenceSignatureVerifier? verifier,
-  }) : _override = verifier;
+  const LicenceCodec({required this.secret, LicenceSignatureVerifier? verifier})
+    : _override = verifier;
 
   /// Shared secret used to produce and verify the signature.
   final String secret;
@@ -186,8 +190,10 @@ class HmacLicenceVerifier extends LicenceSignatureVerifier {
 
   @override
   String sign(String encodedPayload, String secret) {
-    final mac = Hmac(sha256, utf8.encode(secret))
-        .convert(utf8.encode(encodedPayload));
+    final mac = Hmac(
+      sha256,
+      utf8.encode(secret),
+    ).convert(utf8.encode(encodedPayload));
     return base64Url.encode(mac.bytes).replaceAll('=', '');
   }
 

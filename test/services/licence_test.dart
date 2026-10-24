@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/licence.dart';
-import 'package:rssms/services/licence/licence_codec.dart';
-import 'package:rssms/services/licence/licence_evaluator.dart';
-import 'package:rssms/services/licence/licence_service.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/licence.dart';
+import 'package:kontaa/services/licence/licence_codec.dart';
+import 'package:kontaa/services/licence/licence_evaluator.dart';
+import 'package:kontaa/services/licence/licence_service.dart';
 
 import '../support/test_context.dart';
 
@@ -20,18 +20,17 @@ LicencePayload payload({
   DateTime? expiresAt,
   String? machineId,
   String issuedTo = 'GS Kigali',
-}) =>
-    LicencePayload(
-      licenceId: licenceId,
-      schoolCode: schoolCode,
-      schoolName: schoolName,
-      plan: plan,
-      seats: seats,
-      issuedAt: issuedAt ?? DateTime.utc(2026, 1, 1),
-      expiresAt: expiresAt ?? DateTime.utc(2027, 1, 1),
-      machineId: machineId,
-      issuedTo: issuedTo,
-    );
+}) => LicencePayload(
+  licenceId: licenceId,
+  schoolCode: schoolCode,
+  schoolName: schoolName,
+  plan: plan,
+  seats: seats,
+  issuedAt: issuedAt ?? DateTime.utc(2026, 1, 1),
+  expiresAt: expiresAt ?? DateTime.utc(2027, 1, 1),
+  machineId: machineId,
+  issuedTo: issuedTo,
+);
 
 void main() {
   const codec = LicenceCodec(secret: secret);
@@ -72,7 +71,8 @@ void main() {
     test('a tampered payload is refused', () {
       final key = codec.createKey(payload(seats: 5));
       // Re-encode a payload claiming 500 seats, keeping the original signature.
-      final forged = '${codec.createKey(payload(seats: 500)).split('.').first}'
+      final forged =
+          '${codec.createKey(payload(seats: 500)).split('.').first}'
           '.${key.split('.')[1]}';
 
       final result = codec.read(forged);
@@ -108,12 +108,15 @@ void main() {
       expect(result.error, LicenceKeyError.wrongSchool);
     });
 
-    test('a school-code mismatch is ignored when the school is not yet set', () {
-      final key = codec.createKey(payload(schoolCode: 'RW-999'));
+    test(
+      'a school-code mismatch is ignored when the school is not yet set',
+      () {
+        final key = codec.createKey(payload(schoolCode: 'RW-999'));
 
-      expect(codec.read(key, expectedSchoolCode: '').isValid, isTrue);
-      expect(codec.read(key).isValid, isTrue);
-    });
+        expect(codec.read(key, expectedSchoolCode: '').isValid, isTrue);
+        expect(codec.read(key).isValid, isTrue);
+      },
+    );
 
     test('a key bound to another machine is refused', () {
       final key = codec.createKey(payload(machineId: 'machine-a'));
@@ -137,10 +140,12 @@ void main() {
     });
 
     test('a key whose expiry precedes its issue date is refused', () {
-      final key = codec.createKey(payload(
-        issuedAt: DateTime.utc(2027, 1, 1),
-        expiresAt: DateTime.utc(2026, 1, 1),
-      ));
+      final key = codec.createKey(
+        payload(
+          issuedAt: DateTime.utc(2027, 1, 1),
+          expiresAt: DateTime.utc(2026, 1, 1),
+        ),
+      );
 
       expect(codec.read(key).error, LicenceKeyError.badWindow);
     });
@@ -222,8 +227,11 @@ void main() {
 
       final lastDay = at(DateTime.utc(2026, 7, 14, 6));
       expect(lastDay.status, LicenseStatus.inGrace);
-      expect(lastDay.allowsWrite, isTrue,
-          reason: 'the last grace day is still a working day');
+      expect(
+        lastDay.allowsWrite,
+        isTrue,
+        reason: 'the last grace day is still a working day',
+      );
       expect(lastDay.graceDaysRemaining, 1);
     });
 
@@ -258,6 +266,19 @@ void main() {
       expect(at(DateTime.utc(2026, 5, 31)).isExpiringSoon, isTrue);
       expect(at(DateTime.utc(2026, 5, 30)).isExpiringSoon, isFalse);
     });
+
+    test('a clock behind the issue date cannot restart the countdown', () {
+      final state = at(DateTime.utc(2025, 12, 25));
+
+      expect(state.status, LicenseStatus.active);
+      expect(state.allowsWrite, isTrue);
+      expect(
+        state.daysRemaining,
+        180,
+        reason: 'counted from the issue date, not from a rewound clock',
+      );
+      expect(state.message, contains('clock'));
+    });
   });
 
   group('evaluator: installation binding', () {
@@ -265,7 +286,10 @@ void main() {
     final now = DateTime.utc(2026, 3, 1);
 
     test('a licence activated on this machine is valid', () {
-      final licence = _stored(payload(machineId: 'machine-a'), machineId: 'machine-a');
+      final licence = _stored(
+        payload(machineId: 'machine-a'),
+        machineId: 'machine-a',
+      );
 
       final state = evaluator.validateBinding(
         licence,
@@ -278,7 +302,10 @@ void main() {
     });
 
     test('a database copied to another computer stops working', () {
-      final licence = _stored(payload(machineId: 'machine-a'), machineId: 'machine-a');
+      final licence = _stored(
+        payload(machineId: 'machine-a'),
+        machineId: 'machine-a',
+      );
 
       final state = evaluator.validateBinding(
         licence,
@@ -293,7 +320,10 @@ void main() {
     });
 
     test('a licence for another school stops working', () {
-      final licence = _stored(payload(schoolCode: 'RW-999'), machineId: 'machine-a');
+      final licence = _stored(
+        payload(schoolCode: 'RW-999'),
+        machineId: 'machine-a',
+      );
 
       final state = evaluator.validateBinding(
         licence,
@@ -308,10 +338,7 @@ void main() {
 
     test('an unbound licence follows the normal expiry path', () {
       final licence = _stored(
-        payload(
-          machineId: null,
-          expiresAt: DateTime.utc(2026, 1, 1),
-        ),
+        payload(machineId: null, expiresAt: DateTime.utc(2026, 1, 1)),
         machineId: 'machine-a',
       );
 
@@ -328,8 +355,17 @@ void main() {
 
   group('plan features', () {
     test('basic excludes reports and sync helpers', () {
-      expect(LicenceEvaluator.planIncludes(payload(plan: LicencePlan.basic), 'core'), isTrue);
-      expect(LicenceEvaluator.planIncludes(payload(plan: LicencePlan.basic), 'reports'), isFalse);
+      expect(
+        LicenceEvaluator.planIncludes(payload(plan: LicencePlan.basic), 'core'),
+        isTrue,
+      );
+      expect(
+        LicenceEvaluator.planIncludes(
+          payload(plan: LicencePlan.basic),
+          'reports',
+        ),
+        isFalse,
+      );
     });
 
     test('premium includes multi-store and audit', () {
@@ -407,25 +443,33 @@ void main() {
       expect(await service.installed(), isNull);
     });
 
-    test('renewing replaces the previous licence without deactivating', () async {
-      await service.activate(codec.createKey(payload(licenceId: 'LIC-OLD')));
-      final renewed = await service.activate(codec.createKey(payload(
-        licenceId: 'LIC-NEW',
-        expiresAt: DateTime.utc(2027, 6, 30),
-      )));
+    test(
+      'renewing replaces the previous licence without deactivating',
+      () async {
+        await service.activate(codec.createKey(payload(licenceId: 'LIC-OLD')));
+        final renewed = await service.activate(
+          codec.createKey(
+            payload(licenceId: 'LIC-NEW', expiresAt: DateTime.utc(2027, 6, 30)),
+          ),
+        );
 
-      expect(renewed.succeeded, isTrue);
-      expect((await service.installed())!.payload.licenceId, 'LIC-NEW');
-      // Only ever one licence row.
-      final rows = await (await ctx.db.database).query('licences');
-      expect(rows, hasLength(1));
-    });
+        expect(renewed.succeeded, isTrue);
+        expect((await service.installed())!.payload.licenceId, 'LIC-NEW');
+        // Only ever one licence row.
+        final rows = await (await ctx.db.database).query('licences');
+        expect(rows, hasLength(1));
+      },
+    );
 
     test('an expired licence keeps working during grace, then stops', () async {
-      await service.activate(codec.createKey(payload(
-        issuedAt: DateTime.utc(2025, 1, 1),
-        expiresAt: DateTime.utc(2026, 1, 1),
-      )));
+      await service.activate(
+        codec.createKey(
+          payload(
+            issuedAt: DateTime.utc(2025, 1, 1),
+            expiresAt: DateTime.utc(2026, 1, 1),
+          ),
+        ),
+      );
 
       // The injected clock reads 2026-03-01, which is past grace.
       final state = await service.currentState();
@@ -441,10 +485,14 @@ void main() {
         codec: codec,
         clock: () => DateTime.utc(2026, 2, 10),
       );
-      await inGrace.activate(codec.createKey(payload(
-        issuedAt: DateTime.utc(2025, 1, 1),
-        expiresAt: DateTime.utc(2026, 2, 1),
-      )));
+      await inGrace.activate(
+        codec.createKey(
+          payload(
+            issuedAt: DateTime.utc(2025, 1, 1),
+            expiresAt: DateTime.utc(2026, 2, 1),
+          ),
+        ),
+      );
 
       final state = await inGrace.currentState();
 
@@ -499,8 +547,11 @@ void main() {
       final state = await offline.refreshFromServer();
 
       expect(state.status, LicenseStatus.active);
-      expect(state.allowsWrite, isTrue,
-          reason: 'a school must never be locked out by a downed server');
+      expect(
+        state.allowsWrite,
+        isTrue,
+        reason: 'a school must never be locked out by a downed server',
+      );
     });
 
     test('a successful validation records the nonce and timestamp', () async {
@@ -509,11 +560,13 @@ void main() {
         school: ctx.school,
         codec: codec,
         clock: () => DateTime.utc(2026, 3, 1),
-        validationClient: _FakeClient(const LicenceValidationResponse(
-          reachable: true,
-          accepted: true,
-          nonce: 'nonce-abc',
-        )),
+        validationClient: _FakeClient(
+          const LicenceValidationResponse(
+            reachable: true,
+            accepted: true,
+            nonce: 'nonce-abc',
+          ),
+        ),
       );
       await online.activate(codec.createKey(payload()));
       await online.refreshFromServer();
@@ -526,14 +579,14 @@ void main() {
 }
 
 Licence _stored(LicencePayload p, {required String machineId}) => Licence(
-      id: 'l1',
-      key: 'k',
-      payload: p,
-      signature: 's',
-      activatedAt: DateTime.utc(2026, 1, 1),
-      installId: 'i',
-      machineId: machineId,
-    );
+  id: 'l1',
+  key: 'k',
+  payload: p,
+  signature: 's',
+  activatedAt: DateTime.utc(2026, 1, 1),
+  installId: 'i',
+  machineId: machineId,
+);
 
 /// Local alias so the test can build keys with a different secret without
 /// importing the codec under a second name.
@@ -553,6 +606,5 @@ class _FakeClient implements LicenceValidationClient {
     required String installId,
     required String machineId,
     required String appVersion,
-  }) async =>
-      response;
+  }) async => response;
 }

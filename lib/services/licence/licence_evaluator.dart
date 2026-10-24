@@ -37,6 +37,15 @@ class LicenceEvaluator {
     final payload = licence.payload;
     final expiresAt = payload.expiresAt.toUtc();
 
+    // A clock wound back before the issue date would make the day arithmetic
+    // run backwards and hand the school a fresh grace period, so evaluation is
+    // clamped to the issue date. The licence can still expire on its own date,
+    // and a dead motherboard battery never locks a school out of its records.
+    final issuedAt = payload.issuedAt.toUtc();
+    final utcNow = now.toUtc();
+    final staleClock = utcNow.isBefore(issuedAt);
+    final instant = staleClock ? issuedAt : utcNow;
+
     // The expiry day and the `graceDays` whole days after it are all licensed,
     // so grace ends at midnight starting the day after the last grace day.
     final expiryDay = _startOfDay(expiresAt);
@@ -44,10 +53,14 @@ class LicenceEvaluator {
       Duration(days: graceDays + _expiryDayIsIncluded),
     );
 
-    final today = _startOfDay(now.toUtc());
+    final today = _startOfDay(instant);
     // `a.difference(b)` is `a - b`, so subtracting the other way round would
     // report every licence as already expired.
     final daysRemaining = expiryDay.difference(today).inDays;
+    final clockWarning = staleClock
+        ? 'This computer\'s clock is set behind the licence issue date. Set it '
+              'right to see the true time remaining. '
+        : '';
 
     // Still inside the expiry day.
     if (!today.isAfter(expiryDay)) {
@@ -57,7 +70,8 @@ class LicenceEvaluator {
         graceDaysUsed: 0,
         graceDaysRemaining: graceDays,
         payload: payload,
-        message: _activeMessage(payload, expiresAt, daysRemaining, now),
+        message:
+            '$clockWarning${_activeMessage(payload, expiresAt, daysRemaining, instant)}',
       );
     }
 
@@ -69,7 +83,8 @@ class LicenceEvaluator {
         graceDaysUsed: graceDays - graceRemaining,
         graceDaysRemaining: graceRemaining,
         payload: payload,
-        message: 'The licence expired on ${_date(expiresAt)}. You have '
+        message:
+            'The licence expired on ${_date(expiresAt)}. You have '
             '$graceRemaining day${graceRemaining == 1 ? '' : 's'} left to '
             'renew. Please contact your supplier.',
       );
@@ -81,7 +96,8 @@ class LicenceEvaluator {
       graceDaysUsed: graceDays,
       graceDaysRemaining: 0,
       payload: payload,
-      message: 'The licence expired on ${_date(expiresAt)} and the '
+      message:
+          'The licence expired on ${_date(expiresAt)} and the '
           '$graceDays-day grace period has ended. Stock records are '
           'read-only until the licence is renewed.',
     );
@@ -106,7 +122,8 @@ class LicenceEvaluator {
         graceDaysUsed: 0,
         graceDaysRemaining: 0,
         payload: payload,
-        message: 'This licence was issued to school ${payload.schoolCode}, '
+        message:
+            'This licence was issued to school ${payload.schoolCode}, '
             'but this installation is configured for $schoolCode.',
       );
     }
@@ -120,7 +137,8 @@ class LicenceEvaluator {
         graceDaysUsed: 0,
         graceDaysRemaining: 0,
         payload: payload,
-        message: 'This licence is activated on a different computer. '
+        message:
+            'This licence is activated on a different computer. '
             'Contact your supplier to move it.',
       );
     }
@@ -161,8 +179,8 @@ class LicenceEvaluator {
 
     return daysRemaining <= warningThresholdDays
         ? 'The licence expires in $daysRemaining day'
-            '${daysRemaining == 1 ? '' : 's'} '
-            '(${_date(expiresAt)}). Plan the renewal now.'
+              '${daysRemaining == 1 ? '' : 's'} '
+              '(${_date(expiresAt)}). Plan the renewal now.'
         : 'Licensed until ${_date(expiresAt)}.';
   }
 

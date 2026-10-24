@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
 
+import '../../core/config/constants.dart';
 import '../../core/logging/app_logger.dart';
 import '../../data/local/dao/licence_dao.dart';
 import '../../data/local/dao/school_dao.dart';
@@ -12,12 +13,12 @@ import 'offline_licence.dart';
 /// Outcome of an activation attempt.
 class LicenceActivationResult {
   const LicenceActivationResult.success(this.state)
-      : error = null,
-        succeeded = true;
+    : error = null,
+      succeeded = true;
 
   const LicenceActivationResult.failure(LicenceKeyError this.error)
-      : state = null,
-        succeeded = false;
+    : state = null,
+      succeeded = false;
 
   final bool succeeded;
   final LicenceState? state;
@@ -54,12 +55,12 @@ class LicenceValidationResponse {
   });
 
   const LicenceValidationResponse.unreachable(String reason)
-      : reachable = false,
-        accepted = false,
-        nonce = null,
-        graceDays = null,
-        message = reason,
-        serverVersion = null;
+    : reachable = false,
+      accepted = false,
+      nonce = null,
+      graceDays = null,
+      message = reason,
+      serverVersion = null;
 
   final bool reachable;
   final bool accepted;
@@ -79,12 +80,13 @@ class LicenceService {
     required this.school,
     required this.codec,
     this.offlineCodec,
+    this.hmacEnabled = true,
     this.evaluator = const LicenceEvaluator(),
     this.validationClient,
     Uuid? uuid,
     DateTime Function()? clock,
-  })  : _uuid = uuid ?? const Uuid(),
-        _clock = clock ?? DateTime.now;
+  }) : _uuid = uuid ?? const Uuid(),
+       _clock = clock ?? DateTime.now;
 
   /// Storage for the installed licence.
   final LicenceDao licences;
@@ -94,6 +96,14 @@ class LicenceService {
 
   /// Reads and verifies licence keys.
   final LicenceCodec codec;
+
+  /// Whether the legacy shared-secret keys are accepted.
+  ///
+  /// False in a build compiled without `RSSMS_LICENCE_SECRET`: the placeholder
+  /// secret would verify nothing real, and refusing it loudly is better than a
+  /// start-up crash that keeps a school from opening its own stock records.
+  /// Offline Ed25519 keys keep working either way.
+  final bool hmacEnabled;
 
   /// Verifies Ed25519 keys issued by `rssms-license`, entirely offline.
   ///
@@ -148,8 +158,8 @@ class LicenceService {
     // Offline keys are self-verifying and never call home; anything else goes
     // through the older codec, which may then confirm online as before.
     final offline = offlineCodec;
-    final isOfflineKey = offline != null &&
-        OfflineLicenceCodec.looksLikeOfflineKey(key);
+    final isOfflineKey =
+        offline != null && OfflineLicenceCodec.looksLikeOfflineKey(key);
 
     final LicenceKeyResult result;
     if (isOfflineKey) {
@@ -159,6 +169,11 @@ class LicenceService {
         expectedSchoolCode: currentSchool?.code,
         machineId: identity.machineId,
       );
+    } else if (!hmacEnabled) {
+      AppLogger.warning(
+        'Licence activation refused: HMAC keys are disabled in this build',
+      );
+      return const LicenceActivationResult.failure(LicenceKeyError.offlineOnly);
     } else {
       result = codec.read(
         key,
@@ -189,7 +204,7 @@ class LicenceService {
       payload.isLifetime
           ? 'Licence ${payload.licenceId} activated (lifetime)'
           : 'Licence ${payload.licenceId} activated until '
-              '${payload.expiresAt.toIso8601String()}',
+                '${payload.expiresAt.toIso8601String()}',
     );
 
     // An offline key has no server to confirm against, and asking would only
@@ -227,7 +242,7 @@ class LicenceService {
       schoolCode: licence.payload.schoolCode,
       installId: identity.installId,
       machineId: identity.machineId,
-      appVersion: '1.0.0',
+      appVersion: AppConstants.appVersion,
     );
 
     if (!response.reachable) {

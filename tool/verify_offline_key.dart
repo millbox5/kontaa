@@ -9,8 +9,8 @@
 // ignore_for_file: avoid_print — this is a terminal tool; print is the point.
 import 'dart:io';
 
-import 'package:rssms/services/licence/licence_codec.dart';
-import 'package:rssms/services/licence/offline_licence.dart';
+import 'package:kontaa/services/licence/licence_codec.dart';
+import 'package:kontaa/services/licence/offline_licence.dart';
 
 Future<void> main(List<String> args) async {
   final publicKeyPem = File('assets/keys/public.pem').readAsStringSync();
@@ -42,7 +42,11 @@ Future<void> main(List<String> args) async {
 
     final problems = <String>[];
     if (valid != null && result.isValid != valid) {
-      problems.add(result.isValid ? 'was accepted, should have been refused' : 'was refused (${result.error}), should have been accepted');
+      problems.add(
+        result.isValid
+            ? 'was accepted, should have been refused'
+            : 'was refused (${result.error}), should have been accepted',
+      );
     }
     if (error != null && result.error != error) {
       problems.add('error was ${result.error}, expected $error');
@@ -59,14 +63,16 @@ Future<void> main(List<String> args) async {
         problems.add('seats was ${payload.seats}, expected $seats');
       }
       if (lifetime && !payload.isLifetime) {
-        problems.add('was not treated as lifetime (label="${payload.durationLabel}")');
+        problems.add(
+          'was not treated as lifetime (label="${payload.durationLabel}")',
+        );
       }
     }
 
     if (problems.isEmpty) {
       final detail = result.isValid
           ? '${result.payload!.schoolName} / ${result.payload!.plan.storageKey} / '
-              '${result.payload!.isLifetime ? 'lifetime' : result.payload!.expiresAt.toIso8601String()}'
+                '${result.payload!.isLifetime ? 'lifetime' : result.payload!.expiresAt.toIso8601String()}'
           : '${result.error}';
       print('PASS  $label — $detail');
     } else {
@@ -110,8 +116,10 @@ Future<void> main(List<String> args) async {
   );
   await expect('empty input', '/tmp/empty.key', valid: false);
 
-  print(failures == 0
-      ? '\nAll offline licence checks behaved as expected.'
-      : '\n$failures check(s) failed.');
+  print(
+    failures == 0
+        ? '\nAll offline licence checks behaved as expected.'
+        : '\n$failures check(s) failed.',
+  );
   if (failures > 0) exitCode = 1;
 }

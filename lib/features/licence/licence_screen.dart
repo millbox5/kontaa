@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
-import 'package:rssms/core/theme/app_colors.dart';
-import 'package:rssms/domain/enums.dart';
-import 'package:rssms/domain/models/licence.dart';
-import 'package:rssms/features/common/ui.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
-import 'package:rssms/services/licence/licence_providers.dart';
+import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/licence.dart';
+import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/services/licence/licence_providers.dart';
 
 /// Shows the installed licence and lets an administrator activate or renew it.
 ///
@@ -31,9 +31,9 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
   }
 
   void _snack(String message) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _activate() async {
@@ -50,9 +50,11 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
       if (!mounted) return;
 
       if (!result.succeeded) {
-        _snack(result.message.isEmpty
-            ? 'This licence key could not be used.'
-            : result.message);
+        _snack(
+          result.message.isEmpty
+              ? 'This licence key could not be used.'
+              : result.message,
+        );
         return;
       }
 
@@ -193,30 +195,30 @@ class _ExpiryBanner extends StatelessWidget {
       switch (urgency) {
         LicenceUrgency.none => (null, LucideIcons.info, ''),
         LicenceUrgency.warning => (
-            AppColors.accent,
-            LucideIcons.triangleAlert,
-            'Renew soon',
-          ),
+          AppColors.accent,
+          LucideIcons.triangleAlert,
+          'Renew soon',
+        ),
         LicenceUrgency.critical => (
-            AppColors.danger,
-            LucideIcons.clockAlert,
-            'Expiring shortly',
-          ),
+          AppColors.danger,
+          LucideIcons.clockAlert,
+          'Expiring shortly',
+        ),
         LicenceUrgency.expired => (
-            AppColors.danger,
-            LucideIcons.shieldAlert,
-            'Read-only',
-          ),
+          AppColors.danger,
+          LucideIcons.shieldAlert,
+          'Read-only',
+        ),
         LicenceUrgency.unlicensed => (
-            AppColors.info,
-            LucideIcons.keyRound,
-            'No licence activated',
-          ),
+          AppColors.info,
+          LucideIcons.keyRound,
+          'No licence activated',
+        ),
         LicenceUrgency.invalid => (
-            AppColors.danger,
-            LucideIcons.shieldX,
-            'Licence not valid here',
-          ),
+          AppColors.danger,
+          LucideIcons.shieldX,
+          'Licence not valid here',
+        ),
       };
 }
 
@@ -397,8 +399,9 @@ class _ActivateCard extends StatelessWidget {
           Text(
             'Paste the licence key from your admin. It is one long code that '
             'looks like a random string with a dot in the middle.',
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: AppColors.textSecondary),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -415,7 +418,11 @@ class _ActivateCard extends StatelessWidget {
           if (!canActivate)
             Row(
               children: [
-                const Icon(LucideIcons.info, size: 16, color: AppColors.warning),
+                const Icon(
+                  LucideIcons.info,
+                  size: 16,
+                  color: AppColors.warning,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -449,8 +456,11 @@ class _ActivateCard extends StatelessWidget {
                   const SizedBox(width: 12),
                   TextButton.icon(
                     onPressed: busy ? null : onDeactivate,
-                    icon: const Icon(LucideIcons.trash2,
-                        size: 18, color: AppColors.danger),
+                    icon: const Icon(
+                      LucideIcons.trash2,
+                      size: 18,
+                      color: AppColors.danger,
+                    ),
                     label: const Text(
                       'Remove',
                       style: TextStyle(color: AppColors.danger),

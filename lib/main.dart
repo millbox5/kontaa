@@ -1,29 +1,62 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:rssms/core/config/constants.dart';
-import 'package:rssms/core/config/env.dart';
-import 'package:rssms/core/theme/app_theme.dart';
-import 'package:rssms/core/theme/app_typography.dart';
-import 'package:rssms/features/shell/app_shell.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/core/config/constants.dart';
+import 'package:kontaa/core/config/env.dart';
+import 'package:kontaa/core/logging/app_logger.dart';
+import 'package:kontaa/core/theme/app_theme.dart';
+import 'package:kontaa/core/theme/app_typography.dart';
+import 'package:kontaa/features/shell/app_shell.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
+  // Everything below runs inside a guarded zone: a crash that escapes the
+  // widget tree is still written to the on-device log file instead of
+  // silently killing the app.
+  runZonedGuarded<Future<void>>(
+    () async {
+      final binding = WidgetsFlutterBinding.ensureInitialized();
 
-  // The UI is English-only and the bundled font is Latin-only, so pin intl to
-  // `en_US`. Without this, `DateFormat`/`NumberFormat` follow the machine's
-  // system locale and a Chinese locale would emit glyphs the font can't draw,
-  // leaving the platform to substitute a CJK fallback font.
-  Intl.defaultLocale = 'en_US';
+      FlutterError.onError = (details) {
+        FlutterError.presentError(details);
+        AppLogger.error(
+          'Flutter error',
+          error: details.exception,
+          stackTrace: details.stack,
+        );
+      };
 
-  // Debug builds talk to a locally running backend (`uvicorn` on port 8000);
-  // release builds use the environment baked in with --dart-define=RSSMS_ENV.
-  final appConfig = AppConfig.fromEnvironment(
-    defaultEnvironment: Environment.production,
+      // The UI is English-only and the bundled font is Latin-only, so pin intl to
+      // `en_US`. Without this, `DateFormat`/`NumberFormat` follow the machine's
+      // system locale and a Chinese locale would emit glyphs the font can't
+      // draw, leaving the platform to substitute a CJK fallback font.
+      Intl.defaultLocale = 'en_US';
+
+      // Debug builds talk to a locally running backend (`uvicorn` on port 8000);
+      // release builds use the environment baked in with --dart-define=RSSMS_ENV.
+      final appConfig = AppConfig.fromEnvironment(
+        defaultEnvironment: Environment.production,
+      );
+
+      await AppLogger.initFileSink();
+
+      binding.platformDispatcher.onError = (error, stack) {
+        AppLogger.error(
+          'Uncaught platform error',
+          error: error,
+          stackTrace: stack,
+        );
+        return true;
+      };
+
+      runApp(RssmsApp(config: appConfig));
+    },
+    (error, stack) {
+      AppLogger.error('Uncaught zone error', error: error, stackTrace: stack);
+    },
   );
-
-  runApp(RssmsApp(config: appConfig));
 }
 
 class RssmsApp extends StatelessWidget {
@@ -49,10 +82,7 @@ class RssmsApp extends StatelessWidget {
     final themeMode = ThemeMode.light;
 
     return ProviderScope(
-      overrides: [
-        appConfigProvider.overrideWithValue(config),
-        ...overrides,
-      ],
+      overrides: [appConfigProvider.overrideWithValue(config), ...overrides],
       child: MaterialApp(
         title: AppConstants.appNameLong,
         debugShowCheckedModeBanner: false,

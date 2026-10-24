@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:rssms/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/shell/providers/shell_providers.dart';
 
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/licence.dart';
@@ -46,6 +46,7 @@ final licenceServiceProvider = FutureProvider<LicenceService>((ref) async {
     school: data.school,
     codec: ref.watch(licenceCodecProvider),
     offlineCodec: await ref.watch(offlineLicenceCodecProvider.future),
+    hmacEnabled: ref.watch(_hmacEnabledProvider),
     evaluator: const LicenceEvaluator(),
   );
 });
@@ -57,4 +58,12 @@ final licenceServiceProvider = FutureProvider<LicenceService>((ref) async {
 final licenceStateProvider = FutureProvider<LicenceState>((ref) async {
   final service = await ref.watch(licenceServiceProvider.future);
   return service.currentState();
+});
+
+/// Whether this build carries a real signing secret.
+///
+/// A placeholder secret verifies nothing, so the shared-secret scheme is simply
+/// unavailable: the build loses a capability instead of refusing to start.
+final _hmacEnabledProvider = Provider<bool>((ref) {
+  return !ref.watch(appConfigProvider).usesPlaceholderLicenceSecret;
 });

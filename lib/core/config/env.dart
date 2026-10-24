@@ -3,13 +3,13 @@ import 'constants.dart';
 /// Where the app talks to, per build flavour.
 enum Environment {
   development(
-    apiBaseUrl: String.fromEnvironment('RSSMS_API_BASE_URL', defaultValue: 'http://localhost:8000'),
+    apiBaseUrl: String.fromEnvironment(
+      'RSSMS_API_BASE_URL',
+      defaultValue: 'http://localhost:8000',
+    ),
     label: 'Development',
   ),
-  staging(
-    apiBaseUrl: 'https://staging-api.rssms.rw',
-    label: 'Staging',
-  ),
+  staging(apiBaseUrl: 'https://staging-api.rssms.rw', label: 'Staging'),
   production(
     // PocketBase is the only production backend: auth, data, sync and the
     // admin panel all live in the same deployment.
@@ -34,6 +34,7 @@ enum Environment {
       '/api/collections/users/auth-with-password';
   String get authRefreshPath => '/api/collections/users/auth-refresh';
   String get schoolSignupPath => '/api/rssms/school-signup';
+  String get accountExistsPath => '/api/rssms/account-exists';
   String get usersCollectionPath => '/api/collections/users/records';
   String get schoolsCollectionPath => '/api/collections/schools/records';
   String get appUpdatePath => '/api/v1/app/update';
@@ -51,15 +52,22 @@ class AppConfig {
   const AppConfig({
     this.environment = Environment.production,
     this.apiBaseUrlOverride,
-    this.licenceSecret = defaultLicenceSecret,
+    this.licenceSecret = placeholderLicenceSecret,
   });
 
-  /// The shared signing secret for licence keys. Must match the value the
-  /// kontaa admin CLI and the backend use, or every activation will be refused.
+  /// The shared signing secret for the older HMAC licence keys. Must match the
+  /// value the backend uses, or every such key is refused.
   ///
   /// Override per build with
-  /// `--dart-define=RSSMS_LICENCE_SECRET=<value>`.
-  static const String defaultLicenceSecret = 'kontaa-dev-licence-secret-change-me';
+  /// `--dart-define=RSSMS_LICENCE_SECRET=<value>`. Left at the placeholder,
+  /// [AppConfig.usesPlaceholderLicenceSecret] turns the HMAC scheme off for that
+  /// build; production issuance is Ed25519 and needs no build-time secret.
+  static const String placeholderLicenceSecret =
+      'kontaa-dev-licence-secret-change-me';
+
+  /// True when this build was compiled without a real signing secret.
+  bool get usesPlaceholderLicenceSecret =>
+      licenceSecret.isEmpty || licenceSecret == placeholderLicenceSecret;
 
   final Environment environment;
 
@@ -85,18 +93,17 @@ class AppConfig {
   bool get isDevelopment => environment == Environment.development;
 
   /// Reads the compile-time overrides.
-  factory AppConfig.fromEnvironment({
-    Environment? defaultEnvironment,
-  }) {
+  factory AppConfig.fromEnvironment({Environment? defaultEnvironment}) {
     const url = String.fromEnvironment('RSSMS_API_BASE_URL');
     const envName = String.fromEnvironment('RSSMS_ENV');
     const secret = String.fromEnvironment(
       'RSSMS_LICENCE_SECRET',
-      defaultValue: defaultLicenceSecret,
+      defaultValue: placeholderLicenceSecret,
     );
 
     return AppConfig(
-      environment: _parseEnvironment(envName) ??
+      environment:
+          _parseEnvironment(envName) ??
           defaultEnvironment ??
           Environment.production,
       apiBaseUrlOverride: url.isEmpty ? null : url,
