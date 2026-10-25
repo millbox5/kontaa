@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:kontaa/core/config/constants.dart';
 import 'package:kontaa/core/config/env.dart';
 import 'package:kontaa/data/local/app_data.dart';
 import 'package:kontaa/data/local/local_database.dart';
@@ -321,6 +322,11 @@ void main() {
       find.text('Working offline — Could not reach the server.'),
       findsOneWidget,
     );
-    expect(find.text('v1.0.0 · Development'), findsOneWidget);
+    expect(
+      find.text(
+        'v${AppConstants.appVersion} · ${Environment.development.label}',
+      ),
+      findsOneWidget,
+    );
   });
 }
