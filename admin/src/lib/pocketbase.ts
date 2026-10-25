@@ -53,10 +53,23 @@ export const EXPORT_ORDER = [
   "sync_devices",
 ] as const;
 
-/** The panel's own registry of issued licence keys. Created on first use. */
-export const LICENCES_COLLECTION = "licences";
-/** Append-only record of everything an operator did through this panel. */
-export const ADMIN_ACTIONS_COLLECTION = "admin_actions";
+/**
+ * The panel's own registry of issued licence keys. Created on first use.
+ *
+ * Deliberately not called `licences`: the production PocketBase already has a
+ * collection of that name, its list rule is open to anonymous visitors, and its
+ * fields are not the ones this panel was written against. Writing minted keys
+ * somewhere a guest can list them would publish every key in the product, and
+ * writing into a schema that is not the panel's is what turned issuance into an
+ * opaque "Failed to create record.". A name the panel owns is created with
+ * superuser-only rules, so both problems go away together.
+ */
+export const LICENCES_COLLECTION = "kontaa_licences";
+/**
+ * Append-only record of everything an operator did through this panel. Carries
+ * the same prefix for the same reason: the name is the panel's, not a borrowing.
+ */
+export const ADMIN_ACTIONS_COLLECTION = "kontaa_admin_actions";
 
 export type UnknownRecord = Record<string, unknown> & { id: string };
 
@@ -100,6 +113,34 @@ export async function assertAdminTokenLive(pb: PocketBase): Promise<void> {
     `The panel could not reach PocketBase at ${pocketbaseUrl()}. ` +
       (status ? `It answered ${status}.` : "The request did not complete."),
   );
+}
+
+/**
+ * PocketBase's own words, including the reason it hides.
+ *
+ * `ClientResponseError.message` is a fixed sentence — "Failed to create record."
+ * — while what an operator needs is in `data`, one entry per rejected field.
+ * Throwing that away is how a validation failure becomes undiagnosable from the
+ * browser, so every place the panel reports a PocketBase error goes through here.
+ */
+export function pocketbaseMessage(error: unknown, fallback = "The PocketBase request failed."): string {
+  const raw = error as { message?: unknown; data?: unknown } | null | undefined;
+  const head =
+    typeof raw?.message === "string" && raw.message.trim() ? raw.message.trim() : fallback;
+
+  const reasons: string[] = [];
+  const data = raw?.data;
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    for (const [field, value] of Object.entries(data as Record<string, unknown>)) {
+      if (field === "code" || typeof value !== "string" || !value.trim()) continue;
+      const reason = value.trim();
+      if (field === "message" && reason === head) continue;
+      reasons.push(field === "message" ? reason : `${field}: ${reason}`);
+    }
+  }
+
+  const sentence = reasons.length ? `${head} ${reasons.join("; ")}` : head;
+  return sentence.length > 600 ? `${sentence.slice(0, 600)}…` : sentence;
 }
 
 /**

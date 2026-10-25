@@ -9,7 +9,7 @@
 
 import type PocketBase from "pocketbase";
 
-import { clientForToken } from "./pocketbase";
+import { clientForToken, pocketbaseMessage } from "./pocketbase";
 import {
   CSRF_HEADER,
   SESSION_COOKIE,
@@ -90,9 +90,11 @@ export function jsonError(error: unknown): Response {
     error instanceof Error && error.message ? error.message : "Something went wrong.";
   // A PocketBase SDK failure often carries the server's own words, which are the
   // useful ones; anything else stays generic so a stack trace never reaches a
-  // browser.
-  const status = /404|not found/i.test(message) ? 404 : 400;
-  return json({ error: message }, { status });
+  // browser. The field-level `data` is folded in too, because PocketBase's own
+  // `message` is a fixed sentence and the reason lives next to it.
+  const detail = pocketbaseMessage(error, message);
+  const status = /404|not found/i.test(detail) ? 404 : 400;
+  return json({ error: detail }, { status });
 }
 
 /** The `id` a confirmation must name before a destructive route will act. */

@@ -10,6 +10,7 @@ import {
   StaleAdminToken,
   assertAdminTokenLive,
   clientForToken,
+  pocketbaseMessage,
 } from "@/lib/pocketbase";
 import { ensureCollections } from "@/lib/registry";
 import { SESSION_COOKIE, openSession } from "@/lib/session";
@@ -88,7 +89,9 @@ async function inspectSession(): Promise<Guard> {
   } catch (error) {
     if (error instanceof StaleAdminToken) return { kind: "expired" };
     if (error instanceof PanelConfigError) return { kind: "blocked", message: error.message };
-    if (error instanceof Error) return { kind: "blocked", message: error.message };
+    if (error instanceof Error) {
+      return { kind: "blocked", message: pocketbaseMessage(error, error.message) };
+    }
     throw error;
   }
 }

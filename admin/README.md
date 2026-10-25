@@ -101,7 +101,7 @@ Below them, the panel's own recent actions are listed, so an operator can see wh
 what.
 
 Every mutation is a POST, requires the CSRF header, requires the target named exactly
-in a confirmation box, and is written to `admin_actions` with actor, action, target,
+in a confirmation box, and is written to `kontaa_admin_actions` with actor, action, target,
 school and note.
 
 ## Security model
@@ -148,21 +148,34 @@ signed with the old key stop verifying in apps that carry the new one.
 
 ## The two collections the panel owns
 
-`licences` (the registry of keys this panel minted) and `admin_actions` (the audit
-trail). Neither exists on PocketBase today. On first use the panel creates them with the
-superuser token and **no list/view/create/update/delete rules at all**, which leaves
-them reachable by superusers only — no app client can ever read them.
+`kontaa_licences` (the registry of keys this panel minted) and `kontaa_admin_actions`
+(the audit trail). On first use the panel creates them with the superuser token and
+**no list/view/create/update/delete rules at all**, which leaves them reachable by
+superusers only — no app client can ever read them.
+
+They are prefixed rather than called `licences` and `admin_actions` because the live
+host already carries a collection named `licences`, its list rule is open to anonymous
+visitors, and its fields are not the ones this panel writes. Minted keys must not go
+somewhere a stranger can list them, so the panel uses names nobody else has. That host
+collection is untouched by the panel and should be closed or deleted by whoever made it
+— see "Before this panel sees real data".
+
+An existing name is no longer taken on trust: before writing, the panel reads the
+collection it is about to use and, if a field it writes is missing, adds it (the server's
+own field list is echoed back, so nothing existing is dropped) and nulls any rule that is
+not already superuser-only.
 
 If the host forbids creating collections over HTTP, the panel names the collection in
 its error. Create it in the PocketBase dashboard instead, with exactly these fields:
 
-- `licences`: `licence_id` (unique), `school_id`, `school_name`, `plan`, `seats`
+- `kontaa_licences`: `licence_id` (unique), `school_id`, `school_name`, `plan`, `seats`
   (number, integer only), `issued_at` (date), `expires_at` (date), `duration_label`,
   `machine_id`, `issued_to`, `notes`, `key`, `status`, `revoked_reason`, `created_by`
-- `admin_actions`: `actor`, `action`, `target`, `school`, `note`
+- `kontaa_admin_actions`: `actor`, `action`, `target`, `school`, `note`
 
-Leave every access rule empty on both, and set `status` to `active` on issue, `revoked`
-on revoke.
+Leave every access rule blank on both — a blank rule means superusers only, while an
+expression such as `@request.auth.id != ""` would publish every licence key to anyone
+with the URL. Set `status` to `active` on issue, `revoked` on revoke.
 
 ## Deploying
 
@@ -221,6 +234,12 @@ Verified against the production host while building this panel, and still true:
    and match `schools` on that same value (`= id` for a relation, `= code` for text).
    An empty rule means superuser-only, which is the right setting for anything the app
    does not read over REST.
+
+   The host has a 15th collection in the same state: `licences` answers `200` to an
+   unauthenticated list call and held 0 rows when this was checked. The panel does not
+   use it — it writes to `kontaa_licences`, which it creates itself — so close that
+   collection's rules or delete it. Leaving a guest-readable collection named for
+   licences invites the next person to put real keys in it.
 
 2. **`schools` has 0 rows.** `POST /api/rssms/school-signup` on the host is not
    populating it, so there is nothing for the panel to list or export. That route is

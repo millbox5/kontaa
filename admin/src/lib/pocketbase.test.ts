@@ -8,7 +8,7 @@
 import type PocketBase from "pocketbase";
 import { describe, expect, it } from "vitest";
 
-import { StaleAdminToken, assertAdminTokenLive } from "./pocketbase";
+import { StaleAdminToken, assertAdminTokenLive, pocketbaseMessage } from "./pocketbase";
 
 /** A client whose only network call is the probe's, wired to one outcome. */
 function probeWith(outcome: { status?: number } | Error): PocketBase {
@@ -43,5 +43,46 @@ describe("assertAdminTokenLive", () => {
     await expect(
       assertAdminTokenLive(probeWith(new TypeError("fetch failed"))),
     ).rejects.toThrow(/could not reach PocketBase at/u);
+  });
+});
+
+describe("pocketbaseMessage", () => {
+  it("carries the field the server rejected, not just its slogan", () => {
+    const error = Object.assign(new Error("Failed to create record."), {
+      status: 400,
+      data: { code: "validation_record_validation_failed", licence_id: "Must be unique." },
+    });
+
+    expect(pocketbaseMessage(error)).toBe(
+      "Failed to create record. licence_id: Must be unique.",
+    );
+  });
+
+  it("leaves an ordinary error alone", () => {
+    expect(pocketbaseMessage(new Error("The panel needs a licences collection."))).toBe(
+      "The panel needs a licences collection.",
+    );
+  });
+
+  it("does not say the same thing twice", () => {
+    const error = Object.assign(new Error("Failed to auth."), {
+      data: { message: "Failed to auth.", code: "auth_invalid_user" },
+    });
+
+    expect(pocketbaseMessage(error)).toBe("Failed to auth.");
+  });
+
+  it("answers something when a string was thrown", () => {
+    expect(pocketbaseMessage("boom", "The request failed.")).toBe("The request failed.");
+  });
+
+  it("caps a validation blob before it fills the page", () => {
+    const error = Object.assign(new Error("Failed to create record."), {
+      data: Object.fromEntries(
+        Array.from({ length: 40 }, (_, index) => [`field_${index}`, "Invalid value."]),
+      ),
+    });
+
+    expect(pocketbaseMessage(error).length).toBeLessThanOrEqual(601);
   });
 });

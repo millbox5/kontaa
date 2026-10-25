@@ -1,10 +1,13 @@
 /**
  * The panel's two own collections, and everything it writes to them.
  *
- * `licences` is the registry of record for keys this panel has minted, and
- * `admin_actions` is the audit trail. Neither exists on the PocketBase today, so
- * the panel creates them on first use with rules that leave them superuser-only
- * — unlike the 14 collections the app syncs, no client ever reads these.
+ * `kontaa_licences` is the registry of record for keys this panel has minted, and
+ * `kontaa_admin_actions` is the audit trail. Both names are prefixed on purpose:
+ * the production host already has a collection called `licences`, it is readable
+ * by anonymous visitors, and its fields are not this panel's — so writing keys
+ * there would publish them and fail anyway. A name the panel owns is created by
+ * the panel, with rules that leave it superuser-only. Unlike the 14 collections
+ * the app syncs, no client ever reads these.
  *
  * Creation is done through the live API rather than a `pb_migrations` file
  * because this repository ships no migrations directory: `pb_hooks/` is copied
@@ -15,7 +18,12 @@
 
 import type PocketBase from "pocketbase";
 
-import { ADMIN_ACTIONS_COLLECTION, LICENCES_COLLECTION, type UnknownRecord } from "./pocketbase";
+import {
+  ADMIN_ACTIONS_COLLECTION,
+  LICENCES_COLLECTION,
+  pocketbaseMessage,
+  type UnknownRecord,
+} from "./pocketbase";
 import { toPocketDate } from "./records";
 
 /** Field types as PocketBase 0.26 names them, with only what matters set. */
@@ -65,21 +73,26 @@ const COLLECTION_BODY = {
   deleteRule: null,
 };
 
+/** One field as PocketBase wants it, shared by create and by the repair path. */
+function spec(field: FieldSpec) {
+  return {
+    type: field.type,
+    name: field.name,
+    ...(field.unique ? { unique: true } : {}),
+    ...(field.onlyInt ? { onlyInt: true } : {}),
+  };
+}
+
 function collectionPayload(name: string, fields: FieldSpec[]) {
   return {
     ...COLLECTION_BODY,
     name,
-    fields: fields.map((field) => ({
-      type: field.type,
-      name: field.name,
-      ...(field.unique ? { unique: true } : {}),
-      ...(field.onlyInt ? { onlyInt: true } : {}),
-    })),
+    fields: fields.map(spec),
   };
 }
 
 /**
- * Creates both collections if the server does not have them.
+ * Makes sure both collections are there and are the shape this file writes.
  *
  * The result is memoised per process: the check costs two round trips and every
  * page would otherwise pay it. A failure clears the memo, so a server that comes
@@ -88,40 +101,107 @@ function collectionPayload(name: string, fields: FieldSpec[]) {
 let ensuring: Promise<void> | null = null;
 
 export function ensureCollections(pb: PocketBase): Promise<void> {
-  ensuring ??= createMissing(pb).catch((error) => {
-    ensuring = null;
-    throw error;
-  });
+  ensuring ??= Promise.all([
+    ensureOne(pb, LICENCES_COLLECTION, LICENCE_FIELDS),
+    ensureOne(pb, ADMIN_ACTIONS_COLLECTION, ACTION_FIELDS),
+  ])
+    .then(() => undefined)
+    .catch((error) => {
+      ensuring = null;
+      throw error;
+    });
   return ensuring;
 }
 
-async function createMissing(pb: PocketBase): Promise<void> {
-  for (const [name, fields] of [
-    [LICENCES_COLLECTION, LICENCE_FIELDS],
-    [ADMIN_ACTIONS_COLLECTION, ACTION_FIELDS],
-  ] as const) {
-    if (await exists(pb, name)) continue;
-    try {
-      await pb.send(`/api/collections`, { method: "POST", body: collectionPayload(name, fields) });
-    } catch (error) {
-      throw new Error(
-        `The panel needs a "${name}" collection and could not create it: ${
-          error instanceof Error ? error.message : String(error)
-        }. Create it with the schema in admin/README.md, or give this account the ` +
-          "right to create collections.",
-      );
+/** Drops the memo. Only a test needs this; a running panel has one server. */
+export function resetCollectionsCache(): void {
+  ensuring = null;
+}
+
+/**
+ * One collection: created, adopted, or repaired.
+ *
+ * An existing name used to be enough, and that is how a minted key ended up in
+ * the host's unrelated `licences` collection — rejected there, with no clue as to
+ * why. So the panel now compares what it is about to write against what the server
+ * actually has, and fixes the two ways that can differ: absent fields and rules that
+ * let strangers read a licence registry.
+ */
+async function ensureOne(pb: PocketBase, name: string, fields: FieldSpec[]): Promise<void> {
+  let meta: CollectionMeta;
+  try {
+    meta = (await pb.send(`/api/collections/${name}`, {})) as CollectionMeta;
+  } catch (error) {
+    if (statusOf(error) === 404) {
+      await createCollection(pb, name, fields);
+      return;
     }
+    throw new Error(
+      `The panel could not read its own "${name}" collection from PocketBase: ` +
+        `${pocketbaseMessage(error)}.`,
+    );
+  }
+
+  const present = new Set(fieldNamesOf(meta));
+  const missing = fields.filter((field) => !present.has(field.name));
+  const open = RULE_FIELDS.filter((rule) => meta[rule] !== null && meta[rule] !== undefined);
+  if (!missing.length && !open.length) return;
+
+  try {
+    await pb.send(`/api/collections/${meta.id || name}`, {
+      method: "PATCH",
+      body: {
+        // Echo the server's own fields so the replaced list only ever adds.
+        fields: [...(Array.isArray(meta.fields) ? meta.fields : []), ...missing.map(spec)],
+        ...Object.fromEntries(open.map((rule) => [rule, null])),
+      },
+    });
+  } catch (error) {
+    const wanted = missing.length
+      ? `is missing ${missing.map((field) => `"${field.name}"`).join(", ")}`
+      : "is readable by more than superusers";
+    throw new Error(
+      `The "${name}" collection ${wanted} and could not be repaired: ` +
+        `${pocketbaseMessage(error)}. Fix it with the schema in admin/README.md — the fields the ` +
+        "panel writes, and every access rule left blank.",
+    );
   }
 }
 
-async function exists(pb: PocketBase, name: string): Promise<boolean> {
+async function createCollection(pb: PocketBase, name: string, fields: FieldSpec[]): Promise<void> {
   try {
-    await pb.send(`/api/collections/${name}`, {});
-    return true;
+    await pb.send(`/api/collections`, { method: "POST", body: collectionPayload(name, fields) });
   } catch (error) {
-    if ((error as { status?: number }).status === 404) return false;
-    throw error;
+    throw new Error(
+      `The panel needs a "${name}" collection and could not create it: ` +
+        `${pocketbaseMessage(error)}. Create it with the schema in admin/README.md, or give this ` +
+        "account the right to create collections.",
+    );
   }
+}
+
+/** The subset of a PocketBase collection record this panel reads. */
+type CollectionMeta = {
+  id: string;
+  fields?: unknown[];
+  listRule?: string | null;
+  viewRule?: string | null;
+  createRule?: string | null;
+  updateRule?: string | null;
+  deleteRule?: string | null;
+};
+
+const RULE_FIELDS = ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"] as const;
+
+function fieldNamesOf(meta: CollectionMeta): string[] {
+  if (!Array.isArray(meta.fields)) return [];
+  return meta.fields
+    .map((field) => (field as { name?: unknown }).name)
+    .filter((name): name is string => typeof name === "string");
+}
+
+function statusOf(error: unknown): number | undefined {
+  return (error as { status?: number } | null | undefined)?.status;
 }
 
 export interface LicenceRow {
@@ -141,7 +221,15 @@ export interface LicenceRow {
   revokedReason: string;
 }
 
-/** Writes a minted key to the registry and returns its record id. */
+/**
+ * Writes a minted key to the registry and returns its record id.
+ *
+ * The body is spelled out field by field. `LicenceRow` is camelCase because that
+ * is what the route and the signing code use, and PocketBase's fields are not:
+ * spreading the row sent `licenceId` where the schema has `licence_id`, so every
+ * unique, required-sounding column arrived empty and the server's answer was a
+ * flat rejection.
+ */
 export async function recordLicence(
   pb: PocketBase,
   actor: string,
@@ -149,14 +237,23 @@ export async function recordLicence(
 ): Promise<UnknownRecord> {
   await ensureCollections(pb);
   return pb.collection(LICENCES_COLLECTION).create({
-    ...row,
+    licence_id: row.licenceId,
+    school_id: row.schoolId,
+    school_name: row.schoolName,
+    plan: row.plan,
+    seats: row.seats,
     // A date field wants `YYYY-MM-DD HH:MM:SS`, and an empty one wants `""`,
     // not null — PocketBase rejects null on a non-optional date.
     issued_at: toPocketDate(row.issuedAt),
     expires_at: toPocketDate(row.expiresAt),
-    created_by: actor,
-    revoked_reason: row.revokedReason ?? "",
+    duration_label: row.durationLabel,
     machine_id: row.machineId ?? "",
+    issued_to: row.issuedTo,
+    notes: row.notes,
+    key: row.key,
+    status: row.status,
+    revoked_reason: row.revokedReason ?? "",
+    created_by: actor,
   });
 }
 
