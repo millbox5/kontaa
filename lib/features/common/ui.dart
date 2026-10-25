@@ -533,13 +533,6 @@ Future<void> showLicenceBlockedSheet(
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    child: const Text('Not now'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
                   child: FilledButton.icon(
                     onPressed: () {
                       Navigator.of(ctx).pop();
