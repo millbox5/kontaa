@@ -7,11 +7,11 @@ source for all three desktop/mobile icon sets:
     android/app/src/main/res/mipmap-*/ic_launcher.png          legacy launcher
     android/app/src/main/res/mipmap-*/ic_launcher_foreground.png  adaptive layer
     windows/runner/resources/app_icon.ico                       taskbar + explorer
-    assets/images/app_icon.png / app_icon_256.png               Linux window icon
+    linux/icons/kontaa.png                                      GTK window icon
 
-The last pair is not a spare: `linux/runner/my_application.cc` loads
-`flutter_assets/assets/images/app_icon.png` at start-up and hands it to GTK, so
-that asset *is* the Linux icon.
+The Linux one is its own file rather than a bundled app asset: `assets/images/`
+holds the artwork the app draws on screen, and `linux/CMakeLists.txt` installs
+`linux/icons/kontaa.png` next to the bundle data that `my_application.cc` reads.
 
 Android 8+ masks whatever `@mipmap/ic_launcher` points at, and the two XML files
 that opt into an adaptive icon are hand-written — this script only produces the
@@ -110,9 +110,8 @@ def main() -> int:
     icon.save(icon_path, format="ICO", sizes=[(edge, edge) for edge in WINDOWS_SIZES])
     print(f"  {icon_path.relative_to(ROOT)}  {' '.join(map(str, WINDOWS_SIZES))}")
 
-    print("linux (bundled asset, see my_application.cc)")
-    write(ROOT / "assets" / "images" / "app_icon.png", master)
-    write(ROOT / "assets" / "images" / "app_icon_256.png", resized(master, 256))
+    print("linux (installed into the bundle for the GTK window icon)")
+    write(ROOT / "linux" / "icons" / "kontaa.png", resized(master, 512))
 
     return 0
 

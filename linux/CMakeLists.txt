@@ -116,6 +116,14 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
     COMPONENT Runtime)
 endforeach(bundled_library)
 
+# The launcher icon the GTK window adopts (see runner/my_application.cc). It is
+# its own file rather than one of the app's bundled assets, because the artwork
+# under assets/images/ is in-app branding; tool/generate_app_icons.py renders it
+# from branding/kontaa-logo.png.
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/icons/kontaa.png"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/icons"
+  COMPONENT Runtime)
+
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"

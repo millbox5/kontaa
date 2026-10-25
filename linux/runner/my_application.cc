@@ -19,18 +19,20 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
-// Loads the app icon that ships inside the bundled Flutter assets and applies
-// it to the window. The path is resolved relative to the executable so the
-// bundle keeps working from any install location.
+// Applies the launcher icon to the window, so the taskbar, the alt-tab strip and
+// the activities overview all show Kontaa rather than a generic frame. The file
+// is its own — installed next to the bundled data by linux/CMakeLists.txt — and
+// not the app's artwork under flutter_assets, because that one is in-app
+// branding and has to keep its transparent form. The path is resolved relative
+// to the executable so the bundle keeps working from any install location.
 static void set_window_icon(GtkWindow* window) {
   g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
   if (exe == nullptr) {
     return;
   }
   g_autofree gchar* dir = g_path_get_dirname(exe);
-  g_autofree gchar* icon_path = g_build_filename(
-      dir, "data", "flutter_assets", "assets", "images", "app_icon.png",
-      nullptr);
+  g_autofree gchar* icon_path =
+      g_build_filename(dir, "data", "icons", "kontaa.png", nullptr);
 
   g_autoptr(GError) error = nullptr;
   if (!gtk_window_set_icon_from_file(window, icon_path, &error)) {
