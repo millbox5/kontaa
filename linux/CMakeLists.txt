@@ -42,6 +42,16 @@ endif()
 function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_14)
   target_compile_options(${TARGET} PRIVATE -Wall -Werror)
+  # Plugins inherit these flags, and one of them bundles a JSON header that
+  # still uses the pre-C++23 spelling of a literal operator. Current clang
+  # reports that as an error, which would stop a release build over a
+  # third-party style choice, so demote this single diagnostic. gcc does not
+  # know the flag at all and rejects the command line outright.
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+      AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 14)
+    target_compile_options(${TARGET} PRIVATE
+      -Wno-error=deprecated-literal-operator)
+  endif()
   target_compile_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-O3>")
   target_compile_definitions(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
 endfunction()
