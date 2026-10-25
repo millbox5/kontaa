@@ -1,0 +1,239 @@
+# Kontaa admin panel
+
+The operations side of Kontaa: issue and revoke licence keys, disable or delete
+school accounts, see which devices are syncing, and back the whole instance or a
+single school up. It talks to the same PocketBase the Flutter desktop and Android
+apps sync against, and it is the only place an operator can hold a licence signing
+key without holding the repository.
+
+Next.js 16 App Router, styled with the app's own theme — `lib/core/theme/app_colors.dart`
+is the source of truth and `src/app/globals.css` mirrors it, including the Gilroy
+faces in `public/fonts`.
+
+## Prerequisites
+
+- Node 24 (the CI job and the Dockerfile both use 24).
+- A PocketBase **superuser** account. The panel signs in as that one account; its
+  email is configured server-side, so there is no user list to enumerate and nothing
+  to phish.
+- The Ed25519 licence key pair, to issue keys. The private half is
+  `tools/rssms-license/keys/private.pem` (gitignored) and its public half is what
+  every installed app bundles as `assets/keys/public.pem`.
+
+## Run it locally
+
+```bash
+cd admin
+cp .env.example .env.local    # fill in PB_ADMIN_EMAIL and ADMIN_SESSION_SECRET
+npm install
+npm run dev
+```
+
+`ADMIN_SESSION_SECRET` seals the session cookie: `openssl rand -hex 32`.
+
+Development needs no `KONTAA_LICENCE_KEY_PEM`: the default private-key path points at
+the one `tools/rssms-license` already uses, and the default public-key path at
+`assets/keys/public.pem`.
+
+| Script              | What it does                                                    |
+| ------------------- | --------------------------------------------------------------- |
+| `npm run dev`       | Dev server with Turbopack.                                       |
+| `npm run build`     | Production build, `output: "standalone"`.                        |
+| `npm run start`     | Serve the built app.                                            |
+| `npm run lint`      | ESLint, including the Next React-compiler rules.                 |
+| `npm run typecheck` | `tsc --noEmit`.                                                 |
+| `npm run test`      | Vitest, including the golden fixture from the Python licence CLI. |
+
+## Environment
+
+Every value below is read per request on the server; none of it is in the client
+bundle, and there are no `NEXT_PUBLIC_` names in this app. `admin/.env.example`
+documents the same list.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `PB_URL` | no | PocketBase to talk to. Defaults to the production host. |
+| `PB_ADMIN_EMAIL` | yes | The superuser the panel signs in as. |
+| `ADMIN_SESSION_SECRET` | yes | 32+ bytes, hex or base64. Seals the session cookie; rotating it signs every operator out. |
+| `KONTAA_LICENCE_KEY_PEM` | to issue | Private key inline. Preferred in production — nothing on disk to leak into an image. |
+| `KONTAA_LICENCE_KEY_PATH` | to issue | Private key on disk. Dev default `../tools/rssms-license/keys/private.pem`. |
+| `KONTAA_LICENCE_PUBLIC_KEY_PEM` / `KONTAA_LICENCE_PUBLIC_KEY_PATH` | to verify | The public half the app ships, used to answer "will this key activate?". |
+| `ADMIN_INSECURE_COOKIES` | no | `1` drops the cookie `Secure` flag. Only for a plain-HTTP deployment on a trusted segment; see Deploying. |
+
+The standalone server (`node server.js`) does **not** read `.env` files — that is a
+`next dev` / `next start` convenience. In containers and systemd units, pass real
+environment variables.
+
+## What the panel does
+
+**Licences** (`/licences`) — mint a key for a school (plan, seats, term, issued-to,
+notes, optional machine binding), read back the registry, copy or download the key,
+and verify a key a school is holding against the app's own public key. Revoking sets
+a status and a reason in the registry so support can explain a failed activation. It
+is **bookkeeping, not a kill switch**: enforcement is the app's clock and its
+signature check, and the screen says so rather than pretending otherwise.
+
+**Schools** (`/schools`) — the tenant rows and their details, including the logo path
+the branded need-list PDF uses.
+
+**Accounts** (`/accounts`) — every app user, filterable by school. Disable sets
+`status: suspended` and `is_active: false`, which is exactly what
+`pb_hooks/sync.js:69-80` honours, so that account's next sync call is refused. Re-enable
+restores `status: active`. Delete removes the record, and delete is the stronger action
+for a stated reason: PocketBase bearer tokens are stateless, so a disabled user's
+already-issued token stays cryptographically valid until it expires, while deleting the
+record ends the session. The last `active` admin of a school cannot be disabled or
+deleted, and `_superusers` is never touched from this screen.
+
+**Devices** (`/devices`) — read-only view of `sync_devices`: install id, machine id,
+label, app version, last seen, last pull.
+
+**Backups** (`/backups`) — two kinds:
+
+- *Whole instance* through PocketBase's own backup API: create, list with sizes,
+  download via the panel (the files token never reaches the browser), restore, delete.
+  Restore replaces the entire instance, so it sits behind a typed confirmation.
+- *Per school*: a portable JSON walk over the synced collections in foreign-key-safe
+  order with a `school` filter — PocketBase exposes no export endpoint — which is also
+  what makes "restore one school" possible later.
+
+Below them, the panel's own recent actions are listed, so an operator can see who did
+what.
+
+Every mutation is a POST, requires the CSRF header, requires the target named exactly
+in a confirmation box, and is written to `admin_actions` with actor, action, target,
+school and note.
+
+## Security model
+
+- The superuser token never reaches the browser. It is AES-256-GCM sealed into an
+  `httpOnly`, `sameSite=lax` cookie and decrypted only on the server.
+- Mutating requests must carry `x-kontaa-csrf` matching a value derived from that
+  cookie and mirrored in a readable one (double submit). A cross-site form can send
+  the cookie but cannot read it, so it cannot produce the header.
+- Every API response is `Cache-Control: no-store`: a licence key and an account row
+  are both things a shared cache should never keep.
+- Login is throttled in memory — five failures in fifteen minutes locks the address
+  out for fifteen. That is a single-instance assumption; behind more than one
+  container, do the throttling in the proxy.
+- `proxy.ts` bounces unauthenticated requests to `/login` with a `next` return path,
+  and keeps `no-store` / `noindex` on panel routes.
+- Responses set `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `X-Content-Type-Options: nosniff`, a `Permissions-Policy`, and a CSP of
+  `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`.
+  There is deliberately no `script-src`: this Next version injects no nonce, so a
+  `script-src 'self'` would break the bootstrap scripts without protecting anything.
+- Sessions last eight hours. An expired or invalidated token sends the operator back
+  to the sign-in screen with an explanation instead of a 500.
+
+## Licence keys
+
+A key is one long base64url line. The payload is `v, licence_id, school_id,
+school_name, plan, seats, issued_at, expires_at, duration_label, machine_id, issued_to,
+notes`; the signature is Ed25519 over the canonical JSON — keys sorted, `,`/`:`
+separators, raw UTF-8, `signature` excluded from the signed bytes — and both the
+signature and the token are base64url **without padding**. Timestamps are
+`YYYY-MM-DDTHH:MM:SSZ`, a lifetime key carries `expires_at: null`, plans are `basic`,
+`standard`, `premium`, and `v` is 1.
+
+`src/lib/licence/signer.test.ts` pins that contract to the reference implementation
+with a golden fixture produced by `tools/rssms-license` (`tool/make_licence_fixture.py`
+regenerates it — never hand-edit `signer.fixture.json`, those bytes are the contract).
+The fixture is signed by the real private key and verified against
+`assets/keys/public.pem`, so a green test run means a key minted here activates in the
+app a school already installed.
+
+Rotating the pair means shipping a new `assets/keys/public.pem` in an app release; keys
+signed with the old key stop verifying in apps that carry the new one.
+
+## The two collections the panel owns
+
+`licences` (the registry of keys this panel minted) and `admin_actions` (the audit
+trail). Neither exists on PocketBase today. On first use the panel creates them with the
+superuser token and **no list/view/create/update/delete rules at all**, which leaves
+them reachable by superusers only — no app client can ever read them.
+
+If the host forbids creating collections over HTTP, the panel names the collection in
+its error. Create it in the PocketBase dashboard instead, with exactly these fields:
+
+- `licences`: `licence_id` (unique), `school_id`, `school_name`, `plan`, `seats`
+  (number, integer only), `issued_at` (date), `expires_at` (date), `duration_label`,
+  `machine_id`, `issued_to`, `notes`, `key`, `status`, `revoked_reason`, `created_by`
+- `admin_actions`: `actor`, `action`, `target`, `school`, `note`
+
+Leave every access rule empty on both, and set `status` to `active` on issue, `revoked`
+on revoke.
+
+## Deploying
+
+```bash
+# from the repository root — the context is the root because the image bakes the
+# app's licence public key in
+docker build -f admin/Dockerfile -t kontaa-admin .
+docker run -d --name kontaa-admin -p 127.0.0.1:3000:3000 \
+  -e PB_ADMIN_EMAIL=ops@example.com \
+  -e ADMIN_SESSION_SECRET="$(cat /run/secrets/admin_session_secret)" \
+  -e KONTAA_LICENCE_KEY_PEM="$(cat /run/secrets/licence_key_pem)" \
+  kontaa-admin
+```
+
+The image builds on `node:24-slim`, runs as a non-root user, listens on 3000 and
+health-checks `/login`. The repository-root `.dockerignore` stops the build context from
+picking up the Flutter app's `build/` directory (1.8 GB on this machine) or the signing
+keystore; it is a root file rather than a BuildKit-style `admin/Dockerfile.dockerignore`
+so the image also builds on a Docker without buildx, where only the root file is read.
+Put the panel behind TLS at a proxy; the container itself is plain HTTP.
+
+**Serving it over plain HTTP will not log in.** In a production build the session
+cookie carries `Secure`, so the browser discards it and the operator loops back to the
+sign-in screen. `ADMIN_INSECURE_COOKIES=1` drops the flag for a panel confined to a
+network segment where nobody between the browser and the container can read the
+traffic — that is the entire reason the opt-out exists, and it is the whole risk.
+
+Two PocketBase host settings affect backups: the backup directory and
+`maxKeepBackupFiles` (older archives are pruned once the limit is reached), both under
+backup settings in `pb_data/pocketbase.yml` or the dashboard. The panel can only list
+and download what the host keeps.
+
+## Before this panel sees real data
+
+Verified against the production host while building this panel, and still true:
+
+1. **All 14 synced collections answer an unauthenticated `GET
+   /api/collections/{name}/records` with `200`.** Their `listRule`/`viewRule` are open
+   to guests. Sync itself is scoped (`pb_hooks/sync.js` refuses an account with no
+   school and filters every pull by it), but the REST API is not, so anyone can read
+   every school's rows directly. Scope the rules to mirror what sync already enforces —
+   for the tenant collections:
+
+   ```
+   @request.auth.id != "" && @request.auth.school = school
+   ```
+
+   and for `roles`, which also holds shared system rows:
+
+   ```
+   @request.auth.id != "" && (@request.auth.school = school || school = "")
+   ```
+
+   Confirm in the dashboard that `users.school` holds the same kind of value as a
+   record's `school` field — sync assumes it does at `sync.js:76` and `sync.js:229` —
+   and match `schools` on that same value (`= id` for a relation, `= code` for text).
+   An empty rule means superuser-only, which is the right setting for anything the app
+   does not read over REST.
+
+2. **`schools` has 0 rows.** `POST /api/rssms/school-signup` on the host is not
+   populating it, so there is nothing for the panel to list or export. That route is
+   registered host-side and is not in this repository's `pb_hooks/` — it needs looking
+   at there.
+
+3. `PB_ADMIN_EMAIL` must name a real `_superusers` account. Nothing in this directory
+   stores a password.
+
+## Unrelated, but easy to confuse
+
+`backend/` is a legacy FastAPI service with its own **HMAC** licence format
+(`<base64 payload>.<base64 hmac>`, camelCase fields, registry file
+`backend/data/licences.json`). This panel does not use it and does not issue that
+format. The app accepts the Ed25519 keys issued here; the legacy HMAC path in the app
+stays disabled unless a build is given `RSSMS_LICENCE_SECRET`.

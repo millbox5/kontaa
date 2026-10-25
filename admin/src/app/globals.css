@@ -1,0 +1,104 @@
+/*
+  Kontaa admin panel theme.
+
+  Every value here is a direct port of the Flutter app's theme so the panel and
+  the product it administers look like one system:
+    lib/core/theme/app_colors.dart   — the color tokens below
+    lib/core/theme/app_typography.dart — Gilroy, 15 / 22 / 32 / 57
+    lib/core/theme/app_spacing.dart  — 4 / 8 / 12 / 16 / 24 / 32 / 48
+    lib/core/theme/app_radii.dart    — "All UI elements MUST use none"
+  Change a color in the app and change it here too; the app is the source.
+*/
+
+@import "tailwindcss";
+
+/* Gilroy ships as OpenType/CFF, which browsers read directly — no conversion
+   needed, unlike the PDF path in the app. The weight split mirrors pubspec.yaml:
+   300-500 map to Light, 700 maps to ExtraBold. */
+@font-face {
+  font-family: "Gilroy";
+  src: url("/fonts/Gilroy-Light.otf") format("opentype");
+  font-weight: 300 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Gilroy";
+  src: url("/fonts/Gilroy-ExtraBold.otf") format("opentype");
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: "Gilroy", ui-sans-serif, system-ui, sans-serif;
+
+  /* Brand — AppColors */
+  --color-primary: #0d00ff;
+  --color-primary-dark: #0500a6;
+  --color-brand-green: #72ba1d;
+  --color-accent: #f9a825;
+  --color-danger: #c62828;
+  --color-warning: #ef6c00;
+  --color-success: #2e7d32;
+  --color-info: #1565c0;
+
+  /* Neutrals */
+  --color-canvas: #f5f5f5;
+  --color-surface: #ffffff;
+  --color-surface-alt: #eeeeee;
+  --color-line: #bdbdbd;
+  --color-ink: #111111;
+  --color-ink-soft: #555555;
+  --color-ink-faint: #9e9e9e;
+
+  /* Dark ramp, for the panel's own dark surfaces */
+  --color-inkless: #121212;
+  --color-inkless-surface: #1e1e1e;
+  --color-inkless-alt: #2a2a2a;
+  --color-inkless-line: #3d3d3d;
+
+  /* Tailwind's default 0.25rem step is exactly AppSpacing.s4, so the usual
+     p-3 / p-4 / p-6 utilities land on 12 / 16 / 24. */
+  --spacing: 0.25rem;
+}
+
+@layer base {
+  /* AppRadii allows one value and it is zero. Enforcing it globally is cheaper
+     than remembering it in every component, and it cannot be forgotten. */
+  *,
+  ::before,
+  ::after {
+    border-radius: 0;
+  }
+
+  /* The app sets elevation to 0 everywhere; nothing here should float. */
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.4;
+  }
+
+  /* Square focus ring, same electric blue as the app. */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+}
+
+@utility control {
+  /* Every clickable thing in the app is at least 44px tall. */
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-weight: 500;
+}

@@ -1,0 +1,21 @@
+{
+  "_comment": "Golden fixture from tools/rssms-license (the reference CLI). Regenerate with tool/make_licence_fixture.py; never hand-edit — these bytes are what the Node signer must reproduce.",
+  "payload": {
+    "v": 1,
+    "licence_id": "00000000-0000-4000-8000-000000000130",
+    "school_id": "GH-9558",
+    "school_name": "École Primaire Mukiza",
+    "plan": "premium",
+    "seats": 25,
+    "issued_at": "2026-01-01T00:00:00Z",
+    "expires_at": "2027-01-01T00:00:00Z",
+    "duration_label": "1 year",
+    "machine_id": null,
+    "issued_to": "QuantumBytes",
+    "notes": "golden fixture - é non-ascii",
+    "signature": "9Vqpa13-NTfFoN_r4AXh2tVBhYuSWbQ74qUx6Jr4aZLWsDdlJKM4IlvVM4Dxvhc_R69QnA8j6RaYr2qiHQlTAA"
+  },
+  "key": "eyJkdXJhdGlvbl9sYWJlbCI6IjEgeWVhciIsImV4cGlyZXNfYXQiOiIyMDI3LTAxLTAxVDAwOjAwOjAwWiIsImlzc3VlZF9hdCI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwiaXNzdWVkX3RvIjoiUXVhbnR1bUJ5dGVzIiwibGljZW5jZV9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDEzMCIsIm1hY2hpbmVfaWQiOm51bGwsIm5vdGVzIjoiZ29sZGVuIGZpeHR1cmUgLSDDqSBub24tYXNjaWkiLCJwbGFuIjoicHJlbWl1bSIsInNjaG9vbF9pZCI6IkdILTk1NTgiLCJzY2hvb2xfbmFtZSI6IsOJY29sZSBQcmltYWlyZSBNdWtpemEiLCJzZWF0cyI6MjUsInNpZ25hdHVyZSI6IjlWcXBhMTMtTlRmRm9OX3I0QVhoMnRWQmhZdVNXYlE3NHFVeDZKcjRhWkxXc0RkbEpLTTRJbHZWTTREeHZoY19SNjlRbkE4ajZSYVlyMnFpSFFsVEFBIiwidiI6MX0",
+  "canonical_b64": "eyJkdXJhdGlvbl9sYWJlbCI6IjEgeWVhciIsImV4cGlyZXNfYXQiOiIyMDI3LTAxLTAxVDAwOjAwOjAwWiIsImlzc3VlZF9hdCI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwiaXNzdWVkX3RvIjoiUXVhbnR1bUJ5dGVzIiwibGljZW5jZV9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDEzMCIsIm1hY2hpbmVfaWQiOm51bGwsIm5vdGVzIjoiZ29sZGVuIGZpeHR1cmUgLSDDqSBub24tYXNjaWkiLCJwbGFuIjoicHJlbWl1bSIsInNjaG9vbF9pZCI6IkdILTk1NTgiLCJzY2hvb2xfbmFtZSI6IsOJY29sZSBQcmltYWlyZSBNdWtpemEiLCJzZWF0cyI6MjUsInYiOjF9",
+  "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAIrbID3miFqMG5SYshYzMPiHFHIVVmYG1NNPprzvxFPY=\n-----END PUBLIC KEY-----\n"
+}

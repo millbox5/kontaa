@@ -1,0 +1,39 @@
+# Only one Docker image is built from this repository today: the admin panel, with
+# `docker build -f admin/Dockerfile .` from the root. The context is the root so the
+# image can bake the app's licence public key from assets/keys/public.pem, which
+# means this file is what stops the Flutter build outputs (1.8 GB on a working tree),
+# the signing material and the app sources from being uploaded to the daemon.
+build
+apps
+android
+ios
+linux
+macos
+windows
+web
+lib
+test
+tools
+backend
+pb_hooks
+database
+fonts
+keystore
+.dart_tool
+.idea
+.git
+.github
+*.log
+*.apk
+*.aab
+*.tar.gz
+*.zip
+*.jks
+*.keystore
+.DS_Store
+node_modules
+**/node_modules
+**/.next
+**/.turbo
+**/.dart_tool
+admin/.env*
