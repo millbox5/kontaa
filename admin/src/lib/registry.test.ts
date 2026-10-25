@@ -15,6 +15,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ADMIN_ACTIONS_COLLECTION, LICENCES_COLLECTION } from "./pocketbase";
 import {
   ensureCollections,
+  listLicences,
+  recentActions,
   recordLicence,
   resetCollectionsCache,
   type LicenceRow,
@@ -63,16 +65,24 @@ type Call = { path: string; method: string; body?: Record<string, unknown> };
 /**
  * A PocketBase that only remembers.
  *
- * `read` answers a collection lookup, `write` answers a create or a patch, and
- * `created` collects the bodies handed to `collection().create()` — which is the
- * thing that was wrong in the first place.
+ * `read` answers a collection lookup, `write` answers a create or a patch,
+ * `list` answers a page of records, `created` collects the bodies handed to
+ * `collection().create()` — which is the thing that was wrong in the first
+ * place — and `lists` the options each page was asked for.
  */
 function stubPb(options: {
   read: (name: string) => unknown | Error;
   write?: (body: Record<string, unknown> | undefined) => unknown | Error;
-}): { pb: PocketBase; calls: Call[]; created: Record<string, unknown>[] } {
+  list?: (name: string, options?: Record<string, unknown>) => unknown | Error;
+}): {
+  pb: PocketBase;
+  calls: Call[];
+  created: Record<string, unknown>[];
+  lists: { name: string; options?: Record<string, unknown> }[];
+} {
   const calls: Call[] = [];
   const created: Record<string, unknown>[] = [];
+  const lists: { name: string; options?: Record<string, unknown> }[] = [];
 
   const pb = {
     async send(path: string, init: { method?: string; body?: Record<string, unknown> } = {}) {
@@ -95,11 +105,17 @@ function stubPb(options: {
           created.push(body);
           return { id: "rec_1" };
         },
+        async getList(_page: number, _perPage: number, query?: Record<string, unknown>) {
+          lists.push({ name, options: query });
+          const answer = options.list?.(name, query) ?? { items: [] };
+          if (answer instanceof Error) throw answer;
+          return answer;
+        },
       };
     },
   } as unknown as PocketBase;
 
-  return { pb, calls, created };
+  return { pb, calls, created, lists };
 }
 
 /** A collection record that already has everything, superuser-only. */
@@ -230,5 +246,77 @@ describe("ensureCollections", () => {
     await expect(ensureCollections(pb)).rejects.toThrow(
       /name: Collection with that name already exists/u,
     );
+  });
+});
+
+describe("listLicences", () => {
+  /**
+   * Captured from the production host: a `sort` field PocketBase does not accept
+   * answers this, with no hint of which field or why.
+   */
+  const refused = () =>
+    httpError(400, "Something went wrong while processing your request.", {});
+
+  const rows = [
+    { id: "older", created: "2026-10-24 09:00:00" },
+    { id: "newest", created: "2026-10-25 09:00:00" },
+  ];
+
+  it("orders the page itself when the server will not sort", async () => {
+    const { pb, lists } = stubPb({
+      read: matching,
+      list: (_name, options) =>
+        options?.sort ? refused() : { items: [rows[0], rows[1]] },
+    });
+
+    const items = await listLicences(pb);
+
+    expect(items.map((row) => row.id)).toEqual(["newest", "older"]);
+    expect(lists).toHaveLength(2);
+    expect(lists[0].options).toEqual({ sort: "-created" });
+    expect(lists[1].options).toBeUndefined();
+  });
+
+  it("keeps the server's order when it does sort", async () => {
+    const { pb, lists } = stubPb({
+      read: matching,
+      list: () => ({ items: [rows[1], rows[0]] }),
+    });
+
+    const items = await listLicences(pb);
+
+    expect(items.map((row) => row.id)).toEqual(["newest", "older"]);
+    expect(lists).toHaveLength(1);
+  });
+
+  it("says which collection it could not read, rather than a slogan", async () => {
+    const { pb } = stubPb({ read: matching, list: () => httpError(500, "Server error.") });
+
+    await expect(listLicences(pb)).rejects.toThrow(
+      /could not read its "kontaa_licences" records/u,
+    );
+  });
+
+  it("does not retry a failure that was never about the sort", async () => {
+    const { pb, lists } = stubPb({ read: matching, list: () => httpError(500, "Server error.") });
+
+    await expect(listLicences(pb)).rejects.toThrow(/Server error/u);
+    expect(lists).toHaveLength(1);
+  });
+});
+
+describe("recentActions", () => {
+  it("refuses to blank the audit trail over an ordering", async () => {
+    const { pb } = stubPb({
+      read: matching,
+      list: (_name, options) =>
+        options?.sort
+          ? httpError(400, "Something went wrong while processing your request.", {})
+          : { items: [{ id: "a1", created: "2026-10-25 09:00:00" }] },
+    });
+
+    const items = await recentActions(pb, 5);
+
+    expect(items.map((row) => row.id)).toEqual(["a1"]);
   });
 });

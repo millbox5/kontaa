@@ -24,7 +24,7 @@ import {
   pocketbaseMessage,
   type UnknownRecord,
 } from "./pocketbase";
-import { toPocketDate } from "./records";
+import { parsePocketDate, text, toPocketDate } from "./records";
 
 /** Field types as PocketBase 0.26 names them, with only what matters set. */
 type FieldSpec = {
@@ -270,12 +270,74 @@ export async function revokeLicence(
   });
 }
 
+/**
+ * A page of a panel collection, newest first — and never a blank screen.
+ *
+ * A `sort` field PocketBase does not accept comes back as HTTP 400 carrying the
+ * fixed sentence "Something went wrong while processing your request." and no
+ * field detail whatsoever, and that is how the licence registry vanished: an
+ * ordering nicety, refused by the server, took the whole page with it. So the
+ * panel asks for the order it wants and, if the server will not give it, pays one
+ * more request for an unordered page and sorts that here.
+ */
+async function listNewest(
+  pb: PocketBase,
+  name: string,
+  page: number,
+  perPage: number,
+): Promise<UnknownRecord[]> {
+  let items: UnknownRecord[];
+  try {
+    try {
+      const list = await pb.collection(name).getList<UnknownRecord>(page, perPage, {
+        sort: "-created",
+      });
+      items = list.items;
+    } catch (error) {
+      if (!sortRefused(error)) throw error;
+      const list = await pb.collection(name).getList<UnknownRecord>(page, perPage);
+      items = list.items;
+    }
+  } catch (error) {
+    const refusal = pocketbaseMessage(error);
+    throw new Error(
+      `The panel could not read its "${name}" records: ${refusal}. ` +
+        (refusal === UNPROCESSABLE
+          ? "PocketBase answers that way when a `sort` or `filter` names a field the collection " +
+            "does not have, so this collection is not the shape the panel expects. Delete it in " +
+            "the dashboard and reload; the panel creates `kontaa_licences` and " +
+            "`kontaa_admin_actions` for itself."
+          : "admin/README.md lists the fields and access rules these collections need."),
+    );
+  }
+
+  return newestFirst(items);
+}
+
+/**
+ * PocketBase's answer to a query it cannot resolve, captured verbatim from the
+ * production host (`?sort=-nosuchfield` on a collection you can read returns
+ * exactly this, with `data` empty — no field named, no reason given).
+ */
+const UNPROCESSABLE = "Something went wrong while processing your request.";
+
+/** Whether the server refused to order these rows, as opposed to failing. */
+function sortRefused(error: unknown): boolean {
+  return pocketbaseMessage(error) === UNPROCESSABLE;
+}
+
+/** Newest first by `created`; `id` breaks a tie because it is time-ordered too. */
+function newestFirst(items: UnknownRecord[]): UnknownRecord[] {
+  return [...items].sort((a, b) => {
+    const at = parsePocketDate(text(a, "created"))?.getTime() ?? 0;
+    const bt = parsePocketDate(text(b, "created"))?.getTime() ?? 0;
+    return bt !== at ? bt - at : text(b, "id").localeCompare(text(a, "id"));
+  });
+}
+
 export async function listLicences(pb: PocketBase): Promise<UnknownRecord[]> {
   await ensureCollections(pb);
-  const list = await pb.collection(LICENCES_COLLECTION).getList<UnknownRecord>(1, 100, {
-    sort: "-created",
-  });
-  return list.items;
+  return listNewest(pb, LICENCES_COLLECTION, 1, 100);
 }
 
 export interface ActionEntry {
@@ -309,8 +371,5 @@ export async function recentActions(
   limit = 20,
 ): Promise<UnknownRecord[]> {
   await ensureCollections(pb);
-  const list = await pb.collection(ADMIN_ACTIONS_COLLECTION).getList<UnknownRecord>(1, limit, {
-    sort: "-created",
-  });
-  return list.items;
+  return listNewest(pb, ADMIN_ACTIONS_COLLECTION, 1, limit);
 }

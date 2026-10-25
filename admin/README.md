@@ -177,6 +177,13 @@ Leave every access rule blank on both — a blank rule means superusers only, wh
 expression such as `@request.auth.id != ""` would publish every licence key to anyone
 with the URL. Set `status` to `active` on issue, `revoked` on revoke.
 
+Reading them is deliberately forgiving. The panel asks for `sort=-created` and, if the
+server refuses, pays one more request for an unordered page and orders it here — a
+refused sort took the whole registry screen down once, and PocketBase reports it as the
+fixed sentence "Something went wrong while processing your request." with no field
+named. If a read still fails, that message says which collection to delete in the
+dashboard and reload; the panel recreates its own from the field lists above.
+
 ## Deploying
 
 ```bash
