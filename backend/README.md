@@ -67,8 +67,13 @@ docker compose up -d --build
 curl http://localhost:8000/health
 ```
 
-The API waits for MySQL to pass its health check and creates its schema on
-first start. MySQL data lives in the `mysql-data` volume; published app builds
+Networking is deliberately simple: a plain `depends_on` (start order only, not
+`condition: service_healthy`) and no database health check, because some
+platforms treat a database that is still starting as a failed dependency. Both
+containers use `restart: always`, and the API exits and retries until MySQL
+answers, then creates its tables on first start. MySQL's root password is
+generated inside the container, so only the application user's password is
+configured. MySQL data lives in the `mysql-data` volume; published app builds
 for `/api/v1/app/*` go in `releases/`, which is mounted at `/releases`.
 
 Two settings trip people up:

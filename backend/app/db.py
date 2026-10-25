@@ -464,18 +464,34 @@ def _ensure_licence_columns(conn: Any) -> None:
                     raise
 
 
+def _create_database_if_missing() -> None:
+    """Create the database only when the app user cannot open it yet.
+
+    Managed MySQL -- including the Docker entrypoint -- creates the database and
+    grants the app user rights on that database alone. ``CREATE DATABASE`` would
+    then be refused even though the database exists, so try connecting first and
+    only ask for the privilege when the schema is genuinely absent.
+    """
+    try:
+        with connection():
+            return
+    except pymysql.err.OperationalError as exc:
+        if not exc.args or exc.args[0] != 1049:  # unknown database
+            raise
+    with connection(with_database=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"CREATE DATABASE IF NOT EXISTS `{settings.mysql_database}` "
+                "DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+            )
+
+
 def ensure_schema() -> bool:
     """Create the database, tables and migrations. Returns True on success."""
     if not enabled():
         return False
     try:
-        # Create the database first, connecting without selecting one.
-        with connection(with_database=False) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"CREATE DATABASE IF NOT EXISTS `{settings.mysql_database}` "
-                    "DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-                )
+        _create_database_if_missing()
         with connection() as conn:
             with conn.cursor() as cur:
                 for statement in SCHEMA_STATEMENTS:

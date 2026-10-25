@@ -19,11 +19,13 @@ services:
     build:
       context: .
     image: kontaa-backend:latest
-    restart: unless-stopped
-    init: true
+    # Plain `depends_on`, not `condition: service_healthy`: platforms treat a
+    # database that is still starting as a failed dependency and skip the API.
+    # This only orders container starts; the API retries until MySQL answers.
     depends_on:
-      db:
-        condition: service_healthy
+      - db
+    restart: always
+    init: true
     environment:
       # `ENVIRONMENT`, not `APP_ENV`: pydantic-settings maps the field name.
       ENVIRONMENT: ${APP_ENV:-production}
@@ -69,28 +71,20 @@ services:
       - licence-data:/data
       - ./releases:/releases
 
+  # Kept deliberately plain: no healthcheck, no custom command, no required
+  # root-password interpolation. Platform compose runners reject or mis-parse
+  # those, and the entrypoint generates a root password nobody needs anyway.
   db:
     image: mysql:8.0
-    restart: unless-stopped
-    command:
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_unicode_ci
+    restart: always
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
       MYSQL_DATABASE: ${MYSQL_DATABASE:-rssms}
       MYSQL_USER: ${MYSQL_USER:-kontaa}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       TZ: ${TZ:-UTC}
     volumes:
       - mysql-data:/var/lib/mysql
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - mysqladmin ping --silent -h 127.0.0.1 -u root -p"$$MYSQL_ROOT_PASSWORD"
-      interval: 5s
-      timeout: 5s
-      retries: 30
-      start_period: 30s
 
 volumes:
   mysql-data:
