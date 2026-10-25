@@ -85,6 +85,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
   VerificationCodeTicket? _ticket;
   bool _sending = false;
   bool _verifying = false;
+  bool _sendFailed = false;
   int _cooldown = 0;
   String? _error;
 
@@ -92,11 +93,12 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
 
   /// Whether the caller can go on without a code.
   ///
-  /// Once a code has actually been emailed, entering it is the only way
-  /// forward: skipping would let an unconfirmed address through and defeat the
-  /// point of the prompt. The bypass exists solely for a server with no mail
-  /// relay, where no code was sent and blocking would make the app unusable.
-  bool get _canContinueWithoutCode => _ticket == null || !_ticket!.emailed;
+  /// Once a code request is on its way, entering it is the only way forward:
+  /// skipping would let an unconfirmed address through and defeat the point of
+  /// the prompt. The bypass appears only when the server could not send a code
+  /// at all, where blocking would make the app unusable.
+  bool get _canContinueWithoutCode =>
+      _sendFailed || (_ticket != null && !_ticket!.emailed);
 
   String get _secondaryLabel {
     if (_canContinueWithoutCode) {
@@ -122,6 +124,7 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
     if (_sending || _cooldown > 0) return;
     setState(() {
       _sending = true;
+      _sendFailed = false;
       _error = null;
     });
 
@@ -141,12 +144,14 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
       if (!mounted) return;
       setState(() {
         _sending = false;
+        _sendFailed = true;
         _error = error.message;
       });
     } on Object {
       if (!mounted) return;
       setState(() {
         _sending = false;
+        _sendFailed = true;
         _error = 'Could not ask the server for a code. Check the connection.';
       });
     }

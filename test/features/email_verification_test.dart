@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -109,6 +110,30 @@ class _FakeVerifier implements EmailVerifier {
   Future<void> markEmailVerifiedLocally(String email) async {
     verifiedEmails.add(email);
   }
+}
+
+/// Keeps the code request in flight until the test says otherwise.
+class _PendingVerifier implements EmailVerifier {
+  final Completer<VerificationCodeTicket> pending = Completer();
+
+  @override
+  Future<VerificationCodeTicket> requestVerificationCode({
+    required String email,
+    String purpose = 'verify_email',
+    String name = '',
+  }) => pending.future;
+
+  @override
+  Future<String?> verifyEmailCode({
+    required String email,
+    required String code,
+  }) async => null;
+
+  @override
+  Future<bool> isEmailVerifiedLocally(String email) async => false;
+
+  @override
+  Future<void> markEmailVerifiedLocally(String email) async {}
 }
 
 /// Opens the dialog and returns a getter for its result, which is only set
@@ -327,6 +352,42 @@ void main() {
 
     expect(result(), EmailVerificationResult.cancelled);
     expect(verifier.verifiedEmails, isEmpty);
+  });
+
+  testWidgets('no skip is offered while the code is being sent', (
+    tester,
+  ) async {
+    final verifier = _PendingVerifier();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showEmailVerificationDialog(
+                context,
+                accounts: verifier,
+                email: 'head@example.com',
+                purpose: EmailVerificationPurpose.verifyEmail,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Verify your email'), findsOneWidget);
+    expect(find.text('Continue without code'), findsNothing);
+    expect(find.text('Not now'), findsNothing);
+
+    verifier.pending.complete(
+      const VerificationCodeTicket(delivery: 'email', expiresInSeconds: 300),
+    );
+    await tester.pump();
   });
 
   testWidgets('a sign-in server with no mail relay can still be skipped', (
