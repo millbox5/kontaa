@@ -16,6 +16,7 @@ class CloudAccount {
     this.permissions = const {},
     this.mustChangePassword = false,
     this.status = '',
+    this.verified = false,
   });
 
   final String email;
@@ -42,6 +43,12 @@ class CloudAccount {
 
   /// PocketBase's account status (`active`, `pending`, `suspended`, `revoked`).
   final String status;
+
+  /// Whether PocketBase considers the address verified. The app additionally
+  /// asks for a code the first time an account signs in on an installation,
+  /// because a server-side flag alone cannot prove the person at the keyboard
+  /// can read that inbox.
+  final bool verified;
 
   factory CloudAccount.fromAuthResponse(
     Map<String, Object?> body, {
@@ -80,6 +87,7 @@ class CloudAccount {
       permissions: permissions,
       mustChangePassword: record['must_change_password'] == true,
       status: record['status']?.toString() ?? '',
+      verified: record['verified'] == true,
     );
   }
 }
@@ -187,8 +195,11 @@ class CloudAuthService {
       );
       final refreshed = body['token']?.toString() ?? '';
       return refreshed.isEmpty ? null : refreshed;
-    } on ServerException {
-      return null;
+    } on ServerException catch (error) {
+      // Only an explicit refusal means the session is dead. A 5xx is the
+      // server having a bad day, and must not throw a usable token away.
+      final code = error.code;
+      return code == 401 || code == 403 ? null : token;
     } on NetworkException {
       // Offline is not the same as expired: keep the existing token.
       return token;

@@ -16,7 +16,46 @@ own stock records; only creating and changing records needs an activated key.
 
 Then paste the key into the app under **Settings → Licence**.
 
-## How a key works
+## Two activation modes
+
+| Mode | What the school receives | When to use |
+| --- | --- | --- |
+| **Server-managed** (default for new installations) | A six-digit, single-use code per seat | The normal deployment. The server enforces seats and can revoke a device at its next check-in. |
+| **Offline Ed25519 key** (legacy) | One long signed key | Existing customers, demos, and schools with no reliable connection to the licence server. |
+
+### Server-managed licensing
+
+The admin panel asks the licensing authority for `N` codes when a licence is
+issued. Each code is shown **once**; the server stores only an HMAC-SHA256
+hash. The school types one code into the app, the server claims a seat, binds
+it to the machine fingerprint, and returns a short-lived Ed25519 token. The
+token is verified offline with the same public key the app already bundles.
+
+The app checks in every six hours (server policy). It may keep working for a
+48-hour grace window without a successful check-in. A revoked device, a
+suspended licence, or a hardware change that has not been approved stops
+writes at the next check-in. Time is anchored to the licence's `valid_from`:
+the server's clock is authoritative, and a local clock wound backwards is
+treated as tampering.
+
+The licensing API lives on the Python service:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/v1/licence/activate` | Claim a seat with a six-digit code. |
+| `POST` | `/api/v1/licence/heartbeat` | Rotate the token and refresh policy. |
+| `POST` | `/api/v1/admin/licences` | Issue a licence and return its codes. |
+| `POST` | `/api/v1/admin/licences/{id}/revoke` | Revoke the whole licence. |
+| `POST` | `/api/v1/admin/licences/{id}/devices/{device}/revoke` | Free one seat. |
+| `POST` | `/api/v1/admin/licences/{id}/codes/{code}/reissue` | Replace a lost code. |
+
+Admin calls require `X-Admin-Token: $LICENCE_ADMIN_TOKEN`. Production builds
+of the app must set `RSSMS_LICENCE_API_BASE_URL` to this service; PocketBase
+continues to serve auth and sync. The email-verification endpoints
+(`/api/v1/auth/request-verification`, `/api/v1/auth/verify-email`) live on the
+same Python service and use the same build setting.
+
+## How an offline key works
 
 A key is one long line you can copy and paste:
 
@@ -49,16 +88,19 @@ The signature is **Ed25519**, computed over every field except the signature
 itself. It is what makes the key trustworthy: changing any value — even
 raising `seats` — invalidates it immediately.
 
-## Offline by design
+## Offline keys by design
 
-Verification needs no server, no network and no phone-home. The app bundles
+This section describes the legacy Ed25519 key path. It is still supported and
+is what `rssms-license` mints. Verification needs no server, no network and no
+phone-home. The app bundles
 only the **public** key (`assets/keys/public.pem`), which can check a
 signature but can never produce one. A school in a building with no internet
 gets exactly the same experience as one with fibre.
 
-This also means there is no activation server to keep running, no licence
-server to go down, and no way for a network outage to lock a school out of
-its own records.
+For an offline key there is no activation server to keep running and no way
+for a network outage to lock a school out of its own records. A server-managed
+licence uses the same signature check, but adds seat enforcement and a
+heartbeat; its offline grace window is described above.
 
 ## The two keys
 

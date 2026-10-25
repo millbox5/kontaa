@@ -200,7 +200,7 @@ describe("issuing a key", () => {
       issueLicence({ ...base, schoolCode: "RS-1", seats: 0 }, vendor.privatePem),
     ).toThrow(LicenceSigningError);
     expect(() =>
-      issueLicence({ ...base, schoolCode: "RS-1", duration: "5s" }, vendor.privatePem),
+      issueLicence({ ...base, schoolCode: "RS-1", duration: "3d" }, vendor.privatePem),
     ).toThrow(LicenceSigningError);
     expect(() =>
       issueLicence(

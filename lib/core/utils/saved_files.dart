@@ -12,6 +12,36 @@ Future<Directory> savedFilesDirectory() async {
   return getApplicationSupportDirectory();
 }
 
+/// The folder the app itself writes downloads to.
+///
+/// Keeping app output in its own subfolder means the Files screen can list
+/// what Kontaa saved without showing the user's unrelated downloads.
+Future<Directory> appFilesDirectory() async {
+  final base = await savedFilesDirectory();
+  final directory = Directory('${base.path}${Platform.pathSeparator}Kontaa');
+  if (!await directory.exists()) {
+    await directory.create(recursive: true);
+  }
+  return directory;
+}
+
+/// Opens [path] in the platform's default application.
+///
+/// Best effort, for files the app cannot render itself (installers, archives).
+Future<void> openSavedFile(String path) async {
+  try {
+    if (Platform.isWindows) {
+      await Process.run('cmd', ['/c', 'start', '', path]);
+    } else if (Platform.isMacOS) {
+      await Process.run('open', [path]);
+    } else if (Platform.isLinux) {
+      await Process.run('xdg-open', [path]);
+    }
+  } catch (_) {
+    // Nothing opened; the caller still shows the file in the Files screen.
+  }
+}
+
 /// Opens the folder containing [path] with the file selected where the platform
 /// can do that.
 ///

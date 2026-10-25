@@ -23,7 +23,7 @@ class LocalDatabase {
   final String path;
   final bool logStatements;
 
-  static const int schemaVersion = 3;
+  static const int schemaVersion = 4;
 
   Database? _db;
   Future<Database>? _opening;

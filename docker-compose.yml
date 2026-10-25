@@ -1,0 +1,95 @@
+# Kontaa licence + sync backend.
+#
+#   cp deploy.env.example .env      # fill in the required values
+#   docker compose up -d --build
+#
+# Compose reads `.env` next to this file for the ${...} substitutions below.
+# Nothing secret is baked into the image; every value is supplied at runtime.
+#
+# Exposes the API on ${API_PORT:-8000}. Put a TLS terminator (the platform's
+# ingress, Caddy, nginx) in front of it and point the apps and the admin panel
+# at that HTTPS URL.
+
+name: kontaa-backend
+
+services:
+  api:
+    build:
+      context: ./backend
+    image: kontaa-backend:latest
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # `ENVIRONMENT`, not `APP_ENV`: pydantic-settings maps the field name.
+      ENVIRONMENT: ${APP_ENV:-production}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+
+      MYSQL_HOST: db
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${MYSQL_USER:-kontaa}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-rssms}
+
+      # Ed25519 private key, PEM text. The matching public key is bundled in
+      # the app as assets/keys/public.pem, so this must be the same pair.
+      LICENCE_SIGNING_KEY_PEM: ${LICENCE_SIGNING_KEY_PEM:?Set LICENCE_SIGNING_KEY_PEM in .env}
+      LICENCE_SIGNING_KID: ${LICENCE_SIGNING_KID:-kontaa-1}
+      LICENCE_CODE_PEPPER: ${LICENCE_CODE_PEPPER:?Set LICENCE_CODE_PEPPER in .env}
+      LICENCE_ADMIN_TOKEN: ${LICENCE_ADMIN_TOKEN:?Set LICENCE_ADMIN_TOKEN in .env}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+
+      LICENCE_REGISTRY: /data/licences.json
+      RELEASES_DIR: /releases
+      LICENCE_LEGACY_KEYS_ENABLED: ${LICENCE_LEGACY_KEYS_ENABLED:-true}
+      LICENCE_TOKEN_TTL_SECONDS: ${LICENCE_TOKEN_TTL_SECONDS:-194400}
+      LICENCE_HEARTBEAT_INTERVAL_SECONDS: ${LICENCE_HEARTBEAT_INTERVAL_SECONDS:-21600}
+      LICENCE_HEARTBEAT_GRACE_SECONDS: ${LICENCE_HEARTBEAT_GRACE_SECONDS:-172800}
+
+      # Empty SMTP_HOST writes sign-in and verification codes to the log, which
+      # is fine for a demo and wrong for real schools.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+
+      # Trust X-Forwarded-For only from the reverse proxy. Widen this to `*`
+      # when the container port is reachable only through the platform ingress.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      TZ: ${TZ:-UTC}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - licence-data:/data
+      - ./releases:/releases
+
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-rssms}
+      MYSQL_USER: ${MYSQL_USER:-kontaa}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping --silent -h 127.0.0.1 -u root -p"$$MYSQL_ROOT_PASSWORD"
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+volumes:
+  mysql-data:
+  licence-data:

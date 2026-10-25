@@ -11,6 +11,7 @@ import 'package:kontaa/features/common/illustration.dart';
 import 'package:kontaa/features/common/loaders.dart';
 import 'package:kontaa/features/common/skeleton.dart';
 import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/inventory/import/import_page.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:kontaa/features/sync/data_changes.dart';
@@ -83,9 +84,15 @@ class InventoryScreen extends ConsumerWidget {
         _Toolbar(
           canCreate: session.can('inventory.create'),
           onAdd: canAdd
-              ? (choice) => choice == _AddChoice.item
-                    ? _addItem(context, ref, snapshot.valueOrNull)
-                    : _manageCategories(context, ref)
+              ? (choice) => switch (choice) {
+                  _AddChoice.item => _addItem(
+                    context,
+                    ref,
+                    snapshot.valueOrNull,
+                  ),
+                  _AddChoice.importItems => _importItems(context, ref),
+                  _AddChoice.category => _manageCategories(context, ref),
+                }
               : null,
         ),
         Expanded(
@@ -173,6 +180,17 @@ class _ToolbarState extends ConsumerState<_Toolbar> {
                     ],
                   ),
                 ),
+              if (widget.canCreate)
+                const PopupMenuItem(
+                  value: _AddChoice.importItems,
+                  child: Row(
+                    children: [
+                      Icon(LucideIcons.upload, size: 18),
+                      SizedBox(width: 12),
+                      Text('Import from CSV / Excel'),
+                    ],
+                  ),
+                ),
               const PopupMenuItem(
                 value: _AddChoice.category,
                 child: Row(
@@ -191,7 +209,7 @@ class _ToolbarState extends ConsumerState<_Toolbar> {
   }
 }
 
-enum _AddChoice { item, category }
+enum _AddChoice { item, importItems, category }
 
 class _RegisterBody extends ConsumerWidget {
   const _RegisterBody({required this.data, required this.session});
@@ -228,10 +246,22 @@ class _RegisterBody extends ConsumerWidget {
         title: 'No items yet',
         message: 'Add a category, then add the items your school stocks.',
         action: session.can('inventory.create')
-            ? FilledButton.icon(
-                onPressed: () => _addItem(context, ref, data),
-                icon: const Icon(LucideIcons.plus),
-                label: const Text('Add an item'),
+            ? Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => _addItem(context, ref, data),
+                    icon: const Icon(LucideIcons.plus),
+                    label: const Text('Add an item'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _importItems(context, ref),
+                    icon: const Icon(LucideIcons.upload),
+                    label: const Text('Import items'),
+                  ),
+                ],
               )
             : null,
       );
@@ -862,6 +892,16 @@ Future<void> _updateStock(
     ref.read(syncCoordinatorProvider).triggerAutoSync();
     _say(context, 'Stock updated for ${item.name}.');
   }
+}
+
+Future<void> _importItems(BuildContext context, WidgetRef ref) async {
+  if (!ensureLicenceWritable(context, ref)) return;
+  await Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => const ItemImportPage()));
+  if (!context.mounted) return;
+  ref.invalidate(inventoryProvider);
+  ref.invalidate(dashboardProvider);
 }
 
 Future<void> _manageCategories(BuildContext context, WidgetRef ref) async {

@@ -12,7 +12,9 @@ router = APIRouter(tags=["sync"])
 
 @router.post("/api/v1/sync/push", response_model=WpSyncPushResponse)
 def sync_push(body: WpSyncPushBody) -> WpSyncPushResponse:
-    results = upsert_pushed_records(body.installId, body.records)
+    results = upsert_pushed_records(
+        body.installId, body.records, school_code=body.schoolCode
+    )
     return WpSyncPushResponse(results=results)
 
 
@@ -22,6 +24,7 @@ def sync_pull(
     limit: int = Query(default=500, ge=1, le=5000),
     since: str | None = Query(default=None, alias="since"),
     entities: str | None = Query(default=None, alias="entities"),
+    school_code: str | None = Query(default=None, alias="schoolCode"),
 ) -> WpSyncPullResponse:
     from datetime import datetime
 
@@ -41,5 +44,6 @@ def sync_pull(
         limit=limit,
         since=since_dt,
         entities=",".join(entity_list) if entity_list else None,
+        schoolCode=school_code,
     )
     return pull_changes(query)

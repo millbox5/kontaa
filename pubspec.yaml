@@ -71,6 +71,9 @@ dependencies:
   # Android and iOS take SQLite from the platform through this plugin; desktop
   # and tests use sqflite_common_ffi instead. See LocalDatabase.
   sqflite: ^2.4.5
+  csv: ^8.0.0
+  archive: ^4.5.2
+  xml: ^7.0.1
 
 dev_dependencies:
   flutter_test:

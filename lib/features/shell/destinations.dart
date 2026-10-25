@@ -22,6 +22,7 @@ enum ShellDestination {
   suppliers('Suppliers', LucideIcons.store, 'suppliers.view'),
   requisitions('Requisitions', LucideIcons.fileText, 'requisitions.view'),
   reports('Reports', LucideIcons.chartBar, 'reports.view'),
+  files('Files', LucideIcons.folderOpen, 'dashboard.view'),
   users('Users & roles', LucideIcons.users, 'users.view'),
   licence('Licence', LucideIcons.shieldCheck, 'licence.view'),
   settings('Settings', LucideIcons.slidersHorizontal, 'settings.view'),

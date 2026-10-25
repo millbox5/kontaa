@@ -58,6 +58,8 @@ documents the same list.
 | `KONTAA_LICENCE_KEY_PEM` | to issue | Private key inline. Preferred in production — nothing on disk to leak into an image. |
 | `KONTAA_LICENCE_KEY_PATH` | to issue | Private key on disk. Dev default `../tools/rssms-license/keys/private.pem`. |
 | `KONTAA_LICENCE_PUBLIC_KEY_PEM` / `KONTAA_LICENCE_PUBLIC_KEY_PATH` | to verify | The public half the app ships, used to answer "will this key activate?". |
+| `LICENCE_SERVER_URL` | no | FastAPI licensing service. When set, issuing creates server-managed six-digit codes instead of a local key. |
+| `LICENCE_ADMIN_TOKEN` | with server | Shared secret sent as `X-Admin-Token` to the licensing service. |
 | `ADMIN_INSECURE_COOKIES` | no | `1` drops the cookie `Secure` flag. Only for a plain-HTTP deployment on a trusted segment; see Deploying. |
 
 The standalone server (`node server.js`) does **not** read `.env` files — that is a
@@ -66,12 +68,13 @@ environment variables.
 
 ## What the panel does
 
-**Licences** (`/licences`) — mint a key for a school (plan, seats, term, issued-to,
-notes, optional machine binding), read back the registry, copy or download the key,
-and verify a key a school is holding against the app's own public key. Revoking sets
-a status and a reason in the registry so support can explain a failed activation. It
-is **bookkeeping, not a kill switch**: enforcement is the app's clock and its
-signature check, and the screen says so rather than pretending otherwise.
+**Licences** (`/licences`) — issue a licence for a school (plan, seats, term,
+issued-to, notes, optional machine binding). With `LICENCE_SERVER_URL` set this
+creates single-use six-digit codes on the FastAPI licensing service and lists the
+server's licences, seats, codes and devices; without it the panel mints a local
+offline key. Operators can revoke a licence, revoke one device to free a seat,
+suspend/resume, extend, and reissue or revoke codes. Every server action is
+recorded in the licensing audit trail.
 
 **Schools** (`/schools`) — the tenant rows and their details, including the logo path
 the branded need-list PDF uses.

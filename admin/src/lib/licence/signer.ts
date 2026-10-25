@@ -167,6 +167,10 @@ export interface DurationPreset {
 }
 
 export const DURATION_PRESETS = [
+  { id: "30s", label: "30 seconds", seconds: 30, unit: "s", amount: 30 },
+  { id: "5m", label: "5 minutes", seconds: 5 * 60, unit: "m", amount: 5 },
+  { id: "30m", label: "30 minutes", seconds: 30 * 60, unit: "m", amount: 30 },
+  { id: "1h", label: "1 hour", seconds: 3600, unit: "h", amount: 1 },
   { id: "90d", label: "90 days", seconds: 90 * DAY_SECONDS, unit: "d", amount: 90 },
   { id: "180d", label: "180 days", seconds: 180 * DAY_SECONDS, unit: "d", amount: 180 },
   { id: "1y", label: "1 year", seconds: YEAR_SECONDS, unit: "y", amount: 1 },

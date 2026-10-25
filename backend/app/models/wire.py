@@ -33,6 +33,9 @@ class WpSyncPushBody(BaseModel):
     protocolVersion: int
     appVersion: str
     records: list[WpSyncRecord]
+    # The tenant the app is working in. Optional so older clients keep the
+    # shared-cloud behaviour; when present, users and roles are scoped to it.
+    schoolCode: str | None = None
 
 
 class WpPushResult(BaseModel):
@@ -54,6 +57,7 @@ class WpSyncPullQuery(BaseModel):
     limit: int = Field(default=500, ge=1, le=5000)
     since: datetime | None = None
     entities: str | None = Field(default=None, serialization_alias="entities")
+    schoolCode: str | None = None
 
 
 class WpSyncPullResponse(BaseModel):
@@ -105,3 +109,71 @@ class WpUpdateInfoResponse(BaseModel):
     publishedAt: str | None = None
     notes: str | None = None
     message: str = ""
+
+
+# ------------------------------------------------------- server licensing
+
+
+class WpLicenceActivateBody(BaseModel):
+    code: str
+    deviceFingerprint: str
+    machineId: str = ""
+    deviceName: str = ""
+    installId: str = ""
+    appVersion: str = ""
+
+
+class WpLicenceHeartbeatBody(BaseModel):
+    refreshToken: str
+    deviceFingerprint: str
+    machineId: str = ""
+    appVersion: str = ""
+
+
+class WpLicenceSessionResponse(BaseModel):
+    accepted: bool
+    message: str = ""
+    error: str | None = None
+    token: str | None = None
+    refreshToken: str | None = None
+    tokenExpiresAt: datetime | None = None
+    serverTime: datetime | None = None
+    heartbeatIntervalSeconds: int | None = None
+    heartbeatGraceSeconds: int | None = None
+    licence: dict[str, Any] | None = None
+
+
+class WpLicenceIssueBody(BaseModel):
+    schoolCode: str
+    schoolName: str
+    plan: Literal["basic", "standard", "premium"] = "standard"
+    seats: int = Field(default=1, ge=1, le=500)
+    issuedTo: str = ""
+    notes: str = ""
+    validFrom: datetime | None = None
+    validUntil: datetime | None = None
+    durationDays: int | None = Field(default=None, ge=1, le=36500)
+    # Demo terms: the admin panel offers seconds and minutes, which whole days
+    # cannot express. Takes precedence over durationDays when both are sent.
+    durationSeconds: int | None = Field(default=None, ge=1, le=31536000)
+
+
+class WpLicenceExtendBody(BaseModel):
+    expiresAt: datetime
+
+
+class WpLicenceReasonBody(BaseModel):
+    reason: str = ""
+
+
+class WpLicenceDeviceBody(BaseModel):
+    deviceId: str
+
+
+class WpLicenceCodeBody(BaseModel):
+    codeId: str
+
+
+class WpLicenceIssueResponse(BaseModel):
+    licence: dict[str, Any]
+    codes: list[dict[str, Any]] = Field(default_factory=list)

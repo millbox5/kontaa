@@ -132,6 +132,36 @@ class SyncDao {
   Future<void> setPullCursor(String cursor) =>
       putMeta('sync.pull_cursor', cursor);
 
+  /// Drops the cursor so the next pull starts from the beginning. Used when
+  /// the account/role tenant changes and the local mirror must be rebuilt.
+  Future<void> clearPullCursor() async {
+    final handle = await _handle;
+    await handle.delete(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['sync.pull_cursor'],
+    );
+  }
+
+  /// Removes accounts that were pulled from the shared cloud but carry no
+  /// device password. They belong to another school; the scoped pull will
+  /// bring back the current school's accounts, password hashes intact.
+  ///
+  /// [keepEmail] is the signed-in account and is never removed, so an admin
+  /// cannot lock themselves out during the migration.
+  Future<int> prunePulledUsers({required String keepEmail}) async {
+    final handle = await _handle;
+    final email = keepEmail.trim().toLowerCase();
+    if (email.isEmpty) return 0;
+    return handle.delete(
+      'users',
+      where:
+          "(password_hash IS NULL OR password_hash = '') "
+          'AND lower(username) != ? AND lower(email) != ?',
+      whereArgs: [email, email],
+    );
+  }
+
   // ---------------------------------------------------------------- helpers
 
   static String _encode(Map<String, Object?> payload) => jsonEncode(payload);

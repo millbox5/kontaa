@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:kontaa/core/config/env.dart';
+import 'package:kontaa/core/errors/exceptions.dart';
 import 'package:kontaa/core/logging/app_logger.dart';
 import 'package:kontaa/core/network/dio_client.dart';
 import 'package:kontaa/core/security/password_hasher.dart';
@@ -14,22 +16,67 @@ import 'package:kontaa/services/auth/auth_service.dart';
 import 'package:kontaa/services/auth/auth_tokens.dart';
 import 'package:kontaa/services/auth/cloud_auth_service.dart';
 
+/// What the verification service said after a code was requested.
+class VerificationCodeTicket {
+  const VerificationCodeTicket({
+    required this.delivery,
+    required this.expiresInSeconds,
+    this.message = '',
+    this.devCode,
+  });
+
+  /// `email` when the message really went out, `console` when the server only
+  /// logged it (a development server with no SMTP relay).
+  final String delivery;
+  final int expiresInSeconds;
+  final String message;
+
+  /// Present only on a non-production server with no mail relay, so a local
+  /// test can finish the flow. Never set by a production deployment.
+  final String? devCode;
+
+  bool get emailed => delivery == 'email';
+}
+
+/// The verification calls the sign-in and staff screens need.
+///
+/// Kept separate from [CloudAccountRepository] so the dialogs that drive the
+/// flow can be tested without a database or an HTTP client.
+abstract interface class EmailVerifier {
+  Future<bool> isEmailVerifiedLocally(String email);
+
+  Future<void> markEmailVerifiedLocally(String email);
+
+  Future<VerificationCodeTicket> requestVerificationCode({
+    required String email,
+    String purpose = 'verify_email',
+    String name = '',
+  });
+
+  Future<String?> verifyEmailCode({
+    required String email,
+    required String code,
+  });
+}
+
 /// Bridges the PocketBase account and the local one.
 ///
 /// A user signs in once against PocketBase, the account is written into the
 /// local database, and the session is cached so the next launch can sign the
 /// same person in with no network at all. The cached bearer token is what the
 /// sync engine presents to PocketBase.
-class CloudAccountRepository {
+class CloudAccountRepository implements EmailVerifier {
   CloudAccountRepository({
     required this.data,
     required this.dio,
     required this.auth,
+    this.config = const AppConfig(),
   });
 
   final AppData data;
   final DioClient dio;
   final CloudAuthService auth;
+  final AppConfig config;
 
   /// The base URL the DioClient uses; exposed so callers can derive auth-only
   /// endpoint URLs from the same configured base.
@@ -118,7 +165,13 @@ class CloudAccountRepository {
     if (token == null || token.trim().isEmpty) return false;
     try {
       final refreshed = await auth.refresh(token);
-      if (refreshed == null) return false;
+      if (refreshed == null) {
+        // The server refused the token outright. Keeping it would leave every
+        // sync answering 401 while the app still looked signed in, so the
+        // cloud half of the session goes; the person stays signed in locally.
+        await _forgetCloudSession();
+        return false;
+      }
       if (refreshed != token) {
         await data.school.putSetting(AuthStorageKeys.token, refreshed);
       }
@@ -126,6 +179,17 @@ class CloudAccountRepository {
     } on Object {
       return true;
     }
+  }
+
+  /// Forgets the PocketBase token and the server ids that came with it.
+  ///
+  /// The cached email is kept on purpose: it is what [restore] uses to open
+  /// the app offline, so the person stays signed in on this device and only
+  /// has to sign in again to reach the server.
+  Future<void> _forgetCloudSession() async {
+    await data.school.removeSetting(AuthStorageKeys.token);
+    await data.school.removeSetting(AuthStorageKeys.userId);
+    await data.school.removeSetting(AuthStorageKeys.schoolId);
   }
 
   /// Confirms that the currently cached cloud identity still matches the
@@ -156,6 +220,103 @@ class CloudAccountRepository {
     return token != null && token.trim().isNotEmpty;
   }
 
+  // ------------------------------------------------------- email verification
+
+  String _verifiedKey(String email) =>
+      '${AuthStorageKeys.emailVerifiedPrefix}${email.trim().toLowerCase()}';
+
+  /// Whether this address already passed the code check on this installation.
+  ///
+  /// The flag is per address rather than per session: signing out and back in
+  /// should not send a second code, but a different person on the same machine
+  /// still has to prove they can read their inbox.
+  @override
+  Future<bool> isEmailVerifiedLocally(String email) async {
+    if (email.trim().isEmpty) return true;
+    return (await data.school.setting(_verifiedKey(email))) == '1';
+  }
+
+  @override
+  Future<void> markEmailVerifiedLocally(String email) async {
+    if (email.trim().isEmpty) return;
+    await data.school.putSetting(_verifiedKey(email), '1');
+  }
+
+  /// Asks the verification service to email a six-digit code.
+  ///
+  /// The account service lives on the Python backend, not PocketBase, so the
+  /// request uses [AppConfig.verificationApiBaseUrl] rather than [baseUrl].
+  /// A release build that never configured that URL has no verification
+  /// service; sending the request to PocketBase would only produce a 404.
+  @override
+  Future<VerificationCodeTicket> requestVerificationCode({
+    required String email,
+    String purpose = 'verify_email',
+    String name = '',
+  }) async {
+    final service = config.verificationApiBaseUrl;
+    if (service == null) {
+      throw const ServerException('This build has no email verification service '
+          'configured. Ask your administrator to point the app at the Kontaa '
+          'verification server.');
+    }
+
+    final address = email.trim().toLowerCase();
+    try {
+      final body = await dio.postJson(
+        '$service/api/v1/auth/request-verification',
+        {'email': address, 'purpose': purpose, 'name': name.trim()},
+      );
+      return VerificationCodeTicket(
+        delivery: body['delivery']?.toString() ?? 'email',
+        expiresInSeconds: (body['expiresInSeconds'] as num?)?.toInt() ?? 300,
+        message: body['message']?.toString() ?? '',
+        devCode: body['devCode']?.toString(),
+      );
+    } on ServerException catch (error) {
+      if (error.code == 404) {
+        throw const ServerException(
+          'This server cannot send verification emails yet. Ask your '
+          'administrator to update it.',
+          404,
+        );
+      }
+      throw ServerException(_friendlyAuthError(error), error.code);
+    } on Object catch (error) {
+      throw ServerException(_friendlyAuthError(error));
+    }
+  }
+
+  /// Checks a code. Returns null when it was accepted, otherwise the reason.
+  @override
+  Future<String?> verifyEmailCode({
+    required String email,
+    required String code,
+  }) async {
+    final service = config.verificationApiBaseUrl;
+    if (service == null) {
+      return 'This build has no email verification service configured.';
+    }
+
+    final address = email.trim().toLowerCase();
+    try {
+      final body = await dio.postJson(
+        '${config.verificationApiBaseUrl}/api/v1/auth/verify-email',
+        {'email': address, 'code': code.trim()},
+      );
+      if (body['verified'] == true) return null;
+      final message = body['message']?.toString() ?? '';
+      return message.isEmpty ? 'That code is not correct.' : message;
+    } on ServerException catch (error) {
+      if (error.code == 404) {
+        return 'This server cannot check email codes yet.';
+      }
+      return _friendlyAuthError(error);
+    } on Object catch (error) {
+      return _friendlyAuthError(error);
+    }
+  }
+
   /// Creates a staff account in PocketBase and mirrors it locally.
   ///
   /// Requires a signed-in school account. Returns a human-readable error when
@@ -172,6 +333,15 @@ class CloudAccountRepository {
       return 'Sign in with the school account before adding staff.';
     }
 
+    // A PocketBase user with no school is refused at sign-in, so the staff
+    // account must be linked to this school as it is created. The value is the
+    // school record id from the administrator's own sign-in response.
+    final schoolId =
+        (await data.school.setting(AuthStorageKeys.schoolId))?.trim() ?? '';
+    if (schoolId.isEmpty) {
+      return 'Sign in with the school account again before adding staff.';
+    }
+
     final role =
         await data.roles.findByCode(roleCode) ??
         await data.roles.findByCode(UserRoleCode.viewer.storageKey);
@@ -185,6 +355,7 @@ class CloudAccountRepository {
           'password': password,
           'passwordConfirm': password,
           'username': username.trim().toLowerCase(),
+          'school': schoolId,
           'full_name': fullName.trim(),
           'name': fullName.trim(),
           'role': roleCode,
@@ -236,6 +407,15 @@ class CloudAccountRepository {
       }
 
       return null;
+    } on ServerException catch (error) {
+      // PocketBase answers 404 when a collection rule refuses the write, which
+      // reads like a broken URL to the person filling in the form.
+      if (error.code == 404) {
+        return 'The school server would not accept a new account for this '
+            'school. Sign out and sign in with the school account again, then '
+            'retry.';
+      }
+      return _friendlyAuthError(error);
     } on Object catch (error) {
       return _friendlyAuthError(error);
     }
@@ -482,7 +662,10 @@ class CloudAccountRepository {
       value is String ? DateTime.tryParse(value.replaceFirst(' ', 'T')) : null;
 
   static String _friendlyAuthError(Object error) {
-    final text = error.toString();
+    // A typed exception already carries a sentence meant for the user; its
+    // `toString` adds a class name and status code that must not leak into the
+    // dialog or the snackbar.
+    final text = error is AppException ? error.message : error.toString();
     if (text.contains('Failed to authenticate') ||
         text.contains('Wrong email or password')) {
       return 'Wrong email or password.';

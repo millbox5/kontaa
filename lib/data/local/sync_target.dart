@@ -20,6 +20,12 @@ abstract class SyncTarget {
   /// Confirms the server accepted a record.
   Future<void> markSynced(String id, {int? remoteId});
 
+  /// Sends an already-stored record back through the outbox.
+  ///
+  /// Returns false when the row no longer exists locally. Used when the server
+  /// rejects a child because its parent never reached the server.
+  Future<bool> enqueueForSync(String id);
+
   /// Overwrites the local row with the server's copy.
   Future<void> applyRemote(
     Map<String, Object?> row, {

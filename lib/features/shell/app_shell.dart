@@ -16,6 +16,7 @@ import 'package:kontaa/features/auth/sign_in_screen.dart';
 import 'package:kontaa/features/common/app_background.dart';
 import 'package:kontaa/features/common/pattern_top_bar.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
+import 'package:kontaa/features/files/files_screen.dart';
 import 'package:kontaa/features/inventory/inventory_screen.dart';
 import 'package:kontaa/features/licence/licence_screen.dart';
 import 'package:kontaa/features/movements/movements_screen.dart';
@@ -50,11 +51,18 @@ class _AppShellState extends ConsumerState<AppShell> {
   bool _booting = true;
   String? _startupError;
   String? _fatalError;
+  Timer? _licenceTimer;
 
   @override
   void initState() {
     super.initState();
     _boot();
+  }
+
+  @override
+  void dispose() {
+    _licenceTimer?.cancel();
+    super.dispose();
   }
 
   /// Runs the startup probe, then always leaves the splash screen.
@@ -69,7 +77,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     try {
       final data = await ref
           .read(appDataProvider.future)
-          .timeout(const Duration(seconds: 8));
+          .timeout(
+            const Duration(seconds: AppConstants.databaseOpenTimeoutSeconds),
+          );
       final school = await data.school.current();
       if (mounted) ref.read(schoolProvider.notifier).state = school;
 
@@ -107,6 +117,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     });
 
     if (fatalError == null) {
+      _licenceTimer = Timer.periodic(
+        const Duration(seconds: AppConstants.licenceHeartbeatCheckSeconds),
+        (_) => _heartbeat(),
+      );
       ref.read(syncCoordinatorProvider);
       // Realtime only speaks when a cloud session exists; start() checks that
       // itself and stays silent otherwise. The periodic sync is unaffected.
@@ -135,12 +149,27 @@ class _AppShellState extends ConsumerState<AppShell> {
     try {
       final licence = await ref.read(licenceStateProvider.future);
       if (mounted) ref.read(sessionProvider.notifier).applyLicence(licence);
+      unawaited(_heartbeat());
     } catch (e, stack) {
       AppLogger.warning(
         'Licence evaluation failed',
         error: e,
         stackTrace: stack,
       );
+    }
+  }
+
+  /// Checks in with the licensing authority when a heartbeat is due.
+  ///
+  /// A network failure is silent: the offline grace window keeps the school
+  /// working. A positive refusal is applied immediately.
+  Future<void> _heartbeat() async {
+    try {
+      final service = await ref.read(licenceServiceProvider.future);
+      final state = await service.heartbeat();
+      if (mounted) ref.read(sessionProvider.notifier).applyLicence(state);
+    } catch (e, stack) {
+      AppLogger.debug('Licence heartbeat skipped: $e', stackTrace: stack);
     }
   }
 
@@ -255,6 +284,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         ShellDestination.suppliers => const SuppliersScreen(),
         ShellDestination.requisitions => const RequisitionsScreen(),
         ShellDestination.reports => const ReportsScreen(),
+        ShellDestination.files => const FilesScreen(),
         ShellDestination.users => const UsersScreen(),
         ShellDestination.licence => const LicenceScreen(),
         ShellDestination.settings => const SettingsScreen(),

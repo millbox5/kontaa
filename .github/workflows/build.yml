@@ -35,6 +35,10 @@ env:
   # Point a build at a specific server with a repository variable; leave unset
   # to use the production URL baked into the app.
   API_BASE_URL: ${{ vars.RSSMS_API_BASE_URL }}
+  # The Python licensing authority. Required for six-digit activation and for
+  # email verification in release builds; when unset, licensing falls back to
+  # API_BASE_URL but verification is left off rather than sent to PocketBase.
+  LICENCE_API_BASE_URL: ${{ vars.RSSMS_LICENCE_API_BASE_URL }}
 
 jobs:
   verify:
@@ -100,7 +104,8 @@ jobs:
             --build-number="$APP_BUILD_NUMBER" \
             --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
-            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
+            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}" \
+            --dart-define=RSSMS_LICENCE_API_BASE_URL="${LICENCE_API_BASE_URL}"
 
       - name: Package
         run: |
@@ -143,7 +148,8 @@ jobs:
             --build-number="$APP_BUILD_NUMBER" \
             --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
-            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
+            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}" \
+            --dart-define=RSSMS_LICENCE_API_BASE_URL="${LICENCE_API_BASE_URL}"
 
       - name: Package
         shell: pwsh
@@ -233,7 +239,8 @@ jobs:
             --build-number="$APP_BUILD_NUMBER" \
             --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
-            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
+            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}" \
+            --dart-define=RSSMS_LICENCE_API_BASE_URL="${LICENCE_API_BASE_URL}"
           cp build/app/outputs/flutter-apk/app-release.apk kontaa-android.apk
 
       - name: Build AAB
@@ -243,7 +250,8 @@ jobs:
             --build-number="$APP_BUILD_NUMBER" \
             --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
-            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}"
+            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}" \
+            --dart-define=RSSMS_LICENCE_API_BASE_URL="${LICENCE_API_BASE_URL}"
           cp build/app/outputs/bundle/release/app-release.aab kontaa-android.aab
 
       - name: Upload APK

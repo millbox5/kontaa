@@ -1,9 +1,12 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kontaa/core/logging/app_logger.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/core/utils/saved_files.dart';
+import 'package:kontaa/features/common/file_view_pages.dart';
 import 'package:kontaa/features/common/loaders.dart';
 import 'package:kontaa/features/common/ui.dart';
 import 'package:kontaa/features/needs/need_list_draft.dart';
@@ -273,16 +276,52 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
   Future<void> _preview() => _guard(() async {
     final document = await _document();
     if (document == null || !mounted) return;
+
+    if (!await _canPreview()) {
+      if (mounted) {
+        _say(
+          'PDF preview is not available in this build. Use Save PDF instead.',
+        );
+      }
+      return;
+    }
+
+    final Uint8List bytes;
+    try {
+      bytes = await _pdf.build(document);
+    } on Object catch (error, stack) {
+      AppLogger.error(
+        'Need list PDF preview failed',
+        error: error,
+        stackTrace: stack,
+      );
+      if (mounted) _say('Could not build the PDF: $error');
+      return;
+    }
+    if (!mounted) return;
+
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => _PdfPreviewPage(
+        builder: (_) => PdfViewPage(
           title: document.documentNo,
-          pdf: _pdf,
-          document: document,
+          bytes: bytes,
+          fileName: _fileName(document),
         ),
       ),
     );
   });
+
+  /// The printing plugin rasterizes the PDF for the preview. A build that
+  /// shipped without it (or a web build without pdf.js) cannot show pages, so
+  /// say that plainly instead of leaving an endless spinner.
+  Future<bool> _canPreview() async {
+    try {
+      return (await Printing.info()).canRaster;
+    } on Object catch (error) {
+      AppLogger.warning('PDF preview is unavailable: $error');
+      return false;
+    }
+  }
 
   Future<void> _saveFile() => _guard(() async {
     final document = await _document();
@@ -290,7 +329,7 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
 
     final path = await withBusyOverlay(context, () async {
       final bytes = await _pdf.build(document);
-      final directory = await savedFilesDirectory();
+      final directory = await appFilesDirectory();
       final file = File(
         '${directory.path}${Platform.pathSeparator}${_fileName(document)}',
       );
@@ -565,32 +604,6 @@ class _AddItemSearch extends StatelessWidget {
             onTap: () => onPick(candidate),
           ),
       ],
-    );
-  }
-}
-
-class _PdfPreviewPage extends StatelessWidget {
-  const _PdfPreviewPage({
-    required this.title,
-    required this.pdf,
-    required this.document,
-  });
-
-  final String title;
-  final NeedListPdfBuilder pdf;
-  final NeedListDocument document;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: PdfPreview(
-        build: (_) => pdf.build(document),
-        canChangePageFormat: false,
-        canChangeOrientation: false,
-        canDebug: false,
-        pdfFileName: 'need-list-$title.pdf',
-      ),
     );
   }
 }

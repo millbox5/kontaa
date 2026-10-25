@@ -3,11 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 
 import '../../core/logging/app_logger.dart';
+import '../../core/network/dio_client.dart';
+import '../../core/storage/secure_storage.dart';
 import '../../domain/models/licence.dart';
 import 'licence_codec.dart';
 import 'licence_evaluator.dart';
 import 'licence_service.dart';
 import 'offline_licence.dart';
+import 'server_licence_api.dart';
+import 'server_licence_runtime.dart';
+import 'server_licence_token.dart';
 
 /// Path of the bundled Ed25519 public key, inside the app's asset bundle.
 const String licencePublicKeyAsset = 'assets/keys/public.pem';
@@ -38,6 +43,45 @@ final offlineLicenceCodecProvider = FutureProvider<OfflineLicenceCodec?>((
   }
 });
 
+/// Secure storage for server-licence tokens and clock checkpoints.
+final licenceSecureStorageProvider = Provider<LicenceSecretStore>((ref) {
+  return SecureStorageSecretStore(storage: SecureStorage());
+});
+
+/// HTTP client pointed at the licensing authority, not the sync backend.
+final serverLicenceApiProvider = Provider<ServerLicenceApi>((ref) {
+  final config = ref.watch(appConfigProvider);
+  return ServerLicenceApi(
+    client: DioClient(
+      config: config.copyWith(apiBaseUrlOverride: config.licenceApiBaseUrl),
+    ),
+  );
+});
+
+/// Verifies server tokens with the same bundled public key as offline keys.
+final serverLicenceTokenCodecProvider =
+    FutureProvider<ServerLicenceTokenCodec?>((ref) async {
+      final offline = await ref.watch(offlineLicenceCodecProvider.future);
+      if (offline == null) return null;
+      return ServerLicenceTokenCodec(publicKeyPem: offline.publicKeyPem);
+    });
+
+/// Server-managed activation, heartbeat and offline guard.
+final serverLicenceRuntimeProvider = FutureProvider<ServerLicenceRuntime?>((
+  ref,
+) async {
+  final codec = await ref.watch(serverLicenceTokenCodecProvider.future);
+  if (codec == null) return null;
+  final data = await ref.watch(appDataProvider.future);
+  return ServerLicenceRuntime(
+    licences: data.licences,
+    school: data.school,
+    api: ref.watch(serverLicenceApiProvider),
+    codec: codec,
+    secrets: ref.watch(licenceSecureStorageProvider),
+  );
+});
+
 /// Activation, storage and evaluation of the installed licence.
 final licenceServiceProvider = FutureProvider<LicenceService>((ref) async {
   final data = await ref.watch(appDataProvider.future);
@@ -48,6 +92,7 @@ final licenceServiceProvider = FutureProvider<LicenceService>((ref) async {
     offlineCodec: await ref.watch(offlineLicenceCodecProvider.future),
     hmacEnabled: ref.watch(_hmacEnabledProvider),
     evaluator: const LicenceEvaluator(),
+    serverRuntime: await ref.watch(serverLicenceRuntimeProvider.future),
   );
 });
 

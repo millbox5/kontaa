@@ -108,7 +108,9 @@ def _conflict(
 
 
 def upsert_pushed_records(
-    install_id: str, records: list[WpSyncRecord]
+    install_id: str,
+    records: list[WpSyncRecord],
+    school_code: str | None = None,
 ) -> list[WpPushResult]:
     """Apply pushed records in MySQL and return a verdict for each.
 
@@ -117,14 +119,16 @@ def upsert_pushed_records(
     """
     _require_db("saving synced records")
     try:
-        return _upsert_db(install_id, records)
+        return _upsert_db(install_id, records, school_code=school_code)
     except HTTPException:
         raise
     except Exception as exc:  # pragma: no cover - network errors
         raise _db_unavailable("saving synced records", exc) from exc
 
 
-def _mirror_record(install_id: str, record: WpSyncRecord) -> None:
+def _mirror_record(
+    install_id: str, record: WpSyncRecord, school_code: str | None = None
+) -> None:
     """Keep the readable tables (schools, users) in step with pushed data.
 
     ``sync_records`` stays the generic sync log, but these two entities also
@@ -149,17 +153,21 @@ def _mirror_record(install_id: str, record: WpSyncRecord) -> None:
             payload = dict(record.payload or {})
             payload.setdefault("id", record.id)
             if str(payload.get("email") or "").strip():
-                db.upsert_user(install_id, payload)
+                db.upsert_user(install_id, payload, school_code=school_code)
     except Exception as exc:  # pragma: no cover - network errors
         log.warning("MySQL mirror for %s failed: %s", record.entity, exc)
 
 
-def _upsert_db(install_id: str, records: list[WpSyncRecord]) -> list[WpPushResult]:
+def _upsert_db(
+    install_id: str,
+    records: list[WpSyncRecord],
+    school_code: str | None = None,
+) -> list[WpPushResult]:
     results: list[WpPushResult] = []
     for record in records:
         existing = db.find_record(record.entity, record.id)
 
-        _mirror_record(install_id, record)
+        _mirror_record(install_id, record, school_code=school_code)
 
         if existing is None:
             # A delete of something that never arrived is idempotent.
@@ -171,6 +179,7 @@ def _upsert_db(install_id: str, records: list[WpSyncRecord]) -> list[WpPushResul
                     operation=record.operation,
                     queued_at=record.queuedAt,
                     payload=record.payload,
+                    school_code=school_code,
                 )
             else:
                 rid = db.remote_id(record.entity, record.id)
@@ -194,6 +203,7 @@ def _upsert_db(install_id: str, records: list[WpSyncRecord]) -> list[WpPushResul
                     operation=record.operation,
                     queued_at=record.queuedAt,
                     payload=record.payload,
+                    school_code=school_code,
                 )
                 results.append(_accepted(record, rid))
             else:
@@ -212,10 +222,11 @@ def _upsert_db(install_id: str, records: list[WpSyncRecord]) -> list[WpPushResul
 
 
 def pull_changes(query: WpSyncPullQuery) -> WpPullResponse:
-    """Return every record changed since `since` — the shared cloud view.
+    """Return records changed since `since`.
 
-    Every installation pulls the same records: what one user's device pushed
-    is what another user's device receives.
+    Inventory remains a shared cloud view. Accounts and roles are tenant data:
+    when the client supplies ``schoolCode`` only rows stamped with that school
+    are returned, so one school's administrators never appear in another.
     """
     _require_db("reading synced records")
     try:
@@ -238,6 +249,7 @@ def _pull_db(query: WpSyncPullQuery) -> WpPullResponse:
         since=query.since,
         entities=_screen_entities(query),
         limit=query.limit,
+        school_code=query.schoolCode,
     )
 
     records: dict[str, list[dict[str, Any]]] = {}

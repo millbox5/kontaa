@@ -19,7 +19,46 @@ enum LicenceKeyError {
   offlineOnly(
     'This build accepts offline licence keys only. Ask the vendor for a key '
     'issued by the Kontaa licence tool.',
-  );
+  ),
+  invalidCode('That code was not recognised. Check it and try again.'),
+  codeUsed('That code has already been used on another computer.'),
+  seatLimitReached(
+    'All seats on this licence are in use. Ask your supplier to revoke an old '
+    'device or add a seat.',
+  ),
+  deviceAlreadyActivated(
+    'This computer already has an active seat. Use its existing code, or ask '
+    'the supplier to reissue one.',
+  ),
+  notYetValid(
+    'This licence is not valid yet. Check the dates with your supplier.',
+  ),
+  expired('This licence has expired. Ask your supplier for a renewal.'),
+  revoked('This licence has been revoked. Contact your supplier.'),
+  suspended('This licence is suspended. Contact your supplier.'),
+  deviceMismatch(
+    'This computer\'s hardware has changed. Ask your supplier to approve it.',
+  ),
+  devicePending(
+    'This computer is waiting for the supplier to approve a hardware change.',
+  ),
+  rateLimited('Too many attempts. Wait a few minutes and try again.'),
+  serverUnavailable(
+    'The licence server could not be reached. Check the connection and try '
+    'again.',
+  ),
+  offlineTooLong(
+    'This installation has been offline for too long. Reconnect to the '
+    'licence server to continue writing.',
+  ),
+  clockChanged(
+    'This computer\'s clock was changed. Reconnect to the licence server to '
+    'confirm the date.',
+  ),
+  reactivationRequired(
+    'This activation is no longer valid. Enter your activation code again.',
+  ),
+  serverError('The licence server could not complete the request.');
 
   const LicenceKeyError(this.message);
 

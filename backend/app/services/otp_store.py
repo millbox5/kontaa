@@ -100,6 +100,20 @@ class OtpStore:
             return 0
         return max(0, int(challenge.expires_at - time.time()))
 
+    def retry_after(self, email: str) -> int:
+        """Seconds until another code may be sent to [email].
+
+        A pending challenge that has already expired does not block a resend:
+        the caller is meant to issue a fresh one in that case.
+        """
+        challenge = self._challenges.get(email.strip().lower())
+        if challenge is None or challenge.expired:
+            return 0
+        return max(
+            0,
+            int(challenge.created_at + settings.otp_resend_seconds - time.time()),
+        )
+
     # --------------------------------------------------------------- sessions
 
     def start_session(

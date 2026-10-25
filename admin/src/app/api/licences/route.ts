@@ -1,6 +1,12 @@
 import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
-import { licenceSigningKey } from "@/lib/env";
-import { LICENCE_PLANS, issueLicence, type LicencePlan } from "@/lib/licence/signer";
+import { licenceServerConfigured, licenceSigningKey } from "@/lib/env";
+import { issueServerLicence } from "@/lib/licence/server";
+import {
+  LICENCE_PLANS,
+  issueLicence,
+  presetById,
+  type LicencePlan,
+} from "@/lib/licence/signer";
 import { logAction, recordLicence } from "@/lib/registry";
 
 /**
@@ -20,20 +26,73 @@ export async function POST(request: Request) {
       throw new Forbidden(400, `Choose a plan: ${LICENCE_PLANS.join(", ")}.`);
     }
 
-    const { key, payload } = issueLicence(
-      {
-        schoolCode: String(body.schoolCode ?? ""),
-        schoolName: String(body.schoolName ?? ""),
-        plan: plan as LicencePlan,
-        seats: Number(body.seats ?? 0),
-        duration: String(body.duration ?? ""),
-        issuedTo: String(body.issuedTo ?? ""),
-        notes: String(body.notes ?? ""),
-        machineId: String(body.machineId ?? ""),
-        licenceId: String(body.licenceId ?? ""),
-      },
-      await licenceSigningKey(),
-    );
+    const licenceRequest = {
+      schoolCode: String(body.schoolCode ?? ""),
+      schoolName: String(body.schoolName ?? ""),
+      plan: plan as LicencePlan,
+      seats: Number(body.seats ?? 0),
+      duration: String(body.duration ?? "1y"),
+      issuedTo: String(body.issuedTo ?? ""),
+      notes: String(body.notes ?? ""),
+      machineId: String(body.machineId ?? ""),
+      licenceId: String(body.licenceId ?? ""),
+    };
+
+    if (licenceServerConfigured()) {
+      const preset = presetById(licenceRequest.duration);
+      // Anything under a day travels as seconds so a demo term is not rounded
+      // up to a full day; longer terms keep the day field the backend has
+      // always accepted.
+      const durationSeconds =
+        preset.seconds !== null && preset.seconds < 86_400
+          ? preset.seconds
+          : null;
+      const durationDays =
+        preset.seconds === null
+          ? null
+          : Math.max(1, Math.round(preset.seconds / 86_400));
+      const result = await issueServerLicence({
+        schoolCode: licenceRequest.schoolCode,
+        schoolName: licenceRequest.schoolName || licenceRequest.schoolCode,
+        plan: licenceRequest.plan,
+        seats: licenceRequest.seats,
+        issuedTo: licenceRequest.issuedTo,
+        notes: licenceRequest.notes,
+        durationDays,
+        durationSeconds,
+        actor: email,
+      });
+
+      await logAction(pb, {
+        actor: email,
+        action: "licence.issue",
+        target: result.licence.licenceId,
+        school: result.licence.schoolCode,
+        note: `${result.licence.plan} · ${result.licence.seats} seats · ${result.licence.durationLabel}`,
+      });
+
+      return json({
+        key: null,
+        codes: result.codes.map((code) => code.code),
+        server: true,
+        payload: {
+          licence_id: result.licence.licenceId,
+          school_id: result.licence.schoolCode,
+          school_name: result.licence.schoolName,
+          plan: result.licence.plan,
+          seats: result.licence.seats,
+          issued_at: result.licence.issuedAt,
+          expires_at: durationDays === null ? null : result.licence.expiresAt,
+          duration_label: result.licence.durationLabel,
+          machine_id: null,
+          issued_to: result.licence.issuedTo,
+          notes: result.licence.notes,
+        },
+        id: result.licence.licenceId,
+      });
+    }
+
+    const { key, payload } = issueLicence(licenceRequest, await licenceSigningKey());
 
     const record = await recordLicence(pb, email, {
       licenceId: payload.licence_id,

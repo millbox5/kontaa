@@ -9,6 +9,7 @@ import '../../domain/models/licence.dart';
 import 'licence_codec.dart';
 import 'licence_evaluator.dart';
 import 'offline_licence.dart';
+import 'server_licence_runtime.dart';
 
 /// Outcome of an activation attempt.
 class LicenceActivationResult {
@@ -83,6 +84,7 @@ class LicenceService {
     this.hmacEnabled = true,
     this.evaluator = const LicenceEvaluator(),
     this.validationClient,
+    this.serverRuntime,
     Uuid? uuid,
     DateTime Function()? clock,
   }) : _uuid = uuid ?? const Uuid(),
@@ -117,6 +119,10 @@ class LicenceService {
   /// Optional online confirmation. Null means activation is purely local.
   final LicenceValidationClient? validationClient;
 
+  /// Server-managed activation and heartbeat. Null in builds/tests that only
+  /// exercise offline keys.
+  final ServerLicenceRuntime? serverRuntime;
+
   final Uuid _uuid;
   final DateTime Function() _clock;
 
@@ -134,12 +140,17 @@ class LicenceService {
     final identity = await school.installIdentity();
     final currentSchool = await school.current();
 
-    return evaluator.validateBinding(
+    final state = evaluator.validateBinding(
       licence,
       schoolCode: currentSchool?.code ?? licence.payload.schoolCode,
       machineId: identity.machineId,
       now: _clock(),
     );
+
+    if (licence.isServerLicence && serverRuntime != null) {
+      return serverRuntime!.guard(licence, state, now: _clock());
+    }
+    return state;
   }
 
   /// Evaluates a licence without the binding checks — used by tests and by the
@@ -200,6 +211,7 @@ class LicenceService {
     );
 
     await licences.install(licence);
+    if (serverRuntime != null) await serverRuntime!.clear();
     AppLogger.success(
       payload.isLifetime
           ? 'Licence ${payload.licenceId} activated (lifetime)'
@@ -220,9 +232,40 @@ class LicenceService {
     return LicenceActivationResult.success(await currentState());
   }
 
+  /// Activates a six-digit code issued by the server.
+  ///
+  /// Unlike [activate], this is not offline: the server claims a seat, binds it
+  /// to this machine, and returns a short-lived Ed25519 token. The token is
+  /// verified locally before anything is stored.
+  Future<LicenceActivationResult> activateWithCode(String code) async {
+    final runtime = serverRuntime;
+    if (runtime == null) {
+      return const LicenceActivationResult.failure(
+        LicenceKeyError.serverUnavailable,
+      );
+    }
+    final error = await runtime.activate(code);
+    if (error != null) return LicenceActivationResult.failure(error);
+    return LicenceActivationResult.success(await currentState());
+  }
+
+  /// Checks in with the licence server when the heartbeat is due.
+  ///
+  /// Returns the current state. A positive refusal (revoked, suspended, moved
+  /// to another machine) is reflected immediately; a network failure leaves the
+  /// locally stored licence untouched.
+  Future<LicenceState> heartbeat() async {
+    final runtime = serverRuntime;
+    if (runtime == null) return currentState();
+    final locked = await runtime.heartbeatIfDue();
+    if (locked != null) return locked;
+    return currentState();
+  }
+
   /// Removes the licence from this computer.
   Future<void> deactivate() async {
     await licences.clear();
+    if (serverRuntime != null) await serverRuntime!.clear();
     AppLogger.info('Licence removed from this installation');
   }
 

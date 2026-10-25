@@ -9,21 +9,28 @@ import { DURATION_PRESETS, LICENCE_PLANS } from "@/lib/licence/signer";
 import { api, ApiError } from "@/lib/api-client";
 
 interface IssueResponse {
-  key: string;
+  key: string | null;
+  codes?: string[];
+  server?: boolean;
   id: string;
   payload: Record<string, unknown>;
 }
 
 /**
- * Mints a key for a school.
+ * Issues a licence for a school.
  *
- * The form asks for what a licence means in words — school, plan, seats, term —
- * and never for the school's secret or password. `machine_id` is left blank by
- * default because the shipping app does not check one; binding a key to a
- * machine would lock a school out the day they replace a laptop, so it stays an
- * advanced option an operator has to choose deliberately.
+ * With server licensing enabled the result is one single-use code per seat and
+ * the server binds each code to the machine that activates it. Without a server
+ * the panel mints an offline Ed25519 key, where machine binding stays an
+ * advanced option because the app does not check it by default.
  */
-export function IssueForm({ schools }: { schools: { code: string; name: string }[] }) {
+export function IssueForm({
+  schools,
+  server = false,
+}: {
+  schools: { code: string; name: string }[];
+  server?: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -50,7 +57,11 @@ export function IssueForm({ schools }: { schools: { code: string; name: string }
       setResult(data);
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "The key could not be issued.");
+      setError(
+        cause instanceof ApiError
+          ? cause.message
+          : "The licence could not be issued.",
+      );
     } finally {
       setBusy(false);
     }
@@ -87,8 +98,15 @@ export function IssueForm({ schools }: { schools: { code: string; name: string }
           ))}
         </Select>
       </Field>
-      <Field label="Seats" hint="How many accounts may sign in.">
-        <Input name="seats" type="number" min={1} defaultValue={25} required />
+      <Field
+        label={server ? "Activation codes" : "Seats"}
+        hint={
+          server
+            ? "One six-digit code is issued for each computer. Start with 1 and raise it only when the school needs more machines."
+            : "How many accounts may sign in."
+        }
+      >
+        <Input name="seats" type="number" min={1} defaultValue={1} required />
       </Field>
 
       <Field label="Term">
@@ -105,33 +123,48 @@ export function IssueForm({ schools }: { schools: { code: string; name: string }
       </Field>
 
       <div className="sm:col-span-2">
-        <Field label="Notes" hint="Anything a future reader should know about this key.">
+        <Field
+          label="Notes"
+          hint="Anything a future reader should know about this licence."
+        >
           <Textarea name="notes" placeholder="Optional" />
         </Field>
       </div>
 
-      <details className="sm:col-span-2">
-        <summary className="cursor-pointer text-[15px] text-ink-soft">
-          Advanced: bind to one machine
-        </summary>
-        <p className="mt-2 text-[13px] text-ink-faint">
-          The app does not check a machine binding today, so leaving this blank is
-          the normal choice. A bound key stops working on any other device, which
-          is a school locked out after a laptop fails.
-        </p>
-        <div className="mt-3">
-          <Field label="Machine id">
-            <Input name="machineId" placeholder="Blank means no binding" spellCheck={false} />
-          </Field>
-        </div>
-      </details>
+      {server ? null : (
+        <details className="sm:col-span-2">
+          <summary className="cursor-pointer text-[15px] text-ink-soft">
+            Advanced: bind to one machine
+          </summary>
+          <p className="mt-2 text-[13px] text-ink-faint">
+            The app does not check a machine binding today, so leaving this blank
+            is the normal choice. A bound key stops working on any other device,
+            which is a school locked out after a laptop fails.
+          </p>
+          <div className="mt-3">
+            <Field label="Machine id">
+              <Input
+                name="machineId"
+                placeholder="Blank means no binding"
+                spellCheck={false}
+              />
+            </Field>
+          </div>
+        </details>
+      )}
 
       <div className="flex items-center gap-3 sm:col-span-2">
         <Button type="submit" tone="primary" disabled={busy}>
-          {busy ? "Issuing…" : "Issue licence key"}
+          {busy
+            ? "Issuing…"
+            : server
+              ? "Issue six-digit codes"
+              : "Issue offline licence key"}
         </Button>
         <p className="text-[13px] text-ink-faint">
-          The key is written to the registry with your address as its author.
+          {server
+            ? "Each code is created on the licensing server and shown once."
+            : "This panel is not connected to the licensing server, so it can only mint an offline key."}
         </p>
       </div>
     </form>
@@ -157,18 +190,61 @@ function Issued({ issued, onAnother }: { issued: IssueResponse; onAnother: () =>
     ["Licence id", String(payload.licence_id ?? "")],
   ].filter(([, value]) => value);
 
+  const codes = issued.codes ?? [];
+  const allCodes = codes.join("\n");
+
   return (
     <div className="space-y-4">
-      <Notice tone="ok">This key is ready to send. It activates in the app immediately.</Notice>
-      <div>
-        <p className="mb-2 font-mono text-[13px] break-all border border-line bg-surface-alt p-3">
-          {issued.key}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <CopyButton text={issued.key} />
-          <DownloadButton name={`${String(payload.school_id)}-${String(payload.plan)}.key`} text={issued.key} />
+      <Notice tone="ok">
+        {codes.length > 0
+          ? codes.length === 1
+            ? "Ready. Send this six-digit activation code to the school. They enter it under Settings → Licence, and it works once."
+            : `Ready. Send one six-digit code to each of the ${codes.length} computers. Each code works once.`
+          : "This offline key is ready to send. It activates in the app immediately."}
+      </Notice>
+      {codes.length > 0 ? (
+        <div>
+          <p className="mb-2 text-[13px] text-ink-soft">
+            These are the only copies. The server stores only a hash, so a lost
+            code has to be reissued from the server-licence table below.
+          </p>
+          <ol className="grid gap-2 sm:grid-cols-2">
+            {codes.map((code, index) => (
+              <li
+                key={code}
+                className="flex items-center justify-between gap-3 border border-line bg-surface-alt px-3 py-2"
+              >
+                <span className="text-[13px] text-ink-faint">
+                  {codes.length === 1 ? "Code" : `Computer ${index + 1}`}
+                </span>
+                <span className="font-mono text-[18px] tracking-[0.3em]">{code}</span>
+                <CopyButton text={code} label="Copy" />
+              </li>
+            ))}
+          </ol>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <CopyButton text={allCodes} label={codes.length === 1 ? "Copy code" : "Copy all codes"} />
+            <DownloadButton
+              name={`${String(payload.school_id)}-${String(payload.plan)}-codes.txt`}
+              text={allCodes}
+              label="Download .txt"
+            />
+          </div>
         </div>
-      </div>
+      ) : (
+        <div>
+          <p className="mb-2 font-mono text-[13px] break-all border border-line bg-surface-alt p-3">
+            {issued.key}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <CopyButton text={issued.key ?? ""} />
+            <DownloadButton
+              name={`${String(payload.school_id)}-${String(payload.plan)}.key`}
+              text={issued.key ?? ""}
+            />
+          </div>
+        </div>
+      )}
       <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
         {facts.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-4 border-b border-line py-1">
@@ -184,7 +260,15 @@ function Issued({ issued, onAnother }: { issued: IssueResponse; onAnother: () =>
   );
 }
 
-function DownloadButton({ name, text }: { name: string; text: string }) {
+function DownloadButton({
+  name,
+  text,
+  label = "Download .key",
+}: {
+  name: string;
+  text: string;
+  label?: string;
+}) {
   function download() {
     const blob = new Blob([text], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
@@ -196,7 +280,7 @@ function DownloadButton({ name, text }: { name: string; text: string }) {
   }
   return (
     <Button type="button" tone="default" onClick={download}>
-      Download .key
+      {label}
     </Button>
   );
 }

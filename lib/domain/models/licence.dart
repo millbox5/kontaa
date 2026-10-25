@@ -239,6 +239,22 @@ class LicenceState {
       status == LicenseStatus.active && daysRemaining <= 30;
 }
 
+/// Where a licence came from.
+///
+/// Offline keys are self-verifying and never expire locally; server licences
+/// carry a short-lived token and must heartbeat inside the grace window.
+enum LicenceSource {
+  offline('offline'),
+  server('server');
+
+  const LicenceSource(this.storageKey);
+
+  final String storageKey;
+
+  static LicenceSource fromStorage(String value) =>
+      values.firstWhere((e) => e.storageKey == value, orElse: () => offline);
+}
+
 /// A licence as stored on this machine.
 class Licence {
   const Licence({
@@ -251,6 +267,7 @@ class Licence {
     required this.machineId,
     this.lastValidatedAt,
     this.serverNonce,
+    this.source = LicenceSource.offline,
   });
 
   final String id;
@@ -270,6 +287,11 @@ class Licence {
   /// online validation, used to detect keys that were revoked.
   final String? serverNonce;
 
+  /// Whether this record came from an offline key or the licence server.
+  final LicenceSource source;
+
+  bool get isServerLicence => source == LicenceSource.server;
+
   factory Licence.fromMap(Map<String, Object?> map) => Licence(
     id: readString(map, 'id'),
     key: readString(map, 'key'),
@@ -280,6 +302,7 @@ class Licence {
     machineId: readString(map, 'machine_id'),
     lastValidatedAt: readDateTimeOrNull(map, 'last_validated_at'),
     serverNonce: readStringOrNull(map, 'server_nonce'),
+    source: LicenceSource.fromStorage(readString(map, 'source')),
   );
 
   Map<String, Object?> toMap() => {
@@ -292,6 +315,7 @@ class Licence {
     'machine_id': machineId,
     'last_validated_at': encodeDateTimeOrNull(lastValidatedAt),
     'server_nonce': serverNonce,
+    'source': source.storageKey,
   };
 
   Licence copyWith({
@@ -301,6 +325,7 @@ class Licence {
     DateTime? lastValidatedAt,
     String? serverNonce,
     String? machineId,
+    LicenceSource? source,
   }) => Licence(
     id: id,
     key: key ?? this.key,
@@ -311,5 +336,6 @@ class Licence {
     machineId: machineId ?? this.machineId,
     lastValidatedAt: lastValidatedAt ?? this.lastValidatedAt,
     serverNonce: serverNonce ?? this.serverNonce,
+    source: source ?? this.source,
   );
 }

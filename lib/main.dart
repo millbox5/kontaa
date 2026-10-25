@@ -34,11 +34,9 @@ void main() {
       // draw, leaving the platform to substitute a CJK fallback font.
       Intl.defaultLocale = 'en_US';
 
-      // Debug builds talk to a locally running backend (`uvicorn` on port 8000);
-      // release builds use the environment baked in with --dart-define=RSSMS_ENV.
-      final appConfig = AppConfig.fromEnvironment(
-        defaultEnvironment: Environment.production,
-      );
+      // Production is the default for every build, debug included. A local
+      // backend is opt-in with --dart-define=RSSMS_ENV=development.
+      final appConfig = AppConfig.fromEnvironment();
 
       await AppLogger.initFileSink();
 

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'constants.dart';
 
 /// Where the app talks to, per build flavour.
@@ -30,6 +32,9 @@ enum Environment {
   String get syncPushPath => '/api/v1/sync/push';
   String get syncPullPath => '/api/v1/sync/pull';
   String get licenceValidatePath => '/api/v1/licence/validate';
+  String get licenceActivatePath => '/api/v1/licence/activate';
+  String get licenceHeartbeatPath => '/api/v1/licence/heartbeat';
+  String get licenceConfigPath => '/api/v1/licence/config';
   String get authWithPasswordPath =>
       '/api/collections/users/auth-with-password';
   String get authRefreshPath => '/api/collections/users/auth-refresh';
@@ -52,7 +57,9 @@ class AppConfig {
   const AppConfig({
     this.environment = Environment.production,
     this.apiBaseUrlOverride,
+    this.licenceApiBaseUrlOverride,
     this.licenceSecret = placeholderLicenceSecret,
+    this.allowLocalVerificationFallback = false,
   });
 
   /// The shared signing secret for the older HMAC licence keys. Must match the
@@ -76,14 +83,34 @@ class AppConfig {
   /// separate build.
   final String? apiBaseUrlOverride;
 
+  /// Optional override for the server-managed licensing API. The production
+  /// app still talks to PocketBase for auth and sync, so the licensing
+  /// authority can live at a different host. Set with
+  /// `--dart-define=RSSMS_LICENCE_API_BASE_URL=...`.
+  final String? licenceApiBaseUrlOverride;
+
   /// Secret used to verify licence keys. Injected so it can be overridden at
   /// build time without editing code.
   final String licenceSecret;
 
+  /// Lets a debug build use the local Python backend for verification even
+  /// when auth and sync point at production PocketBase.
+  ///
+  /// Set by [AppConfig.fromEnvironment] from `kDebugMode`, never by a release
+  /// build: a shipped app must be told where its verification service lives.
+  final bool allowLocalVerificationFallback;
+
   String get apiBaseUrl {
-    final base = apiBaseUrlOverride ?? environment.apiBaseUrl;
-    // If somehow pointing to localhost in non-dev context, prefer the
-    // production PocketBase deployment.
+    // An explicit override is a deliberate choice — a debug build pointed at a
+    // local backend, or a school pointed at its own server. Rewriting it would
+    // silently send the request somewhere else; that is how licence calls
+    // ended up at PocketBase and answered 404.
+    final override = apiBaseUrlOverride?.trim();
+    if (override != null && override.isNotEmpty) return override;
+
+    final base = environment.apiBaseUrl;
+    // Only the built-in default is guarded: a shipped build must never talk to
+    // a developer's machine by accident.
     if (!isDevelopment && base.contains('localhost')) {
       return 'https://panel.pocketbase.kaascan.com';
     }
@@ -91,6 +118,60 @@ class AppConfig {
   }
 
   bool get isDevelopment => environment == Environment.development;
+
+  /// Base URL of the licensing authority.
+  ///
+  /// Falls back to [apiBaseUrl] so a development server that hosts both the
+  /// old and new endpoints needs no extra configuration. Production builds
+  /// should set `RSSMS_LICENCE_API_BASE_URL` explicitly: PocketBase is not the
+  /// licensing authority.
+  String get licenceApiBaseUrl {
+    final explicit = licenceApiBaseUrlOverride;
+    if (explicit != null && explicit.trim().isNotEmpty) {
+      return explicit.trim().replaceAll(RegExp(r'/+$'), '');
+    }
+    if (isDevelopment) return apiBaseUrl;
+    // A debug build keeps auth and sync on production PocketBase, but the
+    // licensing authority runs locally. Falling through to PocketBase would
+    // answer every activation with its 404, which the client can only report
+    // as "the server could not be reached".
+    if (allowLocalVerificationFallback) return localVerificationBaseUrl;
+    return apiBaseUrl;
+  }
+
+  /// Base URL of the email-verification service, or null when this build has
+  /// no verification service to talk to.
+  ///
+  /// Verification codes are issued by the Python backend that also handles
+  /// licensing, not by PocketBase. A development build falls back to
+  /// [apiBaseUrl] because `uvicorn` serves both; a debug build pointed at
+  /// production uses the local backend ([localVerificationBaseUrl]) while auth
+  /// and sync keep talking to PocketBase. A release build must set
+  /// `RSSMS_LICENCE_API_BASE_URL`, otherwise requests would be sent to
+  /// PocketBase and answered with a 404.
+  String? get verificationApiBaseUrl {
+    final explicit = licenceApiBaseUrlOverride;
+    if (explicit != null && explicit.trim().isNotEmpty) {
+      return explicit.trim().replaceAll(RegExp(r'/+$'), '');
+    }
+    if (isDevelopment) return apiBaseUrl;
+    if (allowLocalVerificationFallback) return localVerificationBaseUrl;
+    return null;
+  }
+
+  /// Where `uvicorn` listens during development. Android emulators reach the
+  /// host through a different address, so those runs still need an explicit
+  /// `RSSMS_LICENCE_API_BASE_URL`.
+  static const String localVerificationBaseUrl = 'http://localhost:8000';
+
+  /// A copy pointed at another host, used by the licensing client.
+  AppConfig copyWith({String? apiBaseUrlOverride}) => AppConfig(
+    environment: environment,
+    apiBaseUrlOverride: apiBaseUrlOverride ?? this.apiBaseUrlOverride,
+    licenceApiBaseUrlOverride: licenceApiBaseUrlOverride,
+    licenceSecret: licenceSecret,
+    allowLocalVerificationFallback: allowLocalVerificationFallback,
+  );
 
   /// Reads the compile-time overrides.
   factory AppConfig.fromEnvironment({Environment? defaultEnvironment}) {
@@ -100,6 +181,7 @@ class AppConfig {
       'RSSMS_LICENCE_SECRET',
       defaultValue: placeholderLicenceSecret,
     );
+    const licenceUrl = String.fromEnvironment('RSSMS_LICENCE_API_BASE_URL');
 
     return AppConfig(
       environment:
@@ -107,7 +189,9 @@ class AppConfig {
           defaultEnvironment ??
           Environment.production,
       apiBaseUrlOverride: url.isEmpty ? null : url,
+      licenceApiBaseUrlOverride: licenceUrl.isEmpty ? null : licenceUrl,
       licenceSecret: secret,
+      allowLocalVerificationFallback: kDebugMode,
     );
   }
 

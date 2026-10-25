@@ -11,6 +11,7 @@ import '../../data/remote/sync_api.dart';
 import '../../domain/enums.dart';
 import '../../domain/models/model_utils.dart';
 import '../../domain/models/sync.dart';
+import '../auth/auth_tokens.dart';
 
 /// Drives a synchronisation run: push the outbox, then pull what changed.
 ///
@@ -49,6 +50,8 @@ class SyncEngine {
   final int batchSize;
 
   final DateTime Function() _clock;
+
+  static const String _scopeKey = 'sync.user_scope_code';
 
   bool _isRunning = false;
 
@@ -96,6 +99,11 @@ class SyncEngine {
                 'is saved on this computer.'
           : 'Not connected yet, with $unsynced change'
                 '${unsynced == 1 ? '' : 's'} saved on this device.';
+    } else if (status.sessionExpired) {
+      message =
+          'Signed in on this device, but the server no longer accepts this '
+          'session. Sign in again to resume syncing. Nothing recorded here is '
+          'lost.';
     } else if (!status.reachable) {
       message = unsynced == 0
           ? 'Working offline. Everything recorded here is saved on this '
@@ -118,7 +126,7 @@ class SyncEngine {
       message = 'Everything is synced.';
     }
 
-    final state = status.checked && !status.reachable
+    final state = status.sessionExpired || (status.checked && !status.reachable)
         ? SyncState.failed
         : (counts.failed > 0 || conflicts > 0
               ? SyncState.conflict
@@ -169,7 +177,11 @@ class SyncEngine {
         failed: pushResult.failed,
         conflicts: pushResult.conflicts,
         duration: stopwatch.elapsed,
-        error: pushResult.error,
+        // A pull that was refused for want of a session still failed the run,
+        // even when there was nothing to push and no push error to report.
+        error:
+            pushResult.error ??
+            (_lastServer?.sessionExpired == true ? _lastServer!.message : null),
       );
     } on Object catch (error, stackTrace) {
       AppLogger.error(
@@ -219,6 +231,12 @@ class SyncEngine {
   Future<_PushOutcome> _push() async {
     var accepted = 0, failed = 0, conflicts = 0;
 
+    // A child whose parent never reached the server can exhaust its retries
+    // while the parent still looks synced locally — the state a database
+    // restored from an older backend is in. Give those pairs another chance
+    // before the batch is built.
+    await _resurrectStuckDependents();
+
     // Loop so a large backlog drains over several batches in one run, while
     // still sending small requests that survive a flaky connection.
     while (true) {
@@ -226,6 +244,8 @@ class SyncEngine {
       if (batch.isEmpty) break;
 
       final identity = await school.installIdentity();
+      final schoolCode = await _currentSchoolCode();
+      await _ensureUserScope(schoolCode);
       await outbox.markInFlight(batch);
 
       final List<PushResult> results;
@@ -234,9 +254,24 @@ class SyncEngine {
           installId: identity.installId,
           machineId: identity.machineId,
           deviceLabel: _deviceLabel,
+          schoolCode: schoolCode,
           items: batch,
         );
       } on AppException catch (error) {
+        if (_isSessionRefusal(error)) {
+          // Nothing was stored, so nothing should be counted as a failed
+          // attempt: send the batch back to the pending pool and let a fresh
+          // sign-in deliver it.
+          await outbox.resetInFlight();
+          _lastServer = await _refusedSessionHealth();
+          AppLogger.warning('Sync push refused: ${error.message}');
+          return _PushOutcome(
+            accepted: accepted,
+            failed: failed,
+            conflicts: conflicts,
+            error: error.message,
+          );
+        }
         // Keep everything queued and count one attempt against each record, so
         // the backoff grows instead of hammering a struggling server.
         _lastServer = ServerHealth.unreachable(error.message);
@@ -281,8 +316,14 @@ class SyncEngine {
 
           case PushOutcome.rejected:
             final reason = result.reason ?? 'The server rejected this record.';
-            await outbox.markFailed(item.id, reason);
-            failed++;
+            if (_isMissingParent(reason) && await _queueMissingParents(item)) {
+              // The record itself was never judged: keep its retry budget and
+              // send it again once its parent has landed.
+              await outbox.resetForRetry(item.id);
+            } else {
+              await outbox.markFailed(item.id, reason);
+              failed++;
+            }
 
           case PushOutcome.conflict:
             await syncDao.recordConflict(
@@ -314,6 +355,128 @@ class SyncEngine {
     );
   }
 
+  /// Parent records each synced entity points at.
+  ///
+  /// The server rejects a child whose parent it has never seen, so the engine
+  /// has to know which columns to follow when that happens.
+  static const Map<String, List<(String, String)>> _dependencies = {
+    'items': [('categories', 'category_id'), ('suppliers', 'supplier_id')],
+    'requisition_lines': [
+      ('requisitions', 'requisition_id'),
+      ('items', 'item_id'),
+    ],
+    'stock_take_lines': [
+      ('stock_takes', 'stock_take_id'),
+      ('items', 'item_id'),
+    ],
+    'stock_movements': [
+      ('items', 'item_id'),
+      ('stores', 'store_id'),
+      ('stores', 'destination_store_id'),
+      ('suppliers', 'supplier_id'),
+      ('requisitions', 'requisition_id'),
+    ],
+  };
+
+  static bool _isMissingParent(String reason) =>
+      reason.toLowerCase().contains('has not reached the server yet');
+
+  /// Retries dependents whose sent parent is still sitting locally.
+  Future<void> _resurrectStuckDependents() async {
+    for (final item in await outbox.stuckItems()) {
+      if (!_isMissingParent(item.lastError ?? '')) continue;
+      if (await _queueMissingParents(item)) {
+        await outbox.resetForRetry(item.id);
+      }
+    }
+  }
+
+  /// Queues the local parents a rejected record is waiting for.
+  ///
+  /// Returns true when at least one parent was newly queued, meaning the
+  /// rejection was a dependency gap rather than a bad record. A parent already
+  /// in the outbox is left untouched: it has its own retry schedule, and
+  /// re-queueing it on every child failure would reset that schedule forever
+  /// (and spin if the parent is itself invalid).
+  Future<bool> _queueMissingParents(SyncQueueItem item) async {
+    final dependencies = _dependencies[item.entity];
+    if (dependencies == null) return false;
+
+    var queued = false;
+    final seen = <String>{};
+    for (final (entity, column) in dependencies) {
+      final value = item.payload[column];
+      if (value is! String) continue;
+      final parentId = value.trim();
+      if (parentId.isEmpty || !seen.add('$entity:$parentId')) continue;
+      if (await outbox.forRecord(entity, parentId) != null) continue;
+      final target = targets[entity];
+      if (target == null) continue;
+      if (await target.enqueueForSync(parentId)) queued = true;
+    }
+    return queued;
+  }
+
+  /// True when the server said the caller is not signed in.
+  ///
+  /// A 401/403 is not a network problem: retrying with the same token can
+  /// never succeed, so it must not be reported as "working offline".
+  static bool _isSessionRefusal(Object error) =>
+      error is ServerException && (error.code == 401 || error.code == 403);
+
+  /// Drops a token the server has already refused.
+  ///
+  /// The local account stays signed in — the app is offline-first and needs no
+  /// server for that — but sync must stop presenting a credential that is
+  /// known to be dead. Keeping it is what made every run answer 401 while the
+  /// app still looked signed in.
+  Future<ServerHealth> _refusedSessionHealth() async {
+    final String? token;
+    try {
+      token = await school.setting(AuthStorageKeys.token);
+    } on Object {
+      return const ServerHealth.sessionExpired();
+    }
+    final hadToken = token != null && token.trim().isNotEmpty;
+    await _forgetRejectedSession();
+    return hadToken
+        ? const ServerHealth.sessionExpired()
+        : const ServerHealth.notSignedIn();
+  }
+
+  Future<void> _forgetRejectedSession() async {
+    try {
+      await school.removeSetting(AuthStorageKeys.token);
+    } on Object catch (error) {
+      AppLogger.warning('Could not clear the refused cloud session: $error');
+    }
+  }
+
+  Future<String> _currentSchoolCode() async {
+    final current = await school.current();
+    return current?.code.trim() ?? '';
+  }
+
+  /// The cloud is shared for inventory but not for accounts. The first time a
+  /// school code is seen, drop accounts that were pulled in from other schools
+  /// and rewind the cursor so the scoped pull rebuilds this school's staff.
+  Future<void> _ensureUserScope(String schoolCode) async {
+    if (schoolCode.isEmpty) return;
+    final previous = await syncDao.meta(_scopeKey);
+    if (previous == schoolCode) return;
+
+    final email = await school.setting(AuthStorageKeys.email) ?? '';
+    final removed = await syncDao.prunePulledUsers(keepEmail: email);
+    if (removed > 0) {
+      await syncDao.clearPullCursor();
+      AppLogger.info(
+        'Scoped users to $schoolCode; removed $removed account(s) from other '
+        'schools',
+      );
+    }
+    await syncDao.putMeta(_scopeKey, schoolCode);
+  }
+
   // -------------------------------------------------------------------- pull
 
   /// Pages through everything the server has changed since the last cursor.
@@ -321,6 +484,8 @@ class SyncEngine {
   /// Returns the number of records applied locally.
   Future<int> _pull() async {
     final identity = await school.installIdentity();
+    final schoolCode = await _currentSchoolCode();
+    await _ensureUserScope(schoolCode);
     var cursor = await syncDao.lastPullCursor();
     var applied = 0;
 
@@ -331,10 +496,16 @@ class SyncEngine {
           installId: identity.installId,
           machineId: identity.machineId,
           deviceLabel: _deviceLabel,
+          schoolCode: schoolCode,
           since: cursor,
           entities: targets.pullEntities,
         );
       } on AppException catch (error) {
+        if (_isSessionRefusal(error)) {
+          _lastServer = await _refusedSessionHealth();
+          AppLogger.warning('Sync pull refused: ${error.message}');
+          return applied;
+        }
         // A failed pull is harmless: the cursor has not moved, so the next run
         // asks for the same window again.
         _lastServer = ServerHealth.unreachable(error.message);

@@ -51,8 +51,10 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         queued_at   DATETIME(6)  NOT NULL,
         remote_id   BIGINT       NULL,
         payload     LONGTEXT     NULL,
+        school_code VARCHAR(64)  NULL,
         PRIMARY KEY (entity, record_id),
-        KEY idx_sync_pull (queued_at)
+        KEY idx_sync_pull (queued_at),
+        KEY idx_sync_school_pull (school_code, queued_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
     """
@@ -67,6 +69,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     CREATE TABLE IF NOT EXISTS users (
         record_id            VARCHAR(64)  NOT NULL,
         install_id           VARCHAR(64)  NOT NULL,
+        school_code          VARCHAR(64)  NULL,
         email                VARCHAR(255) NOT NULL,
         username             VARCHAR(255) NOT NULL DEFAULT '',
         full_name            VARCHAR(255) NOT NULL DEFAULT '',
@@ -103,6 +106,90 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         bound_machine_id VARCHAR(128) NULL,
         PRIMARY KEY (licence_id),
         KEY idx_schools_licence (school_code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS licence_codes (
+        id                  CHAR(36)     NOT NULL,
+        licence_id          VARCHAR(64)  NOT NULL,
+        code_hash           CHAR(64)     NOT NULL,
+        seat_no             INT          NOT NULL,
+        status              VARCHAR(16)  NOT NULL DEFAULT 'active',
+        device_id           CHAR(36)     NULL,
+        device_fingerprint  VARCHAR(128) NULL,
+        device_name         VARCHAR(191) NULL,
+        created_at          DATETIME(6)  NOT NULL,
+        activated_at        DATETIME(6)  NULL,
+        last_seen_at        DATETIME(6)  NULL,
+        revoked_at          DATETIME(6)  NULL,
+        replaces            CHAR(36)     NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_licence_code_hash (code_hash),
+        KEY idx_licence_codes_licence (licence_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS licence_devices (
+        id                  CHAR(36)     NOT NULL,
+        licence_id          VARCHAR(64)  NOT NULL,
+        seat_id             CHAR(36)     NULL,
+        device_fingerprint  VARCHAR(128) NOT NULL,
+        machine_id          VARCHAR(128) NOT NULL DEFAULT '',
+        device_name         VARCHAR(191) NOT NULL DEFAULT '',
+        install_id          VARCHAR(64)  NOT NULL DEFAULT '',
+        app_version         VARCHAR(64)  NOT NULL DEFAULT '',
+        status              VARCHAR(24)  NOT NULL DEFAULT 'active',
+        pending_fingerprint VARCHAR(128) NULL,
+        activated_at        DATETIME(6)  NOT NULL,
+        last_seen_at        DATETIME(6)  NOT NULL,
+        revoked_at          DATETIME(6)  NULL,
+        revoked_reason      VARCHAR(255) NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_licence_device (licence_id, device_fingerprint),
+        KEY idx_licence_devices_status (licence_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS licence_sessions (
+        id           CHAR(36)     NOT NULL,
+        licence_id   VARCHAR(64)  NOT NULL,
+        device_id    CHAR(36)     NOT NULL,
+        refresh_hash CHAR(64)     NOT NULL,
+        status       VARCHAR(16)  NOT NULL DEFAULT 'active',
+        created_at   DATETIME(6)  NOT NULL,
+        expires_at   DATETIME(6)  NOT NULL,
+        last_used_at DATETIME(6)  NULL,
+        revoked_at   DATETIME(6)  NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_licence_refresh (refresh_hash),
+        KEY idx_licence_sessions_device (device_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS licence_events (
+        id         BIGINT       NOT NULL AUTO_INCREMENT,
+        event      VARCHAR(48)  NOT NULL,
+        licence_id VARCHAR(64)  NULL,
+        device_id  CHAR(36)     NULL,
+        actor      VARCHAR(191) NOT NULL DEFAULT 'system',
+        ip         VARCHAR(64)  NOT NULL DEFAULT '',
+        detail     VARCHAR(512) NOT NULL DEFAULT '',
+        created_at DATETIME(6)  NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_licence_events_licence (licence_id, created_at),
+        KEY idx_licence_events_event (event, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS licence_token_jti (
+        jti        VARCHAR(64)  NOT NULL,
+        licence_id VARCHAR(64)  NOT NULL,
+        device_id  CHAR(36)     NULL,
+        issued_at  DATETIME(6)  NOT NULL,
+        expires_at DATETIME(6)  NOT NULL,
+        used_at    DATETIME(6)  NULL,
+        PRIMARY KEY (jti),
+        KEY idx_licence_jti_expiry (expires_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
     """
@@ -157,6 +244,32 @@ def connection(*, with_database: bool = True) -> Iterator[Any]:
     )
     try:
         yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
+def transaction() -> Iterator[Any]:
+    """A connection whose writes commit together or not at all."""
+    if pymysql is None:
+        raise RuntimeError("pymysql is not installed")
+    conn = pymysql.connect(
+        host=settings.mysql_host,
+        port=settings.mysql_port,
+        user=settings.mysql_user,
+        password=settings.mysql_password,
+        database=settings.mysql_database,
+        charset="utf8mb4",
+        cursorclass=DictCursor,
+        autocommit=False,
+        connect_timeout=5,
+    )
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -235,6 +348,36 @@ def _migrate_sync_records(conn: Any) -> None:
             )
 
 
+def _ensure_school_columns(conn: Any) -> None:
+    """Add the tenant column used to scope users and roles on pull.
+
+    Existing rows stay NULL: they predate school scoping and must not be
+    handed to every installation. A client that sends ``schoolCode`` only
+    receives rows explicitly stamped with that code.
+    """
+    additions = (
+        ("sync_records", "school_code", "VARCHAR(64) NULL"),
+        ("users", "school_code", "VARCHAR(64) NULL"),
+    )
+    with conn.cursor() as cur:
+        for table, name, definition in additions:
+            try:
+                cur.execute(
+                    f"ALTER TABLE `{table}` ADD COLUMN `{name}` {definition}"
+                )
+            except Exception as exc:  # duplicate column / permissions
+                if "Duplicate column" not in str(exc) and "1060" not in str(exc):
+                    raise
+        try:
+            cur.execute(
+                "ALTER TABLE sync_records "
+                "ADD KEY idx_sync_school_pull (school_code, queued_at)"
+            )
+        except Exception as exc:  # duplicate key
+            if "Duplicate key name" not in str(exc) and "1061" not in str(exc):
+                raise
+
+
 def _backfill_mirrors(conn: Any) -> None:
     """Fill the readable tables (users, schools) from what already synced.
 
@@ -301,6 +444,26 @@ def _backfill_mirrors(conn: Any) -> None:
             )
 
 
+def _ensure_licence_columns(conn: Any) -> None:
+    """Add columns introduced after the first licences table shipped.
+
+    MySQL has no ``ADD COLUMN IF NOT EXISTS`` on older MariaDB releases, so a
+    duplicate-column error is the idempotent signal to move on.
+    """
+    additions = (
+        ("features", "LONGTEXT NULL"),
+        ("suspended_at", "DATETIME(6) NULL"),
+        ("suspended_reason", "VARCHAR(255) NULL"),
+    )
+    with conn.cursor() as cur:
+        for name, definition in additions:
+            try:
+                cur.execute(f"ALTER TABLE licences ADD COLUMN `{name}` {definition}")
+            except Exception as exc:  # duplicate column / permissions
+                if "Duplicate column" not in str(exc) and "1060" not in str(exc):
+                    raise
+
+
 def ensure_schema() -> bool:
     """Create the database, tables and migrations. Returns True on success."""
     if not enabled():
@@ -318,6 +481,8 @@ def ensure_schema() -> bool:
                 for statement in SCHEMA_STATEMENTS:
                     cur.execute(statement)
             _migrate_sync_records(conn)
+            _ensure_licence_columns(conn)
+            _ensure_school_columns(conn)
             _backfill_mirrors(conn)
         log.info(
             "MySQL ready: %s@%s:%s/%s",
@@ -409,14 +574,15 @@ def replace_record(
     operation: str,
     queued_at: datetime,
     payload: dict[str, Any] | None,
+    school_code: str | None = None,
 ) -> int:
     rid = remote_id(entity, record_id)
     with connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "REPLACE INTO sync_records "
-                "(install_id, entity, record_id, operation, queued_at, remote_id, payload) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                "(install_id, entity, record_id, operation, queued_at, remote_id, payload, school_code) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     install_id,
                     entity,
@@ -425,6 +591,7 @@ def replace_record(
                     _to_naive_utc(queued_at),
                     rid,
                     json.dumps(payload) if payload is not None else None,
+                    (school_code or "").strip() or None,
                 ),
             )
     return rid
@@ -445,12 +612,14 @@ def pull_records(
     since: datetime | None,
     entities: Sequence[str] | None,
     limit: int,
+    school_code: str | None = None,
 ) -> tuple[list[dict[str, Any]], bool, datetime | None]:
     """Return changed cloud rows (up to ``limit`` + 1), whether more remain,
     cursor.
 
-    The cloud store is shared: every installation pulls the same records,
-    whichever install wrote them.
+    Inventory is still a shared cloud view. Accounts and roles are tenant
+    data, so when ``school_code`` is supplied only rows stamped with that code
+    are returned; rows written before scoping (NULL) stay hidden.
 
     Fetches one extra row so the caller can tell whether the client should come
     back for a second page without a second count query.
@@ -464,6 +633,11 @@ def pull_records(
         placeholders = ", ".join(["%s"] * len(entities))
         clauses.append(f"entity IN ({placeholders})")
         params.extend(entities)
+    if school_code and school_code.strip():
+        clauses.append(
+            "(entity NOT IN ('users', 'roles') OR school_code = %s)"
+        )
+        params.append(school_code.strip())
 
     params.append(limit + 1)
     where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
@@ -519,7 +693,9 @@ def delete_school(code: str) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def upsert_user(source_install_id: str, data: dict[str, Any]) -> None:
+def upsert_user(
+    source_install_id: str, data: dict[str, Any], school_code: str | None = None
+) -> None:
     """Store an account as a real row instead of a JSON blob.
 
     ``data`` is the payload the app pushed (its keys mirror the app's local
@@ -533,14 +709,15 @@ def upsert_user(source_install_id: str, data: dict[str, Any]) -> None:
             cur.execute(
                 """
                 REPLACE INTO users (
-                    record_id, install_id, email, username, full_name, role,
-                    phone, department, is_active, must_change_password,
-                    last_login_at, synced_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    record_id, install_id, school_code, email, username,
+                    full_name, role, phone, department, is_active,
+                    must_change_password, last_login_at, synced_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     record_id,
                     source_install_id,
+                    (school_code or "").strip() or None,
                     str(data.get("email") or "").strip().lower(),
                     str(data.get("username") or "").strip(),
                     str(data.get("full_name") or "").strip(),

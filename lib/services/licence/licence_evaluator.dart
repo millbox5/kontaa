@@ -62,6 +62,34 @@ class LicenceEvaluator {
               'right to see the true time remaining. '
         : '';
 
+    // A term under a day is a demo key: the operator chose minutes or seconds,
+    // so it must end at that instant instead of surviving to the end of the
+    // calendar day, and it gets no renewal grace.
+    if (expiresAt.difference(issuedAt) < const Duration(days: 1)) {
+      if (!instant.isAfter(expiresAt)) {
+        return LicenceState(
+          status: LicenseStatus.active,
+          daysRemaining: 0,
+          graceDaysUsed: 0,
+          graceDaysRemaining: 0,
+          payload: payload,
+          message:
+              '$clockWarning${_activeMessage(payload, expiresAt, 0, instant)}',
+        );
+      }
+      return LicenceState(
+        status: LicenseStatus.expired,
+        daysRemaining: daysRemaining,
+        graceDaysUsed: 0,
+        graceDaysRemaining: 0,
+        payload: payload,
+        message:
+            'The licence expired on ${_date(expiresAt)} at '
+            '${_time(expiresAt)}. Stock records are read-only until the '
+            'licence is renewed.',
+      );
+    }
+
     // Still inside the expiry day.
     if (!today.isAfter(expiryDay)) {
       return LicenceState(
@@ -166,6 +194,11 @@ class LicenceEvaluator {
     }
 
     final exact = expiresAt.difference(now.toUtc());
+    if (exact <= const Duration(minutes: 1)) {
+      final seconds = exact.inSeconds.clamp(0, 60);
+      return 'The licence expires in $seconds second'
+          '${seconds == 1 ? '' : 's'}. Renew it now to keep working.';
+    }
     if (exact <= const Duration(hours: 1)) {
       final minutes = exact.inMinutes.clamp(0, 60);
       return 'The licence expires in $minutes minute'
@@ -195,5 +228,13 @@ class LicenceEvaluator {
     final month = local.month.toString().padLeft(2, '0');
     final day = local.day.toString().padLeft(2, '0');
     return '${local.year}-$month-$day';
+  }
+
+  static String _time(DateTime value) {
+    final local = value.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    final second = local.second.toString().padLeft(2, '0');
+    return '$hour:$minute:$second';
   }
 }

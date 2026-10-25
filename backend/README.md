@@ -5,8 +5,9 @@ A FastAPI server for the Rwandan Schools Stock Management System (RSSMS).
 ## What it is
 
 This is the school-side API the Flutter client talks to: health, sync
-push/pull, and licence validation. It is deliberately small and offline-first
-friendly: the server is optional, and the client keeps working without it.
+push/pull, and licensing. It is deliberately small and offline-first friendly:
+sync is optional, and the client keeps reading without it. New licences are
+server-managed; legacy offline keys still validate.
 
 ## Layout
 
@@ -26,8 +27,16 @@ The client and server must agree on:
 
 - `POST /api/v1/sync/push` with `{ installId, protocolVersion, appVersion, records[] }`
 - `GET /api/v1/sync/pull` with query params `installId`, `since`, `entities`, `limit`
-- `POST /api/v1/licence/validate` with `{ licenceKey, schoolCode, installId, machineId, appVersion }`
+- `POST /api/v1/licence/activate` with `{ code, deviceFingerprint, machineId, deviceName, installId, appVersion }`
+- `POST /api/v1/licence/heartbeat` with `{ refreshToken, deviceFingerprint, machineId, appVersion }`
+- `POST /api/v1/licence/validate` with `{ licenceKey, schoolCode, installId, machineId, appVersion }` (legacy)
 - `GET /api/v1/health` returning `{ reachable, version, time }`
+
+The admin routes under `/api/v1/admin/licences` issue codes and manage seats,
+devices, suspension, extension and revocation. They require
+`X-Admin-Token: $LICENCE_ADMIN_TOKEN`; leave that setting empty to disable
+them. See `LICENSE.md` for the activation model and `backend/.env.example` for
+signing keys, code pepper and heartbeat policy.
 
 Wherever the Dart code already parses a JSON shape, this backend mirrors it
 exactly so the two ends keep working together without a coordinated release.
@@ -48,8 +57,7 @@ With the server running, the Flutter client in `development` mode points at
 
 ## Production
 
-The production and staging environments are expected to be backed by MySQL
-using the DDL in `database/migrations/`. This backend's in-memory stores are
-intended for development and demos only. In production you would replace
-`app/services/sync_backend.py` and `app/services/licence_backend.py` with
-implementations that talk to MySQL.
+The production and staging environments are backed by MySQL. Licensing tables
+are created on startup from `app/db.py`; the sync backend remains in-memory and
+is intended for development and demos only. In production, replace
+`app/services/sync_backend.py` with a MySQL-backed implementation.

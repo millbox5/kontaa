@@ -127,6 +127,7 @@ class ServerHealth {
     this.serverTime,
     this.message = '',
     this.checked = true,
+    this.sessionExpired = false,
   });
 
   const ServerHealth.unreachable(String reason)
@@ -134,7 +135,36 @@ class ServerHealth {
       version = null,
       serverTime = null,
       message = reason,
-      checked = true;
+      checked = true,
+      sessionExpired = false;
+
+  /// The server answered, but refused the cached sign-in.
+  ///
+  /// Kept apart from [unreachable] because it is not a connection problem:
+  /// retrying cannot fix it, and calling it "offline" hides the one action
+  /// that can — signing in again.
+  const ServerHealth.sessionExpired()
+    : reachable = true,
+      version = null,
+      serverTime = null,
+      message =
+          'The server no longer accepts this sign-in. Sign in again to '
+          'resume syncing.',
+      checked = true,
+      sessionExpired = true;
+
+  /// The server refused because this installation never signed in to it.
+  ///
+  /// A local password is enough to use the app; it is not enough to sync.
+  const ServerHealth.notSignedIn()
+    : reachable = true,
+      version = null,
+      serverTime = null,
+      message =
+          'This device is signed in locally, but not to the school server. '
+          'Sign in with the school account to sync.',
+      checked = true,
+      sessionExpired = true;
 
   /// The server has not been contacted yet. Distinct from [unreachable] so
   /// the health screen never claims "offline" before the first check lands.
@@ -143,7 +173,8 @@ class ServerHealth {
       version = null,
       serverTime = null,
       message = 'Not checked yet',
-      checked = false;
+      checked = false,
+      sessionExpired = false;
 
   final bool reachable;
   final String? version;
@@ -153,6 +184,10 @@ class ServerHealth {
   /// False until something — a sync, a probe, an explicit check — has
   /// actually reached the server.
   final bool checked;
+
+  /// True when the server rejected the bearer token, which only a fresh
+  /// sign-in can repair.
+  final bool sessionExpired;
 }
 
 /// The part of the server the sync engine depends on.
@@ -169,6 +204,7 @@ abstract class SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     required List<SyncQueueItem> items,
   });
 
@@ -177,6 +213,7 @@ abstract class SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     String? since,
     List<String>? entities,
     int limit,
@@ -227,6 +264,7 @@ class SyncApi implements SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     required List<SyncQueueItem> items,
   }) async {
     if (items.isEmpty) return const [];
@@ -235,6 +273,7 @@ class SyncApi implements SyncTransport {
       'installId': installId,
       'machineId': machineId,
       'deviceLabel': deviceLabel,
+      'schoolCode': schoolCode,
       'protocolVersion': AppConstants.syncProtocolVersion,
       'appVersion': AppConstants.appVersion,
       'records': [
@@ -269,6 +308,7 @@ class SyncApi implements SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     String? since,
     List<String>? entities,
     int limit = AppConstants.syncPullPageSize,
@@ -279,6 +319,7 @@ class SyncApi implements SyncTransport {
         'installId': installId,
         'machineId': machineId,
         'deviceLabel': deviceLabel,
+        'schoolCode': schoolCode,
         'appVersion': AppConstants.appVersion,
         'limit': limit,
         if (since != null && since.isNotEmpty) 'since': since,

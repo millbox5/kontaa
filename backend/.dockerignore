@@ -1,0 +1,13 @@
+# The Docker context is backend/. Keep the virtualenv, local settings and the
+# developer's database files out of the image.
+.venv
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+tests
+data
+releases
+.env
+.env.*
+*.md

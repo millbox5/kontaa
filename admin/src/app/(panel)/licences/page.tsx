@@ -1,10 +1,17 @@
 import { CopyButton } from "@/components/copy-button";
 import { IssueForm } from "@/components/licences/issue-form";
 import { RevokeAction } from "@/components/licences/revoke-action";
+import {
+  ServerCodeActions,
+  ServerDeviceActions,
+  ServerLicenceActions,
+} from "@/components/licences/server-actions";
 import { VerifyForm } from "@/components/licences/verify-form";
-import { Cell, Empty, Panel, Pill, Row, Table } from "@/components/ui";
+import { Cell, Empty, Notice, Panel, Pill, Row, Table, pillTone } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
-import { day, isPast, number, text } from "@/lib/records";
+import { licenceServerConfigured } from "@/lib/env";
+import { listServerLicences, type ServerLicence } from "@/lib/licence/server";
+import { day, formatMoment, isPast, number, text } from "@/lib/records";
 import { listLicences } from "@/lib/registry";
 import { listSchools } from "@/lib/schools";
 
@@ -20,23 +27,158 @@ export default async function LicencesPage() {
   const { pb } = await currentAdmin();
   const [rows, schools] = await Promise.all([listLicences(pb), listSchools(pb)]);
 
+  const serverEnabled = licenceServerConfigured();
+  let serverRows: ServerLicence[] = [];
+  let serverError = "";
+  if (serverEnabled) {
+    try {
+      serverRows = await listServerLicences();
+    } catch (error) {
+      serverError =
+        error instanceof Error ? error.message : "The licensing server could not be read.";
+    }
+  }
+
   return (
     <div className="space-y-6">
       <header>
         <h1 className="text-[32px] font-bold leading-tight">Licences</h1>
         <p className="mt-1 max-w-prose text-[15px] text-ink-soft">
-          Every key this panel has minted, and the school it belongs to. A key is
-          signed with your own Ed25519 secret and checked by the app at startup;
-          nothing here needs the app to be online.
+          {serverEnabled
+            ? "Server-managed licences, their single-use codes, seats and devices. The app verifies each signed token locally and checks in every few hours."
+            : "Every key this panel has minted, and the school it belongs to. A key is signed with your own Ed25519 secret and checked by the app at startup; nothing here needs the app to be online."}
         </p>
       </header>
 
+      <Notice tone={serverEnabled ? "ok" : "error"}>
+        {serverEnabled
+          ? "Six-digit activation is on. Issue a licence with the number of computers, then send each code to the school."
+          : "Six-digit activation is off because LICENCE_SERVER_URL or LICENCE_ADMIN_TOKEN is missing. The form below can only mint an offline key. Set both values and restart the panel to issue activation codes."}
+      </Notice>
+
       <Panel
         title="Issue a licence"
-        description="The school pastes the result into Settings → Licence and writes are enabled at once."
+        description={
+          serverEnabled
+            ? "Choose how many computers need access. Each computer gets one six-digit code; the school types it under Settings → Licence and it works once."
+            : "The school pastes the offline result into Settings → Licence and writes are enabled at once."
+        }
       >
-        <IssueForm schools={schools.map((s) => ({ code: text(s, "code"), name: text(s, "name") }))} />
+        <IssueForm
+          schools={schools.map((s) => ({
+            code: text(s, "code"),
+            name: text(s, "name"),
+          }))}
+          server={serverEnabled}
+        />
       </Panel>
+
+      {serverEnabled ? (
+        <Panel
+          title="Server licences"
+          description="Seats, codes and devices held by the licensing authority. A revoked device loses writes at its next heartbeat."
+        >
+          {serverError ? (
+            <Notice tone="error">{serverError}</Notice>
+          ) : serverRows.length === 0 ? (
+            <Empty>No server-managed licences have been issued yet.</Empty>
+          ) : (
+            <div className="space-y-4">
+              {serverRows.map((licence) => (
+                <article key={licence.licenceId} className="border border-line">
+                  <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line bg-surface-alt px-3 py-2">
+                    <div>
+                      <h3 className="text-[18px] font-medium">{licence.schoolName}</h3>
+                      <p className="font-mono text-[13px] text-ink-faint">
+                        {licence.schoolCode} · {licence.licenceId}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Pill tone={pillTone(licence.status)}>{licence.status}</Pill>
+                      <span className="text-[13px] text-ink-soft">
+                        {licence.seatsUsed}/{licence.seats} seats · {licence.plan}
+                      </span>
+                      <ServerLicenceActions
+                        licenceId={licence.licenceId}
+                        status={licence.status}
+                      />
+                    </div>
+                  </header>
+                  <div className="grid gap-x-6 gap-y-1 border-b border-line px-3 py-2 text-[13px] sm:grid-cols-3">
+                    <span>Issued {formatMoment(licence.issuedAt)}</span>
+                    <span>Expires {formatMoment(licence.expiresAt)}</span>
+                    <span>Term {licence.durationLabel || "—"}</span>
+                    {licence.revokedReason ? (
+                      <span className="text-danger sm:col-span-3">
+                        Revoked: {licence.revokedReason}
+                      </span>
+                    ) : null}
+                    {licence.suspendedReason ? (
+                      <span className="text-warning sm:col-span-3">
+                        Suspended: {licence.suspendedReason}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="grid gap-4 p-3 lg:grid-cols-2">
+                    <div>
+                      <h4 className="mb-2 text-[13px] font-medium uppercase tracking-wide text-ink-soft">
+                        Codes
+                      </h4>
+                      <Table head={["Seat", "Status", "Device", "Last seen", ""]}>
+                        {licence.codes.map((code) => (
+                          <Row key={code.codeId}>
+                            <Cell>{code.seatNo}</Cell>
+                            <Cell>
+                              <Pill tone={pillTone(code.status)}>{code.status}</Pill>
+                            </Cell>
+                            <Cell>{code.deviceName || "—"}</Cell>
+                            <Cell>{code.lastSeenAt ? formatMoment(code.lastSeenAt) : "—"}</Cell>
+                            <Cell>
+                              <ServerCodeActions
+                                licenceId={licence.licenceId}
+                                codeId={code.codeId}
+                                status={code.status}
+                              />
+                            </Cell>
+                          </Row>
+                        ))}
+                      </Table>
+                    </div>
+                    <div>
+                      <h4 className="mb-2 text-[13px] font-medium uppercase tracking-wide text-ink-soft">
+                        Devices
+                      </h4>
+                      <Table head={["Name", "Status", "Last seen", ""]}>
+                        {licence.devices.map((device) => (
+                          <Row key={device.deviceId}>
+                            <Cell>
+                              <span className="block">{device.name || "Unnamed"}</span>
+                              <span className="block font-mono text-[13px] text-ink-faint">
+                                {device.machineId.slice(0, 18)}…
+                              </span>
+                            </Cell>
+                            <Cell>
+                              <Pill tone={pillTone(device.status)}>{device.status}</Pill>
+                            </Cell>
+                            <Cell>{formatMoment(device.lastSeenAt ?? "") || "—"}</Cell>
+                            <Cell>
+                              <ServerDeviceActions
+                                licenceId={licence.licenceId}
+                                deviceId={device.deviceId}
+                                status={device.status}
+                              />
+                            </Cell>
+                          </Row>
+                        ))}
+                      </Table>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </Panel>
+      ) : null}
 
       <Panel title="Check a key" description="Verifies against the public key the app ships with.">
         <VerifyForm />

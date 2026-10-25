@@ -17,6 +17,7 @@ import 'package:kontaa/domain/models/sync.dart';
 import 'package:kontaa/services/sync/sync_engine.dart';
 import 'package:kontaa/features/audit/audit_screen.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
+import 'package:kontaa/features/files/files_screen.dart';
 import 'package:kontaa/features/inventory/inventory_screen.dart';
 import 'package:kontaa/features/licence/licence_screen.dart';
 import 'package:kontaa/features/movements/movements_screen.dart';
@@ -73,6 +74,7 @@ class _OfflineTransport implements SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     required List<SyncQueueItem> items,
   }) async => const [];
 
@@ -81,6 +83,7 @@ class _OfflineTransport implements SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     String? since,
     List<String>? entities,
     int limit = 500,
@@ -98,6 +101,7 @@ Widget _screenFor(ShellDestination destination) => switch (destination) {
   ShellDestination.suppliers => const SuppliersScreen(),
   ShellDestination.requisitions => const RequisitionsScreen(),
   ShellDestination.reports => const ReportsScreen(),
+  ShellDestination.files => const FilesScreen(),
   ShellDestination.users => const UsersScreen(),
   ShellDestination.licence => const LicenceScreen(),
   ShellDestination.settings => const SettingsScreen(),
@@ -214,6 +218,31 @@ void main() {
       find.text('Use a local username and password instead'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a returning user can leave first-run setup for sign-in', (
+    tester,
+  ) async {
+    final data = await _freshInstallation(tester);
+
+    await tester.pumpWidget(
+      RssmsApp(
+        config: const AppConfig(environment: Environment.production),
+        bootstrap: () async => null,
+        overrides: [appDataProvider.overrideWith((ref) async => data)],
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Set up this installation'), findsOneWidget);
+    await tester.ensureVisible(find.text('Already have an account? Sign in'));
+    await tester.tap(find.text('Already have an account? Sign in'));
+    await tester.pump();
+
+    expect(find.text('Set up this installation'), findsNothing);
+    expect(find.text('Create school account'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(find.text('Email address'), findsOneWidget);
   });
 
   testWidgets('creating the administrator signs in and opens the dashboard', (

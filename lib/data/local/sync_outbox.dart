@@ -242,6 +242,26 @@ class SyncOutbox {
     }
   }
 
+  /// Puts an entry back at the head of the queue with a fresh retry budget.
+  ///
+  /// Used when a rejection was caused by a missing parent rather than by the
+  /// record itself: the child has not actually been judged yet, so its
+  /// attempts must not count against it.
+  Future<void> resetForRetry(String id) async {
+    final handle = await _handle;
+    await handle.update(
+      _table,
+      {
+        'state': SyncState.pending.storageKey,
+        'attempts': 0,
+        'last_error': null,
+        'next_retry_at': null,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   Future<void> markConflict(String id, String reason) async {
     final handle = await _handle;
     await handle.update(

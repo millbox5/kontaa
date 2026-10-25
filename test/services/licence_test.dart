@@ -281,6 +281,62 @@ void main() {
     });
   });
 
+  group('evaluator: minute and second demo terms', () {
+    const evaluator = LicenceEvaluator();
+    final issued = DateTime.utc(2026, 7, 1, 9);
+
+    Licence demo(Duration term) => Licence(
+      id: 'demo',
+      key: 'k',
+      payload: payload(issuedAt: issued, expiresAt: issued.add(term)),
+      signature: 's',
+      activatedAt: issued,
+      installId: 'i',
+      machineId: 'm',
+    );
+
+    test('a five-minute key is active until its exact expiry', () {
+      final active = evaluator.evaluate(
+        demo(const Duration(minutes: 5)),
+        now: issued.add(const Duration(minutes: 1)),
+      );
+
+      expect(active.status, LicenseStatus.active);
+      expect(active.allowsWrite, isTrue);
+      expect(active.message, contains('4 minutes'));
+    });
+
+    test('a minute past the term it is expired, with no grace', () {
+      final state = evaluator.evaluate(
+        demo(const Duration(minutes: 5)),
+        now: issued.add(const Duration(minutes: 5, seconds: 1)),
+      );
+
+      expect(state.status, LicenseStatus.expired);
+      expect(state.allowsWrite, isFalse);
+      expect(state.graceDaysRemaining, 0);
+      expect(state.message, contains('read-only'));
+    });
+
+    test('a thirty-second key reports seconds and expires on time', () {
+      final licence = demo(const Duration(seconds: 30));
+
+      final active = evaluator.evaluate(
+        licence,
+        now: issued.add(const Duration(seconds: 10)),
+      );
+      expect(active.status, LicenseStatus.active);
+      expect(active.message, contains('20 seconds'));
+
+      final after = evaluator.evaluate(
+        licence,
+        now: issued.add(const Duration(seconds: 31)),
+      );
+      expect(after.status, LicenseStatus.expired);
+      expect(after.allowsWrite, isFalse);
+    });
+  });
+
   group('evaluator: installation binding', () {
     const evaluator = LicenceEvaluator();
     final now = DateTime.utc(2026, 3, 1);

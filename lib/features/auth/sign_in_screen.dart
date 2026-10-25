@@ -8,6 +8,7 @@ import 'package:kontaa/core/logging/app_logger.dart';
 import 'package:kontaa/core/network/dio_client.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/features/auth/cloud_account_repository.dart';
+import 'package:kontaa/features/auth/email_verification_dialog.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:kontaa/features/sync/realtime_controller.dart';
 import 'package:kontaa/features/sync/sync_controller.dart';
@@ -35,6 +36,7 @@ final cloudAccountRepositoryProvider = FutureProvider<CloudAccountRepository>((
     data: data,
     dio: client,
     auth: CloudAuthService(client: client, config: config),
+    config: config,
   );
 });
 
@@ -61,6 +63,12 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   bool _busy = false;
   bool _obscure = true;
   bool _showSetup = false;
+
+  /// Overrides [SignInScreen.setupMode] after the user says they already have
+  /// an account. Without this, a first-run screen cannot leave setup: the
+  /// widget's `setupMode` is true, so setting `_showSetup` false changes
+  /// nothing on screen.
+  bool _forceSignIn = false;
   String? _error;
   String? _notice;
 
@@ -68,7 +76,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   AccountExistence _existing = AccountExistence.unknown;
   Timer? _probeTimer;
 
-  bool get _setup => widget.setupMode || _showSetup;
+  bool get _setup => !_forceSignIn && (widget.setupMode || _showSetup);
 
   /// A sign-up refused because the email is taken: the fix is to sign in, not
   /// to start over, so the form offers that as a single tap.
@@ -111,6 +119,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.setupMode != widget.setupMode) {
       _showSetup = widget.setupMode;
+      _forceSignIn = false;
     }
   }
 
@@ -174,6 +183,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         return;
       }
 
+      // Ask a first-time administrator to prove they can read the inbox the
+      // school account is registered under. Declining is not fatal: the account
+      // is already valid, and the prompt returns on the next sign-in because
+      // the address stays unverified on this device.
+      await _promptForEmailVerification(repository, email);
+      if (!mounted) return;
+
       ref.read(sessionProvider.notifier).signIn(result.user!, result.role!);
       // Signing in swaps this screen for the shell, so everything that touches
       // `ref` has to happen before the first await: afterwards the widget is
@@ -206,6 +222,30 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         _error = _friendlyError(error);
       });
     }
+  }
+
+  /// Shows the code prompt only once per address per installation.
+  ///
+  /// A server that cannot send mail is handled inside the dialog, and a
+  /// dismissal never blocks the sign-in that already succeeded.
+  Future<void> _promptForEmailVerification(
+    CloudAccountRepository repository,
+    String email,
+  ) async {
+    try {
+      if (await repository.isEmailVerifiedLocally(email)) return;
+    } on Object catch (error) {
+      AppLogger.debug('Could not read the verification flag: $error');
+      return;
+    }
+    if (!mounted) return;
+    await showEmailVerificationDialog(
+      context,
+      accounts: repository,
+      email: email,
+      purpose: EmailVerificationPurpose.verifyEmail,
+      name: _fullName.text.trim(),
+    );
   }
 
   Future<void> _signInWithPassword() async {
@@ -241,6 +281,26 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     ref.invalidate(hasUsersProvider);
     await _refreshLicence();
     if (mounted) setState(() => _busy = false);
+  }
+
+  void _goToSignIn() {
+    setState(() {
+      _forceSignIn = true;
+      _showSetup = false;
+      _method = SignInMethod.schoolAccount;
+      _error = null;
+      _notice = null;
+    });
+  }
+
+  void _goToSetup() {
+    setState(() {
+      _forceSignIn = false;
+      _showSetup = true;
+      _method = SignInMethod.schoolAccount;
+      _error = null;
+      _notice = null;
+    });
   }
 
   Future<void> _refreshLicence() async {
@@ -345,12 +405,12 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: TextButton.icon(
-                            onPressed: () => setState(() {
-                              _showSetup = false;
-                              _method = SignInMethod.schoolAccount;
-                              _error = null;
-                              _existing = AccountExistence.exists;
-                            }),
+                            onPressed: () {
+                              setState(
+                                () => _existing = AccountExistence.exists,
+                              );
+                              _goToSignIn();
+                            },
                             icon: const Icon(LucideIcons.logIn, size: 16),
                             label: const Text('Sign in instead'),
                           ),
@@ -397,21 +457,16 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       if (firstRun && !_setup) ...[
                         const SizedBox(height: 12),
                         TextButton(
-                          onPressed: () => setState(() => _showSetup = true),
+                          onPressed: _goToSetup,
                           child: const Text(
                             'No account yet? Create the school account',
                           ),
                         ),
                       ],
-                      if (_setup || _existing == AccountExistence.exists) ...[
+                      if (_setup) ...[
                         const SizedBox(height: 12),
                         TextButton(
-                          onPressed: () => setState(() {
-                            _showSetup = false;
-                            _method = SignInMethod.schoolAccount;
-                            _error = null;
-                            _notice = null;
-                          }),
+                          onPressed: _goToSignIn,
                           child: const Text('Already have an account? Sign in'),
                         ),
                       ],

@@ -67,6 +67,38 @@ void main() {
         isFalse,
       );
     });
+
+    test('a debug build sends licence calls to the local backend', () {
+      const config = AppConfig(allowLocalVerificationFallback: true);
+
+      expect(config.licenceApiBaseUrl, 'http://localhost:8000');
+    });
+
+    test('an explicit licence URL wins and is normalised', () {
+      const config = AppConfig(
+        licenceApiBaseUrlOverride: 'https://licences.example.com/',
+      );
+
+      expect(config.licenceApiBaseUrl, 'https://licences.example.com');
+    });
+
+    test('an explicit localhost override is not rewritten in production', () {
+      // A debug build keeps Environment.production for auth and sync; the
+      // localhost guard used to rewrite the licensing client back to
+      // PocketBase, which has no licence routes.
+      const config = AppConfig(
+        environment: Environment.production,
+        licenceApiBaseUrlOverride: 'http://localhost:8000',
+      );
+
+      expect(config.licenceApiBaseUrl, 'http://localhost:8000');
+      expect(
+        config
+            .copyWith(apiBaseUrlOverride: config.licenceApiBaseUrl)
+            .apiBaseUrl,
+        'http://localhost:8000',
+      );
+    });
   });
 
   group('a placeholder build', () {

@@ -5,6 +5,7 @@ import 'package:kontaa/core/security/password_hasher.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/domain/enums.dart';
 import 'package:kontaa/domain/models/user.dart';
+import 'package:kontaa/features/auth/email_verification_dialog.dart';
 import 'package:kontaa/features/auth/sign_in_screen.dart';
 import 'package:kontaa/features/common/illustration.dart';
 import 'package:kontaa/features/common/loaders.dart';
@@ -262,13 +263,29 @@ class UsersScreen extends ConsumerWidget {
     );
     if (draft == null || !context.mounted) return;
 
+    final data = await ref.read(appDataProvider.future);
+    final accounts = await ref.read(cloudAccountRepositoryProvider.future);
+    final hasCloud = await accounts.hasCloudSession();
+    final role = await data.roles.findById(draft.roleId);
+
+    if (!context.mounted) return;
+    if (hasCloud) {
+      // The new account works on any device, so the address has to belong to
+      // the person: the code we email them is what proves it. A server with no
+      // mail relay falls back to "continue without code" inside the dialog.
+      final verification = await showEmailVerificationDialog(
+        context,
+        accounts: accounts,
+        email: draft.email,
+        purpose: EmailVerificationPurpose.staffInvite,
+        name: draft.fullName,
+      );
+      if (!context.mounted) return;
+      if (verification == EmailVerificationResult.cancelled) return;
+    }
+
     String? error;
     await withBusyOverlay(context, () async {
-      final data = await ref.read(appDataProvider.future);
-      final accounts = await ref.read(cloudAccountRepositoryProvider.future);
-      final hasCloud = await accounts.hasCloudSession();
-      final role = await data.roles.findById(draft.roleId);
-
       if (hasCloud) {
         // Provision the PocketBase auth account first. A staff member must be
         // able to sign in from any device, not just this one.

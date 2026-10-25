@@ -227,7 +227,7 @@ class SettingsScreen extends ConsumerWidget {
     if (!wants || !context.mounted) return;
 
     try {
-      final directory = await savedFilesDirectory();
+      final directory = await appFilesDirectory();
       if (!context.mounted) return;
       final path = await withBusyOverlay(
         context,

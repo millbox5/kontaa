@@ -25,6 +25,7 @@ class MockSyncTransport implements SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     required List<SyncQueueItem> items,
   }) async {
     final results = <PushResult>[];
@@ -48,6 +49,7 @@ class MockSyncTransport implements SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     String? since,
     List<String>? entities,
     int limit = AppConstants.syncPullPageSize,

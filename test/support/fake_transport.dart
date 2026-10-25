@@ -26,6 +26,9 @@ class FakeTransport implements SyncTransport {
   /// How the server answers each pushed record.
   PushOutcome Function(SyncQueueItem item)? pushOutcome;
 
+  /// Reason returned with [PushOutcome.rejected].
+  String rejectionReason = 'The server refused this record.';
+
   /// When set, `push` throws this instead of answering.
   AppException? pushFailure;
 
@@ -59,6 +62,7 @@ class FakeTransport implements SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     required List<SyncQueueItem> items,
   }) async {
     pushBatches.add(List.of(items));
@@ -85,7 +89,7 @@ class FakeTransport implements SyncTransport {
                 entity: item.entity,
                 entityId: item.entityId,
                 outcome: outcome,
-                reason: 'The server refused this record.',
+                reason: rejectionReason,
               );
             case PushOutcome.conflict:
               return PushResult(
@@ -106,6 +110,7 @@ class FakeTransport implements SyncTransport {
     required String installId,
     String machineId = '',
     String deviceLabel = '',
+    String schoolCode = '',
     String? since,
     List<String>? entities,
     int limit = 500,

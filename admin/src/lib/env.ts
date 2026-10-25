@@ -163,3 +163,40 @@ export async function licencePublicKey(): Promise<string> {
 export function isProduction(): boolean {
   return process.env.NODE_ENV === "production";
 }
+
+
+/**
+ * Where the server-managed licensing authority runs.
+ *
+ * Empty means the panel stays on offline Ed25519 keys. When set, issuing a
+ * licence creates single-use codes on that server instead of minting a local
+ * key, and the registry on this page is supplemented by the server list.
+ */
+export function licenceServerUrl(): string | null {
+  const raw = process.env.LICENCE_SERVER_URL?.trim();
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new PanelConfigError(`LICENCE_SERVER_URL "${raw}" is not a valid URL.`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new PanelConfigError(
+      `LICENCE_SERVER_URL must be http(s); got "${url.protocol}".`,
+    );
+  }
+  return url.toString().replace(/\/$/, "");
+}
+
+export function licenceServerConfigured(): boolean {
+  return Boolean(process.env.LICENCE_SERVER_URL?.trim());
+}
+
+/** Shared secret the panel presents to the licensing admin API. */
+export function licenceAdminToken(): string {
+  return required(
+    "LICENCE_ADMIN_TOKEN",
+    "Set it to the same value as LICENCE_ADMIN_TOKEN on the licensing server.",
+  );
+}

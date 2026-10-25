@@ -232,6 +232,28 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     );
   }
 
+  /// Re-queues a stored record without changing it.
+  ///
+  /// [save] cannot be used for this: it would stamp a fresh `updated_at` and
+  /// discard the server's last-known copy. [recordChange] also clears an
+  /// exhausted retry budget, which is what revives a record whose dependents
+  /// kept failing because the server had never seen it.
+  @override
+  Future<bool> enqueueForSync(String id) async {
+    final entity = await findById(id);
+    if (entity == null) return false;
+    await outbox.recordChange(
+      entity: table,
+      entityId: id,
+      operation: entity.remoteId == null
+          ? SyncOperation.create
+          : SyncOperation.update,
+      payload: remotePayload(entity),
+      priority: syncPriority,
+    );
+    return true;
+  }
+
   /// Overwrites the local row with the server's copy after a pull.
   ///
   /// Deliberately does *not* queue an outbox entry — the row came from the

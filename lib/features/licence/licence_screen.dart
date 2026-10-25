@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
@@ -23,11 +24,26 @@ class LicenceScreen extends ConsumerStatefulWidget {
 class _LicenceScreenState extends ConsumerState<LicenceScreen> {
   final _key = TextEditingController();
   bool _busy = false;
+  bool _legacyKey = false;
 
   @override
   void dispose() {
     _key.dispose();
     super.dispose();
+  }
+
+  void _onCodeChanged(String value) {
+    final digits = value.replaceAll(RegExp(r'[^0-9]'), '');
+    if (!_legacyKey && digits.length == 6 && !_busy) {
+      _activate();
+    }
+  }
+
+  void _toggleLegacy() {
+    setState(() {
+      _legacyKey = !_legacyKey;
+      _key.clear();
+    });
   }
 
   void _snack(String message) {
@@ -38,15 +54,22 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
 
   Future<void> _activate() async {
     final key = _key.text.trim();
-    if (key.isEmpty) {
+    final digits = key.replaceAll(RegExp(r'[^0-9]'), '');
+    if (_legacyKey && key.isEmpty) {
       _snack('Paste the licence key you were given first.');
+      return;
+    }
+    if (!_legacyKey && digits.length != 6) {
+      _snack('Enter the six-digit activation code.');
       return;
     }
 
     setState(() => _busy = true);
     try {
       final service = await ref.read(licenceServiceProvider.future);
-      final result = await service.activate(key);
+      final result = _legacyKey
+          ? await service.activate(key)
+          : await service.activateWithCode(digits);
       if (!mounted) return;
 
       if (!result.succeeded) {
@@ -115,6 +138,9 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
             busy: _busy,
             canActivate: canActivate,
             hasLicence: licence.payload != null,
+            legacyKey: _legacyKey,
+            onToggleLegacy: _toggleLegacy,
+            onChanged: _onCodeChanged,
             onActivate: _activate,
             onDeactivate: _deactivate,
           ),
@@ -376,6 +402,9 @@ class _ActivateCard extends StatelessWidget {
     required this.busy,
     required this.canActivate,
     required this.hasLicence,
+    required this.legacyKey,
+    required this.onToggleLegacy,
+    required this.onChanged,
     required this.onActivate,
     required this.onDeactivate,
   });
@@ -384,6 +413,9 @@ class _ActivateCard extends StatelessWidget {
   final bool busy;
   final bool canActivate;
   final bool hasLicence;
+  final bool legacyKey;
+  final VoidCallback onToggleLegacy;
+  final ValueChanged<String> onChanged;
   final Future<void> Function() onActivate;
   final Future<void> Function() onDeactivate;
 
@@ -397,24 +429,63 @@ class _ActivateCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Paste the licence key from your admin. It is one long code that '
-            'looks like a random string with a dot in the middle.',
+            legacyKey
+                ? 'Paste the licence key from your admin. It is one long code '
+                      'that looks like a random string with a dot in the middle.'
+                : 'Enter the six-digit activation code from your admin. Each '
+                      'code works on one computer only.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: AppColors.textSecondary,
             ),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: controller,
-            enabled: canActivate && !busy,
-            minLines: 2,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Licence key',
-              hintText: 'Paste the whole key here',
+          if (legacyKey)
+            TextField(
+              controller: controller,
+              enabled: canActivate && !busy,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Licence key',
+                hintText: 'Paste the whole key here',
+              ),
+            )
+          else
+            TextField(
+              controller: controller,
+              enabled: canActivate && !busy,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                letterSpacing: 8,
+                fontWeight: FontWeight.w700,
+              ),
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(6),
+              ],
+              onChanged: onChanged,
+              decoration: const InputDecoration(
+                labelText: 'Activation code',
+                hintText: '000000',
+                counterText: '',
+              ),
+            ),
+          const SizedBox(height: 4),
+          TextButton(
+            onPressed: busy ? null : onToggleLegacy,
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(0, 32),
+              alignment: Alignment.centerLeft,
+            ),
+            child: Text(
+              legacyKey
+                  ? 'Use a six-digit activation code'
+                  : 'I have an old licence key',
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           if (!canActivate)
             Row(
               children: [
