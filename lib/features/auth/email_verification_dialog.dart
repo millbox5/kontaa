@@ -226,7 +226,9 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        _inviting ? 'Confirm the staff email' : 'Verify your email',
+                        _inviting
+                            ? 'Confirm the staff email'
+                            : 'Verify your email',
                         style: theme.textTheme.titleLarge,
                       ),
                       const SizedBox(height: 6),

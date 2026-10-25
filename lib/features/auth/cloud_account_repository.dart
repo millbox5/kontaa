@@ -256,9 +256,11 @@ class CloudAccountRepository implements EmailVerifier {
   }) async {
     final service = config.verificationApiBaseUrl;
     if (service == null) {
-      throw const ServerException('This build has no email verification service '
-          'configured. Ask your administrator to point the app at the Kontaa '
-          'verification server.');
+      throw const ServerException(
+        'This build has no email verification service '
+        'configured. Ask your administrator to point the app at the Kontaa '
+        'verification server.',
+      );
     }
 
     final address = email.trim().toLowerCase();

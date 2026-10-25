@@ -67,11 +67,9 @@ void main() {
   /// The queue uses wall-clock backoff; skip the wait so the test stays fast.
   Future<void> expireBackoff() async {
     final db = await ctx.db.database;
-    await db.update(
-      'sync_queue',
-      {'next_retry_at': null},
-      where: 'next_retry_at IS NOT NULL',
-    );
+    await db.update('sync_queue', {
+      'next_retry_at': null,
+    }, where: 'next_retry_at IS NOT NULL');
   }
 
   test('a stuck child revives the parent PocketBase never received', () async {
