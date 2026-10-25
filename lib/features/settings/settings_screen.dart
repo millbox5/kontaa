@@ -313,7 +313,7 @@ class SettingsScreen extends ConsumerWidget {
   Future<void> _pickLogo(BuildContext context, WidgetRef ref) async {
     if (!ensureLicenceWritable(context, ref)) return;
 
-    final picked = await FilePicker.pickFiles(type: FileType.image);
+    final picked = await FilePicker.platform.pickFiles(type: FileType.image);
     final files = picked?.files ?? const [];
     if (files.isEmpty) return;
     final source = files.first.path;
