@@ -69,7 +69,10 @@ services:
       - "${API_PORT:-8000}:8000"
     volumes:
       - licence-data:/data
-      - ./releases:/releases
+      # Named volume, not `./releases`: platform compose runners read a relative
+      # source as a volume name, reject the slash, and cannot use a host path
+      # that differs on every deploy.
+      - releases-data:/releases
 
   # Kept deliberately plain: no healthcheck, no custom command, no required
   # root-password interpolation. Platform compose runners reject or mis-parse
@@ -89,3 +92,4 @@ services:
 volumes:
   mysql-data:
   licence-data:
+  releases-data:

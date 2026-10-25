@@ -73,8 +73,11 @@ platforms treat a database that is still starting as a failed dependency. Both
 containers use `restart: always`, and the API exits and retries until MySQL
 answers, then creates its tables on first start. MySQL's root password is
 generated inside the container, so only the application user's password is
-configured. MySQL data lives in the `mysql-data` volume; published app builds
-for `/api/v1/app/*` go in `releases/`, which is mounted at `/releases`.
+configured. MySQL data lives in the `mysql-data` volume. Published app builds for
+`/api/v1/app/*` live in the `releases-data` volume at `/releases`; it is a named
+volume rather than a `./releases` bind mount because platform runners reject
+relative host paths. Copy builds into it from the host (for example
+`docker cp my-app.apk <api-container>:/releases/`); they survive redeploys.
 
 Two settings trip people up:
 
@@ -86,6 +89,47 @@ Two settings trip people up:
 
 The admin panel reaches this API with `LICENCE_SERVER_URL` (public URL of this
 stack) and `LICENCE_ADMIN_TOKEN` (same value as the API's).
+
+### Managed platforms (OpenShip)
+
+A platform that builds from git does not read your local `.env`. It inspects
+`docker-compose.yml` and refuses to start until every `${VAR:?}` reference
+exists in the project's environment settings. The five it will ask for:
+
+| Variable | Value |
+| --- | --- |
+| `MYSQL_PASSWORD` | any random string; also used by the `db` service |
+| `AUTH_SECRET` | any long random string |
+| `LICENCE_CODE_PEPPER` | any long random string |
+| `LICENCE_ADMIN_TOKEN` | must match the admin panel's `LICENCE_ADMIN_TOKEN` |
+| `LICENCE_SIGNING_KEY_PEM` | Ed25519 private key, one line with `\n` |
+
+Generate four random values plus the key line in one go:
+
+```bash
+cd backend && {
+  echo "MYSQL_PASSWORD=$(openssl rand -hex 24)"
+  echo "AUTH_SECRET=$(openssl rand -hex 32)"
+  echo "LICENCE_CODE_PEPPER=$(openssl rand -hex 32)"
+  echo "LICENCE_ADMIN_TOKEN=$(openssl rand -hex 32)"
+  python3 -c 'from pathlib import Path; p=Path("../tools/rssms-license/keys/private.pem").read_text().strip(); print("LICENCE_SIGNING_KEY_PEM=" + p.replace("\n", "\\n"))'
+}
+```
+
+Paste the five lines into the platform's environment editor and redeploy. In the
+dashboard that is the import screen's **Environment Variables** step or
+**Project → Settings → Environment**; from the CLI, with the project ID:
+
+```bash
+openship project env set <projectId> \
+  MYSQL_PASSWORD=... AUTH_SECRET=... LICENCE_CODE_PEPPER=... \
+  LICENCE_ADMIN_TOKEN=... LICENCE_SIGNING_KEY_PEM=... --secret
+```
+
+Set them at **project scope** (or on the `api` service). A value entered only on
+the `db` service is invisible to `api`, which requires all five, and the
+deployment fails with the same "not configured" list. Values are stored in the
+platform's database, not in git.
 
 ## Production
 
