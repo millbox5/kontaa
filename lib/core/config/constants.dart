@@ -16,7 +16,7 @@ class AppConstants {
   /// builds.
   static const String appVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.3.0+1300',
+    defaultValue: '1.4.0+1400',
   );
 
   /// The brand mark shown on the splash, drawer and sign-in screens.
@@ -25,7 +25,6 @@ class AppConstants {
   /// Square brand mark, used where a compact logo fits better than the
   /// full lock-up (the verification dialog and the code email).
   static const String markAsset = 'assets/images/app_icon_256.png';
-
 
   /// Version of the sync protocol, sent with every push so the server can
   /// reject a client it does not understand instead of corrupting data.
