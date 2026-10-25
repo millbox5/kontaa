@@ -305,7 +305,7 @@ void main() {
     expect(verifier.verifiedEmails, contains('jane@example.com'));
   });
 
-  testWidgets('a sign-in can continue without a code', (tester) async {
+  testWidgets('a code that was emailed cannot be skipped', (tester) async {
     final verifier = _FakeVerifier();
 
     final result = await _openDialog(
@@ -315,13 +315,42 @@ void main() {
       purpose: EmailVerificationPurpose.verifyEmail,
     );
 
-    // The dialog is open; decline it.
+    // Skip buttons used to be offered here, letting an unconfirmed address
+    // through. Once a code is sent, the only ways out are verifying or
+    // cancelling the whole action.
     expect(find.text('Verify your email'), findsOneWidget);
-    await tester.tap(find.text('Not now'));
+    expect(find.text('Not now'), findsNothing);
+    expect(find.text('Continue without code'), findsNothing);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(result(), EmailVerificationResult.cancelled);
+    expect(verifier.verifiedEmails, isEmpty);
+  });
+
+  testWidgets('a sign-in server with no mail relay can still be skipped', (
+    tester,
+  ) async {
+    final verifier = _FakeVerifier(
+      sendError: const ServerException(
+        'This server cannot send verification emails yet. Ask your '
+        'administrator to update it.',
+        404,
+      ),
+    );
+
+    final result = await _openDialog(
+      tester,
+      verifier,
+      email: 'head@example.com',
+      purpose: EmailVerificationPurpose.verifyEmail,
+    );
+
+    await tester.tap(find.text('Continue without code'));
     await tester.pumpAndSettle();
 
     expect(result(), EmailVerificationResult.skipped);
-    expect(verifier.verifiedEmails, isEmpty);
   });
 
   testWidgets('a server with no mail relay does not block staff creation', (

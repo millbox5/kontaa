@@ -468,6 +468,18 @@ void main() {
       expect(second, first.replaceAll('0001', '0002'));
     });
 
+    test('line details join the item so a row can be opened', () async {
+      final requisition = await draftWithLine(quantity: 7);
+
+      final lines = await ctx.requisitions.lineDetails(requisition.id);
+
+      expect(lines, hasLength(1));
+      expect(lines.single['item_name'], startsWith('Exercise Book'));
+      expect(lines.single['quantity_requested'], 7);
+      expect(lines.single['quantity_approved'], 0);
+      expect(lines.single['quantity_issued'], 0);
+    });
+
     test('draft -> submitted -> approved -> fulfilled', () async {
       final requisition = await draftWithLine(quantity: 12);
       expect(requisition.status, RequisitionStatus.draft);

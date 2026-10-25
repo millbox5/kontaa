@@ -39,19 +39,20 @@ class RequisitionDao extends BaseDao<Requisition> {
     return header.copyWith(lines: await _linesFor(id));
   }
 
-  Future<List<RequisitionLine>> _linesFor(String requisitionId) async {
-    final rows = await raw(
-      '''
-      SELECT l.*, i.name AS item_name, i.code AS item_code, i.unit AS unit
-      FROM requisition_lines l
-      LEFT JOIN items i ON i.id = l.item_id
-      WHERE l.requisition_id = ? AND l.deleted_at IS NULL
-      ORDER BY i.name ASC
-      ''',
-      [requisitionId],
-    );
-    return rows.map(RequisitionLine.fromMap).toList();
-  }
+  Future<List<RequisitionLine>> _linesFor(String requisitionId) async =>
+      (await lineDetails(requisitionId)).map(RequisitionLine.fromMap).toList();
+
+  /// Lines joined to their item, so the detail sheet can show names and units.
+  Future<List<Map<String, Object?>>> lineDetails(String requisitionId) => raw(
+    '''
+    SELECT l.*, i.name AS item_name, i.code AS item_code, i.unit AS unit
+    FROM requisition_lines l
+    LEFT JOIN items i ON i.id = l.item_id
+    WHERE l.requisition_id = ? AND l.deleted_at IS NULL
+    ORDER BY i.name ASC
+    ''',
+    [requisitionId],
+  );
 
   /// Requisitions with their requester name, newest first.
   Future<List<Map<String, Object?>>> listDetailed({

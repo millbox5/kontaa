@@ -92,13 +92,11 @@ class _EmailVerificationDialogState extends State<EmailVerificationDialog> {
 
   /// Whether the caller can go on without a code.
   ///
-  /// A real email can be declined for sign-in ("not now"), but for a staff
-  /// invitation it is the only proof the address belongs to that person, so
-  /// the dialog offers Cancel instead. When no mail could be sent at all there
-  /// is nothing to confirm, and blocking would make the app unusable on a
-  /// server that has no mail relay yet.
-  bool get _canContinueWithoutCode =>
-      !_inviting || _ticket == null || !_ticket!.emailed;
+  /// Once a code has actually been emailed, entering it is the only way
+  /// forward: skipping would let an unconfirmed address through and defeat the
+  /// point of the prompt. The bypass exists solely for a server with no mail
+  /// relay, where no code was sent and blocking would make the app unusable.
+  bool get _canContinueWithoutCode => _ticket == null || !_ticket!.emailed;
 
   String get _secondaryLabel {
     if (_canContinueWithoutCode) {

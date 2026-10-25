@@ -184,11 +184,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       }
 
       // Ask a first-time administrator to prove they can read the inbox the
-      // school account is registered under. Declining is not fatal: the account
-      // is already valid, and the prompt returns on the next sign-in because
-      // the address stays unverified on this device.
-      await _promptForEmailVerification(repository, email);
+      // school account is registered under. Once a code was emailed, dismissing
+      // the prompt aborts the sign-in: skipping would leave the address
+      // unconfirmed. Only a server with no mail relay may be skipped.
+      final verification = await _promptForEmailVerification(repository, email);
       if (!mounted) return;
+      if (verification == EmailVerificationResult.cancelled) {
+        setState(() {
+          _busy = false;
+          _error = 'Confirm the code we emailed you to finish signing in.';
+        });
+        return;
+      }
 
       ref.read(sessionProvider.notifier).signIn(result.user!, result.role!);
       // Signing in swaps this screen for the shell, so everything that touches
@@ -226,20 +233,22 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   /// Shows the code prompt only once per address per installation.
   ///
-  /// A server that cannot send mail is handled inside the dialog, and a
-  /// dismissal never blocks the sign-in that already succeeded.
-  Future<void> _promptForEmailVerification(
+  /// Returns [EmailVerificationResult.cancelled] when the prompt was dismissed
+  /// after a code had been sent, so the caller can stop the sign-in.
+  Future<EmailVerificationResult> _promptForEmailVerification(
     CloudAccountRepository repository,
     String email,
   ) async {
     try {
-      if (await repository.isEmailVerifiedLocally(email)) return;
+      if (await repository.isEmailVerifiedLocally(email)) {
+        return EmailVerificationResult.verified;
+      }
     } on Object catch (error) {
       AppLogger.debug('Could not read the verification flag: $error');
-      return;
+      return EmailVerificationResult.skipped;
     }
-    if (!mounted) return;
-    await showEmailVerificationDialog(
+    if (!mounted) return EmailVerificationResult.cancelled;
+    return showEmailVerificationDialog(
       context,
       accounts: repository,
       email: email,

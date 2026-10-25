@@ -116,6 +116,7 @@ class RequisitionsScreen extends ConsumerWidget {
                                 '${row['line_count']} line'
                                 '${(row['line_count'] as num?) == 1 ? '' : 's'} · '
                                 '${formatStamp(_date(row['requested_at']))}',
+                            onTap: () => _openDetails(context, ref, row),
                             trailing:
                                 canApprove &&
                                     row['status'] ==
@@ -233,9 +234,249 @@ class RequisitionsScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _openDetails(
+    BuildContext context,
+    WidgetRef ref,
+    Map<String, Object?> row,
+  ) async {
+    final id = row['id']?.toString() ?? '';
+    final List<Map<String, Object?>> lines;
+    try {
+      lines = await withBusyOverlay(context, () async {
+        final data = await ref.read(appDataProvider.future);
+        return data.requisitions.lineDetails(id);
+      }, message: 'Loading requisition…');
+    } on Object {
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Could not load this requisition.')),
+        );
+      }
+      return;
+    }
+    if (!context.mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => RequisitionDetailSheet(row: row, lines: lines),
+    );
+  }
+
   static DateTime? _date(Object? value) =>
       value is String ? DateTime.tryParse(value) : null;
 }
+
+/// Everything recorded against one requisition, opened from its board row.
+class RequisitionDetailSheet extends StatelessWidget {
+  const RequisitionDetailSheet({
+    super.key,
+    required this.row,
+    required this.lines,
+  });
+
+  final Map<String, Object?> row;
+  final List<Map<String, Object?>> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = RequisitionStatus.fromStorage(
+      row['status']?.toString() ?? '',
+    );
+    final requester = row['requester_name']?.toString() ?? 'Unknown';
+    final approver = row['approver_name']?.toString() ?? '';
+    final purpose = row['purpose']?.toString() ?? '';
+    final rejection = row['rejection_reason']?.toString() ?? '';
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    row['code']?.toString() ?? 'Requisition',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+                _StatusBadge(status: status),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _DetailLine(label: 'Requested by', value: requester),
+            _DetailLine(
+              label: 'Department',
+              value: row['department']?.toString() ?? '—',
+            ),
+            if (purpose.isNotEmpty)
+              _DetailLine(label: 'Purpose', value: purpose),
+            _DetailLine(
+              label: 'Requested',
+              value: formatStamp(_asDate(row['requested_at'])),
+            ),
+            if (approver.isNotEmpty)
+              _DetailLine(
+                label: status == RequisitionStatus.rejected
+                    ? 'Rejected by'
+                    : 'Approved by',
+                value:
+                    '$approver · ${formatStamp(_asDate(row['approved_at']))}',
+              ),
+            if (rejection.isNotEmpty)
+              _DetailLine(label: 'Reason', value: rejection),
+            if (row['fulfilled_at'] != null)
+              _DetailLine(
+                label: 'Fulfilled',
+                value: formatStamp(_asDate(row['fulfilled_at'])),
+              ),
+            const SizedBox(height: 16),
+            Text('Items (${lines.length})', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            if (lines.isEmpty)
+              Text(
+                'No items on this requisition.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              )
+            else
+              for (final line in lines) _LineTile(line: line),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Close'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailLine extends StatelessWidget {
+  const _DetailLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 104,
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
+        ],
+      ),
+    );
+  }
+}
+
+class _LineTile extends StatelessWidget {
+  const _LineTile({required this.line});
+
+  final Map<String, Object?> line;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final name = line['item_name']?.toString().trim() ?? '';
+    final code = line['item_code']?.toString().trim() ?? '';
+    final unit = ItemUnit.fromStorage(line['unit']?.toString() ?? '');
+    final requested = _asInt(line['quantity_requested']);
+    final approved = _asInt(line['quantity_approved']);
+    final issued = _asInt(line['quantity_issued']);
+    final note = line['note']?.toString().trim() ?? '';
+
+    final details = <String>[
+      if (code.isNotEmpty) code,
+      '${unit.label}: requested $requested',
+      'approved $approved',
+      'issued $issued',
+    ].join(' · ');
+
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(LucideIcons.package, size: 20),
+      title: Text(
+        name.isNotEmpty ? name : (code.isNotEmpty ? code : 'Item'),
+        style: theme.textTheme.bodyMedium,
+      ),
+      subtitle: Text(
+        note.isEmpty ? details : '$details\n$note',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: AppColors.textSecondary,
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.status});
+
+  final RequisitionStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (status) {
+      RequisitionStatus.draft => AppColors.textSecondary,
+      RequisitionStatus.submitted => AppColors.info,
+      RequisitionStatus.approved => AppColors.logoGreen,
+      RequisitionStatus.rejected => AppColors.danger,
+      RequisitionStatus.fulfilled => AppColors.success,
+      RequisitionStatus.cancelled => AppColors.textDisabled,
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        status.label,
+        style: TextStyle(
+          color: color,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+DateTime? _asDate(Object? value) =>
+    value is String ? DateTime.tryParse(value) : null;
+
+int _asInt(Object? value) => value is num ? value.toInt() : 0;
 
 class _RequisitionDraft {
   const _RequisitionDraft({
