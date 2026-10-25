@@ -74,6 +74,17 @@ void main() {
       expect(config.licenceApiBaseUrl, 'http://localhost:8000');
     });
 
+    test('a production build uses the deployed licence service', () {
+      const config = AppConfig(environment: Environment.production);
+
+      expect(config.licenceApiBaseUrl, 'https://kontaa.service.kaascan.com');
+      // Email codes come from the same Python backend; PocketBase answers 404.
+      expect(
+        config.verificationApiBaseUrl,
+        'https://kontaa.service.kaascan.com',
+      );
+    });
+
     test('an explicit licence URL wins and is normalised', () {
       const config = AppConfig(
         licenceApiBaseUrlOverride: 'https://licences.example.com/',

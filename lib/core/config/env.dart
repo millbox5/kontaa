@@ -122,9 +122,9 @@ class AppConfig {
   /// Base URL of the licensing authority.
   ///
   /// Falls back to [apiBaseUrl] so a development server that hosts both the
-  /// old and new endpoints needs no extra configuration. Production builds
-  /// should set `RSSMS_LICENCE_API_BASE_URL` explicitly: PocketBase is not the
-  /// licensing authority.
+  /// old and new endpoints needs no extra configuration. Production builds use
+  /// [productionLicenceBaseUrl]: PocketBase is not the licensing authority, and
+  /// pointing activations at it answers 404.
   String get licenceApiBaseUrl {
     final explicit = licenceApiBaseUrlOverride;
     if (explicit != null && explicit.trim().isNotEmpty) {
@@ -136,6 +136,9 @@ class AppConfig {
     // answer every activation with its 404, which the client can only report
     // as "the server could not be reached".
     if (allowLocalVerificationFallback) return localVerificationBaseUrl;
+    if (environment == Environment.production) {
+      return productionLicenceBaseUrl;
+    }
     return apiBaseUrl;
   }
 
@@ -146,9 +149,8 @@ class AppConfig {
   /// licensing, not by PocketBase. A development build falls back to
   /// [apiBaseUrl] because `uvicorn` serves both; a debug build pointed at
   /// production uses the local backend ([localVerificationBaseUrl]) while auth
-  /// and sync keep talking to PocketBase. A release build must set
-  /// `RSSMS_LICENCE_API_BASE_URL`, otherwise requests would be sent to
-  /// PocketBase and answered with a 404.
+  /// and sync keep talking to PocketBase. A release build uses
+  /// [productionLicenceBaseUrl], so codes never land on PocketBase's 404.
   String? get verificationApiBaseUrl {
     final explicit = licenceApiBaseUrlOverride;
     if (explicit != null && explicit.trim().isNotEmpty) {
@@ -156,8 +158,17 @@ class AppConfig {
     }
     if (isDevelopment) return apiBaseUrl;
     if (allowLocalVerificationFallback) return localVerificationBaseUrl;
+    if (environment == Environment.production) {
+      return productionLicenceBaseUrl;
+    }
     return null;
   }
+
+  /// The Python backend that issues and verifies licences and email codes.
+  ///
+  /// Auth and sync stay on PocketBase, so this is separate from [apiBaseUrl].
+  static const String productionLicenceBaseUrl =
+      'https://kontaa.service.kaascan.com';
 
   /// Where `uvicorn` listens during development. Android emulators reach the
   /// host through a different address, so those runs still need an explicit

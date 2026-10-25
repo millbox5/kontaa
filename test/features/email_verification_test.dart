@@ -154,8 +154,11 @@ void main() {
     expect(config.verificationApiBaseUrl, 'http://localhost:8000');
   });
 
-  test('a release build without a URL has no verification service', () {
-    expect(const AppConfig().verificationApiBaseUrl, isNull);
+  test('a staging build without a URL has no verification service', () {
+    expect(
+      const AppConfig(environment: Environment.staging).verificationApiBaseUrl,
+      isNull,
+    );
   });
 
   test('asks the verification service and checks the code', () async {
@@ -194,7 +197,10 @@ void main() {
     );
 
     // Checking a code never marks the address by itself; only the caller does.
-    expect(await repository.isEmailVerifiedLocally('head@example.com'), isFalse);
+    expect(
+      await repository.isEmailVerifiedLocally('head@example.com'),
+      isFalse,
+    );
     await repository.markEmailVerifiedLocally('head@example.com');
     expect(await repository.isEmailVerifiedLocally('head@example.com'), isTrue);
   });
@@ -217,7 +223,7 @@ void main() {
     );
   });
 
-  test('a production build with no verification service sends nothing', () async {
+  test('a build with no verification service sends nothing', () async {
     final data = await AppData.inMemory();
     addTearDown(data.close);
 
@@ -225,7 +231,7 @@ void main() {
     final repository = await _repository(
       data,
       adapter,
-      config: const AppConfig(),
+      config: const AppConfig(environment: Environment.staging),
     );
 
     await expectLater(
