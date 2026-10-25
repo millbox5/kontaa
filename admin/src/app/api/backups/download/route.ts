@@ -14,15 +14,16 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const key = assertSafeKey(url.searchParams.get("key") ?? "");
     const file = await downloadBackup(pb, key);
-
-    return new Response(file.bytes, {
-      headers: {
-        "content-type": file.contentType,
-        "content-disposition": `attachment; filename="${key}"`,
-        "content-length": String(file.bytes.byteLength),
-        "cache-control": "no-store",
-      },
+    const headers = new Headers({
+      "content-type": file.contentType,
+      "content-disposition": `attachment; filename="${key}"`,
+      "cache-control": "no-store",
     });
+    if (file.size !== null && Number.isFinite(file.size)) {
+      headers.set("content-length", String(file.size));
+    }
+
+    return new Response(file.body, { headers });
   } catch (error) {
     return jsonError(error);
   }

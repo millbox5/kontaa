@@ -76,8 +76,10 @@ export function deleteBackup(pb: PocketBase, key: string): Promise<boolean> {
 }
 
 export interface BackupDownload {
-  bytes: ArrayBuffer;
+  /** The zip as a stream: a backup is a file, not something to hold in memory. */
+  body: ReadableStream<Uint8Array>;
   contentType: string;
+  size: number | null;
 }
 
 /** Reads a backup's bytes so the panel can hand them over as its own download. */
@@ -92,9 +94,14 @@ export async function downloadBackup(
   if (!response.ok) {
     throw new Error(`The backup server replied ${response.status} for "${safe}".`);
   }
+  if (!response.body) {
+    throw new Error(`The backup server sent no body for "${safe}".`);
+  }
+  const length = response.headers.get("content-length");
   return {
-    bytes: await response.arrayBuffer(),
+    body: response.body,
     contentType: response.headers.get("content-type") ?? "application/zip",
+    size: length === null ? null : Number(length),
   };
 }
 
