@@ -1,9 +1,9 @@
-# The build context is `backend/`, not the repository root:
+# Build from this directory (the compose file here does exactly that):
 #
-#   docker build -t kontaa-backend backend
+#   docker build -t kontaa-backend .
 #
 # Configuration is environment-only — no `.env` is baked into the image. See
-# `../deploy.env.example` for every variable the stack reads.
+# `deploy.env.example` for every variable the stack reads.
 
 FROM python:3.12-slim
 

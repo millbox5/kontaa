@@ -55,6 +55,33 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8080
 With the server running, the Flutter client in `development` mode points at
 `http://localhost:8080` and can push/pull against the in-memory backend.
 
+## Docker
+
+`docker-compose.yml` in this directory builds the API (`Dockerfile` here) and
+adds MySQL 8. `deploy.env.example` lists every variable; the required ones are
+marked and the stack refuses to start without them.
+
+```bash
+cp deploy.env.example .env      # fill in the required values
+docker compose up -d --build
+curl http://localhost:8000/health
+```
+
+The API waits for MySQL to pass its health check and creates its schema on
+first start. MySQL data lives in the `mysql-data` volume; published app builds
+for `/api/v1/app/*` go in `releases/`, which is mounted at `/releases`.
+
+Two settings trip people up:
+
+- The variable is `ENVIRONMENT`, not `APP_ENV` — pydantic-settings maps field
+  names, so `APP_ENV` is ignored.
+- `LICENCE_SIGNING_KEY_PEM` must be the Ed25519 private key whose public half is
+  bundled in the app (`assets/keys/public.pem`). Paste it as one line with `\n`
+  between the PEM lines; the server normalises that form.
+
+The admin panel reaches this API with `LICENCE_SERVER_URL` (public URL of this
+stack) and `LICENCE_ADMIN_TOKEN` (same value as the API's).
+
 ## Production
 
 The production and staging environments are backed by MySQL. Licensing tables

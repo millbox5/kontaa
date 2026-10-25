@@ -1,5 +1,7 @@
 # Kontaa licence + sync backend.
 #
+# Lives inside backend/ so a platform pointed at this directory finds it.
+#
 #   cp deploy.env.example .env      # fill in the required values
 #   docker compose up -d --build
 #
@@ -15,7 +17,7 @@ name: kontaa-backend
 services:
   api:
     build:
-      context: ./backend
+      context: .
     image: kontaa-backend:latest
     restart: unless-stopped
     init: true
