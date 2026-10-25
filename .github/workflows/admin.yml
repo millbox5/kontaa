@@ -1,0 +1,102 @@
+name: Admin panel
+
+# Verifies and builds the Next.js operations panel in admin/.
+#
+# Deliberately separate from Build.yml: the panel deploys on its own schedule and
+# its own host, so a Flutter release must never wait on it — or be blocked by it.
+# Only changes under admin/ (or to this file) start it.
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'admin/**'
+      - '.github/workflows/admin.yml'
+  pull_request:
+    branches: [main, master]
+    paths:
+      - 'admin/**'
+      - '.github/workflows/admin.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: admin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Verify
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        # Includes the golden fixture that pins the licence signer byte-for-byte to
+        # tools/rssms-license, so a red run here means a key minted here would not
+        # activate in an installed app.
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload standalone server
+        uses: actions/upload-artifact@v4
+        with:
+          name: kontaa-admin-standalone
+          path: |
+            admin/.next/standalone
+            admin/.next/static
+            admin/public
+          if-no-files-found: error
+
+  image:
+    name: Docker image
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -f admin/Dockerfile -t kontaa-admin:ci .
+
+      - name: Start it and ask for the sign-in page
+        run: |
+          SECRET="$(openssl rand -hex 32)"
+          docker run -d --name admin-smoke -p 127.0.0.1:3000:3000 \
+            -e PB_ADMIN_EMAIL=ci@example.com \
+            -e ADMIN_SESSION_SECRET="$SECRET" \
+            kontaa-admin:ci
+          code=000
+          for attempt in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login || echo 000)"
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+          if [ "$code" != "200" ]; then
+            echo "server.js did not answer 200 on /login (got $code)"
+            docker logs admin-smoke
+            exit 1
+          fi
+          # The pages are behind the session, and a missing cookie must redirect to
+          # the sign-in screen rather than render a page or throw.
+          licence_code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/licences)"
+          [ "$licence_code" = "307" ] || { echo "expected /licences to redirect, got $licence_code"; exit 1; }
+          docker rm -f admin-smoke
