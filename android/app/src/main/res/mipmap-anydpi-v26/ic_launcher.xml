@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8 and later crop the launcher icon into a mask of the theme's
+     choosing, so the legacy square in mipmap-* is paired with these two layers:
+     a full-bleed blue field, and the mark shrunk into the 66% safe zone. Both
+     pixels come from tool/generate_app_icons.py. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

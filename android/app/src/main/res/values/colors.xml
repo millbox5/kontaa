@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The blue field of the Kontaa mark, sampled from
+         branding/kontaa-logo.png. The adaptive background has to be this exact
+         colour: the foreground layer carries the same blue, shrunk, and any
+         difference between the two reads as a square seam under a launcher
+         mask. -->
+    <color name="ic_launcher_background">#FF000CE2</color>
+</resources>
