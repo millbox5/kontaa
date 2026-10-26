@@ -8,9 +8,12 @@
 
 import { CSRF_COOKIE, CSRF_HEADER } from "./tokens";
 
+export { CSRF_HEADER };
+
 export class ApiError extends Error {}
 
-function csrfToken(): string {
+/** The CSRF token mutating requests must send (see `src/lib/session.ts`). */
+export function csrfToken(): string {
   const match = document.cookie.match(new RegExp(`(?:^|; )${CSRF_COOKIE}=([^;]*)`));
   return match ? decodeURIComponent(match[1]) : "";
 }

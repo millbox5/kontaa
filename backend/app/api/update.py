@@ -2,8 +2,14 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query
+from typing import Any
+
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from app import release_admin
+from app.api.licence import _admin
 
 from app.models.wire import WpUpdateInfoResponse
 from app.updates import find_release, is_newer, latest_for, normalize_platform
@@ -60,3 +66,85 @@ def app_download(file: str = Query(description="release file name")) -> FileResp
         media_type="application/octet-stream",
         filename=release.filename,
     )
+
+
+# ------------------------------------------------------------------ admin API
+#
+# Publishing builds from the admin panel. Installed apps pick up the highest
+# version for their platform at their next check (start-up, then every few
+# hours) and update themselves.
+
+
+def _release_failure(exc: release_admin.ReleaseError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@router.get("/api/v1/admin/releases")
+def admin_releases(
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    _admin(x_admin_token, x_admin_actor)
+    return {
+        "releases": release_admin.list_releases(),
+        "platforms": {k: list(v) for k, v in release_admin.EXTENSIONS.items()},
+        "githubImport": bool(release_admin.settings.github_releases_repo),
+    }
+
+
+@router.put("/api/v1/admin/releases")
+async def admin_upload_release(
+    request: Request,
+    version: str,
+    platform: str,
+    filename: str = "",
+    sha256: str | None = None,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    """Stores the request body as the build for [platform] at [version].
+
+    The file is renamed to what the update server recognises, so the operator
+    can upload the CI's kontaa-windows-x64.zip as it is.
+    """
+    _admin(x_admin_token, x_admin_actor)
+    try:
+        name = release_admin.release_name(
+            version, platform, release_admin.extension_of(filename)
+        )
+        return await release_admin.save_stream(
+            name, request.stream(), expected_sha256=sha256
+        )
+    except release_admin.ReleaseError as exc:
+        raise _release_failure(exc) from exc
+
+
+class ImportBody(BaseModel):
+    tag: str
+
+
+@router.post("/api/v1/admin/releases/import")
+async def admin_import_release(
+    body: ImportBody,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    _admin(x_admin_token, x_admin_actor)
+    try:
+        return await release_admin.import_github_release(body.tag)
+    except release_admin.ReleaseError as exc:
+        raise _release_failure(exc) from exc
+
+
+@router.delete("/api/v1/admin/releases/{filename}")
+def admin_delete_release(
+    filename: str,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    _admin(x_admin_token, x_admin_actor)
+    try:
+        release_admin.delete_release(filename)
+    except release_admin.ReleaseError as exc:
+        raise _release_failure(exc) from exc
+    return {"ok": True}

@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     # Folder holding published application builds offered by /api/v1/app/*.
     # Relative paths are resolved against the backend directory.
     releases_dir: str = "releases"
+    # Largest build the admin panel may upload.
+    release_max_bytes: int = 600 * 1024 * 1024
+    # Importing builds from a GitHub release: "owner/name", and a token with
+    # read access to its releases when the repository is private.
+    github_releases_repo: str = ""
+    github_token: str = ""
 
     # ------------------------------------------------------- cloud sign-in
     # Signs OTP hashes and session tokens. Give every deployment its own value.

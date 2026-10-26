@@ -49,7 +49,14 @@ on Windows and Linux it closes, copies the new files over itself and reopens;
 on Android it opens the system installer. Schools can turn this off in
 Settings → Updates.
 
-Publish a build by copying it into the releases volume with this exact name:
+Publish a build from the admin panel's **App releases** page: import a tagged
+GitHub release in one step (set `GITHUB_RELEASES_REPO`, plus `GITHUB_TOKEN`
+for a private repository), or upload a build file. Either way the file lands
+in the releases volume under the name the update check expects. Uploads are
+streamed; keep any reverse proxy's body limit above `RELEASE_MAX_BYTES`
+(600 MB by default).
+
+By hand, copy a build into the releases volume with this exact name:
 
 | Platform | File |
 | --- | --- |

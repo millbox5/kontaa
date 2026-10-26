@@ -74,6 +74,10 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       INTOUCH_CALLBACK_USERNAME: ${INTOUCH_CALLBACK_USERNAME:-}
       INTOUCH_CALLBACK_PASSWORD: ${INTOUCH_CALLBACK_PASSWORD:-}
+      # Publishing app builds from the admin panel (GitHub import is optional).
+      GITHUB_RELEASES_REPO: ${GITHUB_RELEASES_REPO:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      RELEASE_MAX_BYTES: ${RELEASE_MAX_BYTES:-629145600}
 
       # Trust X-Forwarded-For only from the reverse proxy. Widen this to `*`
       # when the container port is reachable only through the platform ingress.
