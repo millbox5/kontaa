@@ -42,6 +42,31 @@ export async function deleteRelease(filename: string, actor: string): Promise<un
   });
 }
 
+export interface ReleaseDownload {
+  jobId: string;
+  state: "downloading" | "done" | "error";
+  version: string;
+  platform: string;
+  filename: string | null;
+  downloaded: number;
+  total: number | null;
+  error: string | null;
+  release: AppRelease | null;
+}
+
+/** Asks the licensing server to fetch a build from a link, in the background. */
+export async function startReleaseDownload(
+  request: { url: string; version: string; platform: string; sha256?: string },
+  actor: string,
+): Promise<ReleaseDownload> {
+  return call("/api/v1/admin/releases/download", { body: request, actor });
+}
+
+/** How far the server-side download has got, and whether it was published. */
+export async function releaseDownloadStatus(jobId: string): Promise<ReleaseDownload> {
+  return call(`/api/v1/admin/releases/download/${encodeURIComponent(jobId)}`);
+}
+
 /** Where an upload is streamed to, with the admin token attached. */
 export function uploadTarget(params: URLSearchParams): { url: string; token: string } {
   const base = licenceServerUrl();

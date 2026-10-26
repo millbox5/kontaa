@@ -5,9 +5,10 @@ Builds are plain files in the releases folder named
 ``/api/v1/app/update`` and update themselves to the highest version for their
 platform, so publishing is: put a correctly named file in the folder.
 
-Three ways in, all writing atomically (temporary file, then rename):
+Ways in, all writing atomically (temporary file, then rename):
 
 * an upload streamed from the admin panel;
+* a download from a direct URL, started by the panel and polled for progress;
 * an import from a GitHub release (the CI already attaches files named for
   this folder), server to server, so nothing large goes through a browser;
 * deleting a build takes it out of the update offer.
@@ -15,12 +16,18 @@ Three ways in, all writing atomically (temporary file, then rename):
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import logging
 import os
 import re
 import tempfile
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, AsyncIterator
+from urllib.parse import unquote, urlparse
 
 import httpx
 
@@ -45,8 +52,29 @@ EXTENSIONS: dict[str, tuple[str, ...]] = {
 
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 
+log = logging.getLogger(__name__)
+
 #: Replaced in tests to answer instead of GitHub.
 github_transport: httpx.AsyncBaseTransport | None = None
+
+#: Replaced in tests to answer instead of the file host behind a download URL.
+download_transport: httpx.AsyncBaseTransport | None = None
+
+#: Content types worth mapping to an extension when the URL hides the name.
+_CONTENT_TYPES = {
+    "application/zip": "zip",
+    "application/x-zip-compressed": "zip",
+    "application/vnd.android.package-archive": "apk",
+    "application/gzip": "tar.gz",
+    "application/x-gzip": "tar.gz",
+    "application/x-tar": "tar.gz",
+    "application/x-msdownload": "exe",
+    "application/vnd.microsoft.portable-executable": "exe",
+    "application/x-msi": "msix",
+    "application/x-debian-package": "deb",
+    "application/vnd.debian.binary-package": "deb",
+    "application/x-apple-diskimage": "dmg",
+}
 
 
 class ReleaseError(Exception):
@@ -71,6 +99,161 @@ def release_name(version: str, platform: str, extension: str) -> str:
     # The pattern in app/updates.py wants the AppImage extension spelt so.
     ext = "AppImage" if ext == "appimage" else ext
     return f"rssms-{version}-{canonical}.{ext}"
+
+
+@dataclass
+class DownloadJob:
+    """One server-side download, polled by the panel while it runs."""
+
+    id: str
+    version: str
+    platform: str
+    state: str = "downloading"
+    filename: str | None = None
+    downloaded: int = 0
+    total: int | None = None
+    error: str | None = None
+    result: dict[str, Any] | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "jobId": self.id,
+            "state": self.state,
+            "version": self.version,
+            "platform": self.platform,
+            "filename": self.filename,
+            "downloaded": self.downloaded,
+            "total": self.total,
+            "error": self.error,
+            "release": self.result,
+        }
+
+
+#: Recent downloads, kept so the panel can poll after the start call returns.
+_download_jobs: "OrderedDict[str, DownloadJob]" = OrderedDict()
+_MAX_DOWNLOAD_JOBS = 25
+
+#: Strong references to running downloads, so they are never garbage collected.
+_download_tasks: "set[asyncio.Task[None]]" = set()
+
+
+def find_download_job(job_id: str) -> DownloadJob | None:
+    return _download_jobs.get(job_id)
+
+
+def start_download(
+    url: str,
+    version: str,
+    platform: str,
+    *,
+    expected_sha256: str | None = None,
+) -> DownloadJob:
+    """Fetches a build from [url] in the background and publishes it.
+
+    The panel gets a job id immediately and polls :func:`find_download_job`,
+    so a 300 MB build never streams through the operator's browser.
+    """
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ReleaseError("Give an http(s) link to the build file.")
+    version = (version or "").strip().lstrip("v")
+    if not _VERSION.match(version):
+        raise ReleaseError("Give the version as three numbers, e.g. 1.6.0.")
+    canonical = normalize_platform(platform)
+    if canonical not in EXTENSIONS:
+        raise ReleaseError("Choose Windows, Linux, Android or macOS.")
+
+    job = DownloadJob(
+        id=uuid.uuid4().hex,
+        version=version,
+        platform=canonical,
+    )
+    _download_jobs[job.id] = job
+    while len(_download_jobs) > _MAX_DOWNLOAD_JOBS:
+        _download_jobs.popitem(last=False)
+    task = asyncio.create_task(_download_release(job, parsed.geturl(), expected_sha256))
+    _download_tasks.add(task)
+    task.add_done_callback(_download_tasks.discard)
+    return job
+
+
+async def _download_release(
+    job: DownloadJob,
+    url: str,
+    expected_sha256: str | None,
+) -> None:
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, read=600.0),
+            follow_redirects=True,
+            transport=download_transport,
+        ) as client:
+            async with client.stream("GET", url) as response:
+                if response.status_code == 404:
+                    raise ReleaseError("The link answered 404: the file is gone.", 404)
+                if response.status_code >= 400:
+                    raise ReleaseError(
+                        f"The download link answered {response.status_code}.", 502
+                    )
+                length = response.headers.get("content-length", "")
+                if length.isdigit():
+                    job.total = int(length)
+                    if job.total > settings.release_max_bytes:
+                        limit = settings.release_max_bytes // (1024 * 1024)
+                        raise ReleaseError(
+                            f"The file is larger than {limit} MB.", 413
+                        )
+
+                filename = _download_filename(url, response)
+                extension = extension_of(filename)
+                if extension not in EXTENSIONS[job.platform]:
+                    extension = (
+                        _CONTENT_TYPES.get(
+                            response.headers.get("content-type", "")
+                            .split(";", 1)[0]
+                            .strip()
+                            .lower(),
+                            "",
+                        )
+                        or extension
+                    )
+                name = release_name(job.version, job.platform, extension)
+                job.filename = name
+
+                async def chunks() -> AsyncIterator[bytes]:
+                    async for chunk in response.aiter_bytes():
+                        job.downloaded += len(chunk)
+                        yield chunk
+
+                job.result = await save_stream(
+                    name, chunks(), expected_sha256=expected_sha256
+                )
+                job.filename = str(job.result["filename"])
+                job.downloaded = int(job.result["size"])
+                job.total = job.downloaded
+                job.state = "done"
+    except ReleaseError as exc:
+        job.state = "error"
+        job.error = exc.message
+    except httpx.HTTPError as exc:
+        job.state = "error"
+        job.error = f"Could not download the file: {exc}"
+    except Exception:
+        log.exception("Release download failed")
+        job.state = "error"
+        job.error = "The download failed on the server."
+
+
+def _download_filename(url: str, response: httpx.Response) -> str:
+    """The name the host gave the file, or the last part of the URL."""
+    disposition = response.headers.get("content-disposition", "")
+    match = re.search(r"filename\*=UTF-8''([^;]+)", disposition, re.IGNORECASE)
+    if match:
+        return unquote(match.group(1).strip().strip('"'))
+    match = re.search(r'filename="?([^";]+)"?', disposition, re.IGNORECASE)
+    if match:
+        return unquote(match.group(1).strip())
+    return Path(unquote(urlparse(url).path)).name or "build"
 
 
 def extension_of(filename: str) -> str:
@@ -237,13 +420,16 @@ def offered_version(platform: str) -> str | None:
 
 __all__ = [
     "EXTENSIONS",
+    "DownloadJob",
     "ReleaseError",
     "delete_release",
     "extension_of",
+    "find_download_job",
     "import_github_release",
     "is_newer",
     "list_releases",
     "offered_version",
     "release_name",
     "save_stream",
+    "start_download",
 ]

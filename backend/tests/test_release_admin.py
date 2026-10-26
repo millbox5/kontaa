@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 
 import httpx
 import pytest
@@ -64,6 +65,56 @@ def test_bad_uploads_are_refused(client):
         headers=H,
     )
     assert bad_sum.status_code == 400
+
+
+def test_download_from_a_url_publishes_the_build(client, tmp_path, monkeypatch):
+    body = b"pretend linux build" * 1000
+    url = "https://example.test/kontaa-linux-x64.tar.gz"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == url
+        return httpx.Response(
+            200,
+            headers={
+                "content-length": str(len(body)),
+                "content-type": "application/gzip",
+            },
+            content=body,
+        )
+
+    monkeypatch.setattr(release_admin, "download_transport", httpx.MockTransport(handler))
+    started = client.post(
+        "/api/v1/admin/releases/download",
+        json={"url": url, "version": "2.0.0", "platform": "linux"},
+        headers=H,
+    )
+    assert started.status_code == 200, started.text
+    job_id = started.json()["jobId"]
+
+    status = started.json()
+    for _ in range(100):
+        status = client.get(
+            f"/api/v1/admin/releases/download/{job_id}", headers=H
+        ).json()
+        if status["state"] != "downloading":
+            break
+        time.sleep(0.02)
+
+    assert status["state"] == "done", status
+    assert status["filename"] == "rssms-2.0.0-linux.tar.gz"
+    assert status["downloaded"] == len(body)
+    assert (tmp_path / "rssms-2.0.0-linux.tar.gz").read_bytes() == body
+
+
+def test_download_from_a_url_rejects_bad_input(client):
+    bad = client.post(
+        "/api/v1/admin/releases/download",
+        json={"url": "file:///etc/passwd", "version": "2.0.0", "platform": "linux"},
+        headers=H,
+    )
+    assert bad.status_code == 400
+    missing = client.get("/api/v1/admin/releases/download/nope", headers=H)
+    assert missing.status_code == 404
 
 
 def test_delete_takes_a_build_out_of_the_offer(client, tmp_path):

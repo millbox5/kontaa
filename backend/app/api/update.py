@@ -123,6 +123,50 @@ class ImportBody(BaseModel):
     tag: str
 
 
+class DownloadBody(BaseModel):
+    url: str
+    version: str
+    platform: str
+    sha256: str | None = None
+
+
+@router.post("/api/v1/admin/releases/download")
+async def admin_download_release(
+    body: DownloadBody,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    """Starts a server-side download of a build from a URL.
+
+    Returns a job id at once; the panel polls the status route below so the
+    file is never pulled through the operator's browser.
+    """
+    _admin(x_admin_token, x_admin_actor)
+    try:
+        job = release_admin.start_download(
+            body.url,
+            body.version,
+            body.platform,
+            expected_sha256=body.sha256,
+        )
+    except release_admin.ReleaseError as exc:
+        raise _release_failure(exc) from exc
+    return job.to_json()
+
+
+@router.get("/api/v1/admin/releases/download/{job_id}")
+def admin_download_status(
+    job_id: str,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    _admin(x_admin_token, x_admin_actor)
+    job = release_admin.find_download_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="That download is not running.")
+    return job.to_json()
+
+
 @router.post("/api/v1/admin/releases/import")
 async def admin_import_release(
     body: ImportBody,

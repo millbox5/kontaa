@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button, Field, Input, Notice, Select } from "@/components/ui";
 import { api, ApiError, CSRF_HEADER, csrfToken } from "@/lib/api-client";
@@ -136,6 +136,197 @@ export function UploadReleaseForm({ suggestedVersion }: { suggestedVersion: stri
       {done ? <Notice tone="ok">{done}</Notice> : null}
       <Button type="submit" tone="primary" disabled={busy || !file}>
         {busy ? "Uploading…" : "Publish this build"}
+      </Button>
+    </form>
+  );
+}
+
+type DownloadJob = {
+  jobId: string;
+  state: "downloading" | "done" | "error";
+  filename: string | null;
+  downloaded: number;
+  total: number | null;
+  error: string | null;
+  release: { filename?: string } | null;
+};
+
+function sizeText(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function nameFromUrl(url: string): string {
+  try {
+    return decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Asks the licensing server to download a build from a link, then polls it so
+ * the operator sees real progress. The file is written straight to the update
+ * folder, so a large artefact never touches this browser.
+ */
+export function DownloadReleaseForm({ suggestedVersion }: { suggestedVersion: string }) {
+  const router = useRouter();
+  const [platform, setPlatform] = useState("windows");
+  const [version, setVersion] = useState(suggestedVersion);
+  const [url, setUrl] = useState("");
+  const [sha256, setSha256] = useState("");
+  const [job, setJob] = useState<DownloadJob | null>(null);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const timer = useRef<number | null>(null);
+
+  function stopPolling() {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }
+
+  useEffect(() => stopPolling, []);
+
+  async function watch(jobId: string) {
+    try {
+      const status = await api<DownloadJob>(
+        `/api/releases/download?job=${encodeURIComponent(jobId)}`,
+      );
+      setJob(status);
+      if (status.state === "done") {
+        const name = status.filename ?? status.release?.filename ?? "the build";
+        setDone(`Published ${name}. Apps update at their next check.`);
+        setJob(null);
+        setUrl("");
+        setSha256("");
+        router.refresh();
+        return;
+      }
+      if (status.state === "error") {
+        setError(status.error ?? "The download failed on the server.");
+        setJob(null);
+        return;
+      }
+      timer.current = window.setTimeout(() => watch(jobId), 900);
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError ? cause.message : "Could not read the download progress.",
+      );
+      setJob(null);
+    }
+  }
+
+  function fillFromUrl(value: string) {
+    const name = nameFromUrl(value);
+    if (!name) return;
+    const guessedPlatform = guessPlatform(name);
+    if (guessedPlatform) setPlatform(guessedPlatform);
+    const guessedVersion = guessVersion(name);
+    if (guessedVersion) setVersion(guessedVersion);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^https?:\/\/\S+$/i.test(url.trim())) {
+      setError("Paste a direct http(s) link to the build file.");
+      return;
+    }
+    if (!/^\d+\.\d+\.\d+$/.test(version.trim())) {
+      setError("Give the version as three numbers, e.g. 1.6.0.");
+      return;
+    }
+    setError("");
+    setDone("");
+    stopPolling();
+    try {
+      const started = await api<DownloadJob>("/api/releases/download", {
+        body: {
+          url: url.trim(),
+          version: version.trim(),
+          platform,
+          ...(sha256.trim() ? { sha256: sha256.trim() } : {}),
+        },
+      });
+      setJob(started);
+      void watch(started.jobId);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The download could not start.");
+    }
+  }
+
+  const busy = job !== null;
+  const percent = job?.total
+    ? Math.min(100, Math.round((job.downloaded / job.total) * 100))
+    : null;
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <Field
+        label="Build URL"
+        hint="A direct link to the file, e.g. a GitHub release asset, S3 or CI artefact."
+      >
+        <Input
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          onBlur={() => fillFromUrl(url)}
+          placeholder="https://github.com/owner/repo/releases/download/v1.6.0/kontaa-windows-x64.zip"
+          disabled={busy}
+          required
+        />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Platform">
+          <Select value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={busy}>
+            {PLATFORMS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Version" hint="Must be higher than what schools run">
+          <Input
+            value={version}
+            onChange={(e) => setVersion(e.target.value)}
+            placeholder="1.6.0"
+            disabled={busy}
+          />
+        </Field>
+        <Field label="SHA-256 (optional)" hint="Checks the file after download">
+          <Input
+            value={sha256}
+            onChange={(e) => setSha256(e.target.value)}
+            placeholder="Leave blank to skip"
+            disabled={busy}
+            className="font-mono text-[12px]"
+          />
+        </Field>
+      </div>
+      {busy ? (
+        <div className="space-y-1.5">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-surface-alt">
+            <div
+              className={`h-2 rounded-full bg-gradient-to-r from-primary to-primary-2 transition-[width] duration-300 ${
+                percent === null ? "animate-pulse" : ""
+              }`}
+              style={{ width: percent === null ? "100%" : `${percent}%` }}
+            />
+          </div>
+          <p className="text-[13px] text-ink-soft">
+            {percent === null
+              ? `Downloading… ${sizeText(job?.downloaded ?? 0)}`
+              : `Downloading… ${percent}% · ${sizeText(job?.downloaded ?? 0)}${
+                  job?.total ? ` of ${sizeText(job.total)}` : ""
+                }`}
+          </p>
+        </div>
+      ) : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      {done ? <Notice tone="ok">{done}</Notice> : null}
+      <Button type="submit" tone="primary" disabled={busy || !url.trim()}>
+        {busy ? "Downloading…" : "Download and publish"}
       </Button>
     </form>
   );
