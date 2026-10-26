@@ -211,6 +211,8 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
     setState(() {
       _busy = true;
       _error = null;
+      // Never keep showing the old plan's total while a new one is priced.
+      _quote = null;
     });
     try {
       final quote = await _api.quote(
@@ -275,6 +277,17 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
       setState(() => _error = 'Enter the mobile money number that will pay.');
       return;
     }
+    final plan = _plan;
+    final quote = _quote;
+    if (plan == null || quote == null) {
+      setState(() => _error = 'Choose a plan and wait for its price.');
+      return;
+    }
+    if (!quote.matches(planCode: plan.code, months: _months)) {
+      setState(() => _error = 'The price is for another plan. Choose the plan again.');
+      await _requote(coupon: _appliedCoupon);
+      return;
+    }
     // No licence-writable check here: paying is how an expired school gets
     // back in.
     setState(() {
@@ -297,7 +310,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
         phone: _phone.text.trim(),
         months: _months,
         couponCode: _appliedCoupon,
-        planCode: _plan?.code,
+        planCode: plan.code,
         refreshToken: await service.serverRefreshToken(),
         installId: identity.installId,
         deviceFingerprint: identity.machineId,

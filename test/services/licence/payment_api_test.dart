@@ -47,6 +47,28 @@ void main() {
     expect(plan.isMock, isTrue);
   });
 
+  test('a quote names the plan and price it is asking for', () {
+    final quote = PaymentQuote.fromJson({
+      'months': 3,
+      'unitPrice': 1000,
+      'subtotal': 3000,
+      'discountPercent': 0,
+      'discount': 0,
+      'amount': 3000,
+      'currency': 'RWF',
+      'plan': 'qa-temp-1',
+      'planName': 'COMBO',
+      'seats': 2,
+    });
+
+    expect(quote.plan, 'qa-temp-1');
+    expect(quote.planName, 'COMBO');
+    expect(quote.amount, 3000);
+    expect(quote.matches(planCode: 'qa-temp-1', months: 3), isTrue);
+    expect(quote.matches(planCode: 'standard', months: 3), isFalse);
+    expect(quote.matches(planCode: 'qa-temp-1', months: 1), isFalse);
+  });
+
   test('every plan the school may choose is read from the server', () {
     final plans = PaymentPlans.fromJson({
       'plan': 'standard',

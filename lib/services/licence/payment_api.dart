@@ -122,6 +122,9 @@ class PaymentQuote {
     required this.amount,
     this.currency = 'RWF',
     this.couponCode,
+    this.plan = '',
+    this.planName = '',
+    this.seats = 1,
   });
 
   final int months;
@@ -133,6 +136,16 @@ class PaymentQuote {
   final String currency;
   final String? couponCode;
 
+  /// The plan this quote priced. The server echoes it so the app can check the
+  /// amount shown is still for the plan the school chose.
+  final String plan;
+  final String planName;
+  final int seats;
+
+  /// Whether this quote is for [planCode] over [months] months.
+  bool matches({required String planCode, required int months}) =>
+      (plan.isEmpty || plan == planCode) && this.months == months;
+
   factory PaymentQuote.fromJson(Map<String, Object?> json) => PaymentQuote(
     months: _int(json['months']) ?? 1,
     unitPrice: _int(json['unitPrice']) ?? 0,
@@ -142,6 +155,9 @@ class PaymentQuote {
     amount: _int(json['amount']) ?? 0,
     currency: json['currency']?.toString() ?? 'RWF',
     couponCode: json['couponCode']?.toString(),
+    plan: json['plan']?.toString() ?? '',
+    planName: json['planName']?.toString() ?? '',
+    seats: _int(json['seats']) ?? 1,
   );
 }
 
