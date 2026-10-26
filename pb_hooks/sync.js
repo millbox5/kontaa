@@ -56,14 +56,8 @@ function isStaff(auth) {
 
 function hasPermission(auth, code) {
   if (!auth) return true; // superuser
-  const list = auth.get("permissions");
-  if (Array.isArray(list)) return list.indexOf(code) >= 0;
-  try {
-    const parsed = JSON.parse(String(list || "[]"));
-    return Array.isArray(parsed) && parsed.indexOf(code) >= 0;
-  } catch (_) {
-    return false;
-  }
+  const ap = require(`${__hooks}/approvals.js`);
+  return ap.parseList(ap.jsonField(auth, "permissions")).indexOf(code) >= 0;
 }
 
 // The id the app knows this account by.
@@ -468,8 +462,11 @@ function pushUser(app, auth, payload, existing) {
 
   const role = roleRecordFor(app, roleCode, school);
   if (role) {
-    const permissions = role.get("permissions");
-    if (Array.isArray(permissions)) record.set("permissions", permissions);
+    // Read through jsonField: `role.get()` returns raw bytes for a JSON field,
+    // and copying those stored a list of character codes.
+    const ap = require(`${__hooks}/approvals.js`);
+    const permissions = ap.jsonField(role, "permissions");
+    if (Array.isArray(permissions)) record.set("permissions", permissions.map(String));
   }
 
   saveRecord(app, record);
@@ -504,7 +501,7 @@ function pushRequisition(app, auth, payload, existing) {
 
   // The approver list is a snapshot taken when the request is submitted.
   // Only someone who manages departments may change it afterwards.
-  const storedApprovers = existing ? ap.parseList(existing.get("approver_ids")) : [];
+  const storedApprovers = existing ? ap.parseList(ap.jsonField(existing, "approver_ids")) : [];
   const sentApprovers = ap.parseList(payload.approver_ids);
   const approvers =
     storedApprovers.length && !hasPermission(auth, "departments.manage")
@@ -559,7 +556,7 @@ function pushRequisition(app, auth, payload, existing) {
 // rows, and saves them when they change so every device pulls the answer.
 function recomputeRequisition(app, requisition) {
   const ap = require(`${__hooks}/approvals.js`);
-  const approverIds = ap.parseList(requisition.get("approver_ids"));
+  const approverIds = ap.parseList(ap.jsonField(requisition, "approver_ids"));
   if (!approverIds.length) return;
 
   let rows = [];
@@ -579,7 +576,7 @@ function recomputeRequisition(app, requisition) {
     approver: row.getString("approver_local"),
     decision: row.getString("decision"),
     superseded: asBool(row.get("superseded")),
-    quantities: ap.parseQuantities(row.get("line_quantities")),
+    quantities: ap.parseQuantities(ap.jsonField(row, "line_quantities")),
   }));
 
   const current = requisition.getString("status");
@@ -670,7 +667,7 @@ function pushRequisitionLine(app, auth, payload, existing) {
   // so a device's copy is ignored and recomputed below.
   const parent = findById(app, "requisitions", requisitionId);
   const ap = require(`${__hooks}/approvals.js`);
-  const chained = parent && ap.parseList(parent.get("approver_ids")).length > 0;
+  const chained = parent && ap.parseList(ap.jsonField(parent, "approver_ids")).length > 0;
   if (!chained) {
     record.set("quantity_approved", asInt(payload.quantity_approved));
   } else if (!existing) {
@@ -760,7 +757,7 @@ function pushRequisitionApproval(app, auth, payload, existing) {
   if (["approved", "rejected", "override"].indexOf(decision) < 0) {
     throw new BadRequestError("Unknown decision: " + decision);
   }
-  const approverIds = ap.parseList(requisition.get("approver_ids"));
+  const approverIds = ap.parseList(ap.jsonField(requisition, "approver_ids"));
   if (decision === "override") {
     if (!hasPermission(auth, "requisitions.override")) {
       throw new ForbiddenError("Only an administrator can override approvals.");
@@ -1002,7 +999,9 @@ function pullRole(app, record) {
     code: record.getString("code"),
     name: record.getString("name"),
     description: record.getString("description"),
-    permissions: record.get("permissions") || [],
+    permissions: require(`${__hooks}/approvals.js`).parseList(
+      require(`${__hooks}/approvals.js`).jsonField(record, "permissions"),
+    ),
     is_system: asBool(record.get("is_system")),
   });
 }
@@ -1029,7 +1028,7 @@ function pullRequisition(app, record, schema) {
     const ap = require(`${__hooks}/approvals.js`);
     extra.department_id =
       localIdOf(app, "departments", record.getString("department_ref")) || null;
-    extra.approver_ids = JSON.stringify(ap.parseList(record.get("approver_ids")));
+    extra.approver_ids = JSON.stringify(ap.parseList(ap.jsonField(record, "approver_ids")));
     extra.approvals_required = asInt(record.get("approvals_required"));
     extra.ready_at = record.getString("ready_at") || null;
     extra.override_by = localIdOf(app, "users", record.getString("override_by")) || null;
@@ -1135,7 +1134,7 @@ function pullRequisitionApproval(app, record) {
     approver_id: record.getString("approver_local") || localIdOf(app, "users", record.getString("approver")),
     decision: record.getString("decision"),
     comment: record.getString("comment"),
-    line_quantities: JSON.stringify(ap.parseQuantities(record.get("line_quantities"))),
+    line_quantities: JSON.stringify(ap.parseQuantities(ap.jsonField(record, "line_quantities"))),
     decided_at: record.getString("decided_at") || record.getString("received_at"),
     superseded: asBool(record.get("superseded")) ? 1 : 0,
   });

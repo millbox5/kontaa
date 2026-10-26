@@ -66,6 +66,18 @@ jobs:
       - name: Test
         run: flutter test
 
+  pocketbase:
+    name: PocketBase rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Applies pb_migrations/ to a throwaway PocketBase and drives the sync
+      # API through the approval flow, so a broken hook or migration fails
+      # here instead of on the production server.
+      - name: Test sync hooks and migrations
+        run: bash tool/pocketbase_test/run.sh
+
   linux:
     name: Linux
     needs: verify
@@ -270,7 +282,7 @@ jobs:
 
   release:
     name: Publish release
-    needs: [verify, linux, windows, android]
+    needs: [verify, pocketbase, linux, windows, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

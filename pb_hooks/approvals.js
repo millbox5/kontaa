@@ -9,26 +9,64 @@
 
 const CLIENT_SET = { draft: true, cancelled: true, fulfilled: true };
 
-function parseList(value) {
-  if (Array.isArray(value)) return value.map(String);
-  if (!value) return [];
+// PocketBase hands JSON fields to JavaScript as raw bytes: `record.get()`
+// returns an array of character codes, not the list it holds. Older code that
+// copied such a value back has also *stored* lists of character codes. This
+// reads every one of those shapes back into the real value.
+function decodeJson(value) {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "string") {
+    try {
+      const parsed = decodeJson(JSON.parse(value));
+      return parsed === undefined ? null : parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+  if (Array.isArray(value) || (typeof value === "object" && typeof value.length === "number")) {
+    const list = Array.from(value);
+    const bytes =
+      list.length > 1 &&
+      list.every((n) => typeof n === "number" && n >= 0 && n < 256 && Math.floor(n) === n) &&
+      (list[0] === 91 || list[0] === 123 || list[0] === 34); // [ { "
+    if (bytes) {
+      try {
+        return JSON.parse(String.fromCharCode.apply(null, list));
+      } catch (_) {
+        return list;
+      }
+    }
+    return list;
+  }
+  return value;
+}
+
+// The value of a JSON field on a record.
+function jsonField(record, name) {
+  if (!record) return null;
+  let raw = "";
   try {
-    const parsed = JSON.parse(String(value));
-    return Array.isArray(parsed) ? parsed.map(String) : [];
+    raw = record.getString(name);
   } catch (_) {
-    return [];
+    raw = "";
+  }
+  const parsed = decodeJson(raw);
+  if (parsed !== null) return parsed;
+  try {
+    return decodeJson(record.get(name));
+  } catch (_) {
+    return null;
   }
 }
 
+function parseList(value) {
+  const decoded = decodeJson(value);
+  return Array.isArray(decoded) ? decoded.map(String) : [];
+}
+
 function parseQuantities(value) {
-  if (value && typeof value === "object" && !Array.isArray(value)) return value;
-  if (!value) return {};
-  try {
-    const parsed = JSON.parse(String(value));
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch (_) {
-    return {};
-  }
+  const decoded = decodeJson(value);
+  return decoded && typeof decoded === "object" && !Array.isArray(decoded) ? decoded : {};
 }
 
 function requiredSignatures(approverCount, wanted) {
@@ -71,6 +109,8 @@ function allowedClientTransition(from, to) {
 }
 
 module.exports = {
+  decodeJson,
+  jsonField,
   parseList,
   parseQuantities,
   requiredSignatures,

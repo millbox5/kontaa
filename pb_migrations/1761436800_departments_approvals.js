@@ -250,8 +250,22 @@ migrate(
           admin = null;
         }
         if (!admin) continue;
-        const current = admin.get("permissions") || [];
-        const list = Array.isArray(current) ? current.slice() : [];
+        // JSON fields read as raw text here; `get()` would return bytes.
+        let list = [];
+        try {
+          const parsed = JSON.parse(admin.getString("permissions") || "[]");
+          list = Array.isArray(parsed) ? parsed.map(String) : [];
+        } catch (_) {
+          list = [];
+        }
+        // Older code stored some lists as character codes: decode those.
+        if (list.length > 1 && list.every((v) => /^\d+$/.test(v)) && list[0] === "91") {
+          try {
+            list = JSON.parse(String.fromCharCode.apply(null, list.map(Number))).map(String);
+          } catch (_) {
+            list = [];
+          }
+        }
         for (const p of added) if (list.indexOf(p) < 0) list.push(p);
         admin.set("permissions", list);
         app.save(admin);
