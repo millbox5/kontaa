@@ -15,7 +15,17 @@ export async function POST(request: Request) {
     const { email } = requireAdmin(request, true);
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     if (body.action === "reconcile") {
-      return json(await reconcilePayments(email));
+      try {
+        return json(await reconcilePayments(email));
+      } catch (error) {
+        if (error instanceof Error && /not found/i.test(error.message)) {
+          throw new Forbidden(
+            502,
+            "The licence server is older than this panel and cannot check payments yet. Redeploy it from main.",
+          );
+        }
+        throw error;
+      }
     }
     const paymentId = String(body.paymentId ?? "").trim();
     if (!paymentId) throw new Forbidden(400, "The payment was not named.");
