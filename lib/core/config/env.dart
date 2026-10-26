@@ -96,8 +96,10 @@ class AppConfig {
   /// Lets a debug build use the local Python backend for verification even
   /// when auth and sync point at production PocketBase.
   ///
-  /// Set by [AppConfig.fromEnvironment] from `kDebugMode`, never by a release
-  /// build: a shipped app must be told where its verification service lives.
+  /// Opt-in for debug builds only, with
+  /// `--dart-define=RSSMS_LICENCE_LOCAL=true`. Without it a debug build uses
+  /// the deployed licence service like a release build, so licensing and
+  /// payments work without running `uvicorn` on this machine.
   final bool allowLocalVerificationFallback;
 
   String get apiBaseUrl {
@@ -193,6 +195,7 @@ class AppConfig {
       defaultValue: placeholderLicenceSecret,
     );
     const licenceUrl = String.fromEnvironment('RSSMS_LICENCE_API_BASE_URL');
+    const localLicence = bool.fromEnvironment('RSSMS_LICENCE_LOCAL');
 
     return AppConfig(
       environment:
@@ -202,7 +205,7 @@ class AppConfig {
       apiBaseUrlOverride: url.isEmpty ? null : url,
       licenceApiBaseUrlOverride: licenceUrl.isEmpty ? null : licenceUrl,
       licenceSecret: secret,
-      allowLocalVerificationFallback: kDebugMode,
+      allowLocalVerificationFallback: kDebugMode && localLicence,
     );
   }
 
