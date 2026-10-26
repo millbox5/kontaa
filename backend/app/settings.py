@@ -91,16 +91,18 @@ class Settings(BaseSettings):
 
     # InTouchPay mobile money gateway. Credentials belong in `.env`, never in
     # the app: anyone holding them can move money on the account.
-    #   live — real requests to InTouchPay
-    #   mock — nothing leaves the server; a test-only route approves payments
-    payments_mode: str = "mock"
+    #   (empty) — live once the three INTOUCH_* credentials are set, else mock
+    #   live    — real requests to InTouchPay
+    #   mock    — nothing leaves the server; a test-only route approves payments
+    payments_mode: str = ""
     intouch_base_url: str = "https://www.intouchpay.co.rw/api"
     intouch_username: str = ""
     intouch_account_no: str = ""
     intouch_partner_password: str = ""
     intouch_timeout_seconds: int = 70
     # Public https address of this API, used to build the callback URL that
-    # InTouchPay posts the payment result to.
+    # InTouchPay posts the payment result to. Empty: the https address each
+    # checkout request arrived on.
     public_base_url: str = ""
     # Optional basic-auth pair InTouchPay is configured to send on callbacks.
     intouch_callback_username: str = ""

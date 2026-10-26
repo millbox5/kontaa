@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from app.api.licence import _admin, _ip, _service as _licence_service
 from app.licensing.codes import AttemptLimiter
 from app.licensing.errors import LicenceFailure
+from app.payments import config as payment_config
 from app.payments.service import PaymentError, PaymentService
 from app.settings import settings
 
@@ -78,35 +79,17 @@ class MarkPaidBody(BaseModel):
 # ----------------------------------------------------------------- client API
 
 
-def _missing_payment_settings() -> list[str]:
-    """Names (never values) of the settings live payments still need."""
-    missing = []
-    if (settings.payments_mode or "").lower() != "live":
-        missing.append("PAYMENTS_MODE=live")
-    for name, value in (
-        ("INTOUCH_USERNAME", settings.intouch_username),
-        ("INTOUCH_ACCOUNT_NO", settings.intouch_account_no),
-        ("INTOUCH_PARTNER_PASSWORD", settings.intouch_partner_password),
-        ("PUBLIC_BASE_URL", settings.public_base_url),
-    ):
-        if not (value or "").strip():
-            missing.append(name)
-    if settings.public_base_url and not settings.public_base_url.startswith("https://"):
-        missing.append("PUBLIC_BASE_URL must start with https://")
-    return missing
-
-
 @router.get("/api/v1/payments/plan")
-def payment_plan() -> dict[str, Any]:
+def payment_plan(request: Request) -> dict[str, Any]:
     return {
         "plan": settings.plan_code,
         "monthlyPrice": settings.plan_monthly_price_rwf,
         "currency": "RWF",
         "maxMonths": settings.plan_max_months,
         "seats": settings.plan_seats,
-        "mode": settings.payments_mode,
+        "mode": payment_config.effective_mode(),
         # True only when real mobile money requests will go out.
-        "ready": not _missing_payment_settings(),
+        "ready": not payment_config.missing(request),
     }
 
 
@@ -139,6 +122,7 @@ def payment_checkout(body: CheckoutBody, request: Request) -> dict[str, Any]:
             machine_id=body.machineId,
             device_name=body.deviceName,
             app_version=body.appVersion,
+            public_base_url=payment_config.public_base(request),
         )
     except PaymentError as exc:
         raise _fail(exc) from exc
@@ -221,15 +205,17 @@ async def intouch_callback(
 
 @router.get("/api/v1/admin/payments/config")
 def admin_payment_config(
+    request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
 ) -> dict[str, Any]:
     """What live payments still need. Lists setting names, never their values."""
     _admin(x_admin_token, x_admin_actor)
-    missing = _missing_payment_settings()
-    base = (settings.public_base_url or "").rstrip("/")
+    missing = payment_config.missing(request)
+    base = payment_config.public_base(request)
     return {
-        "mode": settings.payments_mode,
+        "mode": payment_config.effective_mode(),
+        "publicBaseUrl": base or None,
         "ready": not missing,
         "missing": missing,
         "gateway": settings.intouch_base_url,

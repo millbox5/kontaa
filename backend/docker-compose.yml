@@ -65,7 +65,8 @@ services:
       PLAN_CODE: ${PLAN_CODE:-standard}
       PLAN_SEATS: ${PLAN_SEATS:-1}
       PLAN_MAX_MONTHS: ${PLAN_MAX_MONTHS:-12}
-      PAYMENTS_MODE: ${PAYMENTS_MODE:-mock}
+      # Empty: live once the INTOUCH_* credentials are set.
+      PAYMENTS_MODE: ${PAYMENTS_MODE:-}
       INTOUCH_BASE_URL: ${INTOUCH_BASE_URL:-https://www.intouchpay.co.rw/api}
       INTOUCH_USERNAME: ${INTOUCH_USERNAME:-}
       INTOUCH_ACCOUNT_NO: ${INTOUCH_ACCOUNT_NO:-}

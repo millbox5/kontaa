@@ -33,6 +33,7 @@ from app.licensing.service import LicenceService
 from app.licensing.store import new_id
 from app.licensing.tokens import iso, refresh_hash
 from app.payments import intouch
+from app.payments.config import effective_mode
 from app.payments.intouch import InTouchPayClient
 from app.payments.pricing import (
     PricingError,
@@ -84,7 +85,7 @@ class PaymentService:
         self.licences = licences or LicenceService()
         self.gateway = gateway or InTouchPayClient()
         self._clock = clock or db.now_utc
-        self.mode = (mode or settings.payments_mode or "mock").lower()
+        self.mode = (mode or effective_mode()).lower()
 
     def now(self) -> datetime:
         value = self._clock()
@@ -137,6 +138,7 @@ class PaymentService:
         machine_id: str = "",
         device_name: str = "",
         app_version: str = "",
+        public_base_url: str | None = None,
     ) -> dict[str, Any]:
         school_code = (school_code or "").strip()
         school_name = (school_name or "").strip()
@@ -153,7 +155,8 @@ class PaymentService:
         priced = self.quote(months, coupon_code)
         kind, licence_id = self._renewal_target(refresh_token, school_code)
 
-        if priced.amount > 0 and self.mode == "live" and not settings.public_base_url:
+        callback_base = (public_base_url or settings.public_base_url or "").rstrip("/")
+        if priced.amount > 0 and self.mode == "live" and not callback_base:
             raise PaymentError(
                 "Mobile money payments are not set up on the server yet.", 503
             )
@@ -214,8 +217,7 @@ class PaymentService:
             message = "Covered by your coupon."
         elif self.mode == "live":
             callback_url = (
-                f"{settings.public_base_url.rstrip('/')}"
-                f"/api/v1/payments/intouch/callback/{callback_token}"
+                f"{callback_base}/api/v1/payments/intouch/callback/{callback_token}"
             )
             result = self.gateway.request_payment(
                 amount=priced.amount,

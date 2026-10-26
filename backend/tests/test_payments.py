@@ -437,5 +437,48 @@ def test_plan_reports_whether_live_payments_are_ready(monkeypatch):
         "/api/v1/admin/payments/config", headers={"X-Admin-Token": "t"}
     ).json()
     assert config["ready"] is False
-    assert config["missing"] == ["PUBLIC_BASE_URL"]
-    assert "p" not in str(config.get("missing"))
+    assert config["missing"] == [
+        "PUBLIC_BASE_URL (an https address InTouchPay can reach)"
+    ]
+
+    # Behind an https proxy the address the request came in on is used.
+    behind_proxy = client.get(
+        "/api/v1/payments/plan",
+        headers={"x-forwarded-proto": "https", "x-forwarded-host": "pay.example.rw"},
+    ).json()
+    assert behind_proxy["ready"] is True
+
+
+def test_credentials_alone_switch_payments_live(monkeypatch):
+    from app.payments import config
+
+    for name in ("intouch_username", "intouch_account_no", "intouch_partner_password"):
+        monkeypatch.setattr(settings, name, "")
+    monkeypatch.setattr(settings, "payments_mode", "")
+    assert config.effective_mode() == "mock"
+
+    for name in ("intouch_username", "intouch_account_no", "intouch_partner_password"):
+        monkeypatch.setattr(settings, name, "x")
+    assert config.effective_mode() == "live"
+
+    # An explicit choice always wins.
+    monkeypatch.setattr(settings, "payments_mode", "mock")
+    assert config.effective_mode() == "mock"
+    assert any("mock" in gap for gap in config.missing())
+
+
+def test_callback_base_comes_from_the_request_when_unset(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.payments import config
+
+    monkeypatch.setattr(settings, "public_base_url", "")
+    request = SimpleNamespace(
+        headers={"x-forwarded-proto": "https", "host": "kontaa.example.rw"},
+        url=SimpleNamespace(scheme="http"),
+    )
+    assert config.public_base(request) == "https://kontaa.example.rw"
+    plain = SimpleNamespace(headers={"host": "x"}, url=SimpleNamespace(scheme="http"))
+    assert config.public_base(plain) == ""
+    monkeypatch.setattr(settings, "public_base_url", "https://set.example.rw/")
+    assert config.public_base(plain) == "https://set.example.rw"
