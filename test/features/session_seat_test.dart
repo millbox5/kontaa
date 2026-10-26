@@ -1,3 +1,8 @@
+// Each sign-in hashes a password with the deliberately slow production
+// settings; under a fully parallel suite that can exceed the default 30 s.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:convert';
 import 'dart:typed_data';
 

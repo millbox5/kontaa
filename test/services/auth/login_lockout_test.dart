@@ -1,3 +1,7 @@
+// Password hashing uses the slow production settings.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
