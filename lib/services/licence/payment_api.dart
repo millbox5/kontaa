@@ -9,6 +9,7 @@ class PaymentPlan {
     this.currency = 'RWF',
     this.seats = 1,
     this.mode = 'live',
+    this.ready = true,
   });
 
   final int monthlyPrice;
@@ -21,12 +22,20 @@ class PaymentPlan {
 
   bool get isMock => mode == 'mock';
 
+  /// False when the server cannot send real mobile money requests yet (test
+  /// mode, or gateway settings missing).
+  final bool ready;
+
   factory PaymentPlan.fromJson(Map<String, Object?> json) => PaymentPlan(
     monthlyPrice: _int(json['monthlyPrice']) ?? 60000,
     maxMonths: _int(json['maxMonths']) ?? 12,
     currency: json['currency']?.toString() ?? 'RWF',
     seats: _int(json['seats']) ?? 1,
     mode: json['mode']?.toString() ?? 'live',
+    // Older servers do not say; treat anything but test mode as ready.
+    ready: json['ready'] is bool
+        ? json['ready'] as bool
+        : json['mode'] != 'mock',
   );
 }
 

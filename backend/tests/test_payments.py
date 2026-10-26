@@ -412,3 +412,30 @@ def test_callback_basic_auth_is_enforced_when_configured(monkeypatch):
     assert _callback_auth_ok(good)
     assert not _callback_auth_ok(bad)
     assert not _callback_auth_ok(None)
+
+
+def test_plan_reports_whether_live_payments_are_ready(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    monkeypatch.setattr(settings, "payments_mode", "mock")
+    plan = client.get("/api/v1/payments/plan").json()
+    assert plan["ready"] is False
+
+    monkeypatch.setattr(settings, "payments_mode", "live")
+    monkeypatch.setattr(settings, "intouch_username", "u")
+    monkeypatch.setattr(settings, "intouch_account_no", "a")
+    monkeypatch.setattr(settings, "intouch_partner_password", "p")
+    monkeypatch.setattr(settings, "public_base_url", "https://api.example.rw")
+    assert client.get("/api/v1/payments/plan").json()["ready"] is True
+
+    monkeypatch.setattr(settings, "licence_admin_token", "t")
+    monkeypatch.setattr(settings, "public_base_url", "")
+    config = client.get(
+        "/api/v1/admin/payments/config", headers={"X-Admin-Token": "t"}
+    ).json()
+    assert config["ready"] is False
+    assert config["missing"] == ["PUBLIC_BASE_URL"]
+    assert "p" not in str(config.get("missing"))

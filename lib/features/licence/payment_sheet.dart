@@ -419,6 +419,10 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
       12,
     ].where((m) => m <= (plan?.maxMonths ?? 12)).toList();
     return [
+      if (plan != null && !plan.ready) ...[
+        _TestModeNotice(isMock: plan.isMock),
+        const SizedBox(height: 12),
+      ],
       Text('How long?', style: theme.textTheme.labelLarge),
       const SizedBox(height: 8),
       Wrap(
@@ -516,6 +520,10 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
   }
 
   List<Widget> _waiting(ThemeData theme) => [
+    if (_plan != null && !_plan!.ready) ...[
+      _TestModeNotice(isMock: _plan!.isMock),
+      const SizedBox(height: 12),
+    ],
     const SizedBox(height: 8),
     const Center(child: CircularProgressIndicator()),
     const SizedBox(height: 16),
@@ -626,6 +634,44 @@ class _Breakdown extends StatelessWidget {
             'Total',
             '${formatAmount(quote.amount)} ${quote.currency}',
             bold: true,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Says plainly that no real payment request will reach a phone.
+class _TestModeNotice extends StatelessWidget {
+  const _TestModeNotice({required this.isMock});
+
+  final bool isMock;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      color: AppColors.warning.withValues(alpha: 0.12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            LucideIcons.flaskConical,
+            color: AppColors.warning,
+            size: 18,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              isMock
+                  ? 'The payment server is in test mode: no prompt is sent to '
+                        'your phone and no money moves. Use the test button '
+                        'to finish, or ask your supplier to switch payments '
+                        'on.'
+                  : 'Mobile money is not fully set up on the payment server '
+                        'yet, so no prompt can reach your phone. Ask your '
+                        'supplier to finish the setup.',
+            ),
           ),
         ],
       ),
