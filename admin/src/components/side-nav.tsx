@@ -16,6 +16,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -85,9 +86,14 @@ function Sidebar({
         onClick={onNavigate}
         className="mx-3 mt-3 flex items-center gap-2.5 rounded-control px-2 py-2 hover:bg-surface-raised"
       >
-        <span className="grid size-6 place-items-center rounded-[6px] bg-brand-green text-[12px] font-bold text-black">
-          K
-        </span>
+        <Image
+          src="/logo.png"
+          alt=""
+          width={21}
+          height={24}
+          className="h-6 w-auto"
+          aria-hidden
+        />
         <span className="text-[13px] font-semibold text-ink">Kontaa</span>
         <span className="ml-auto rounded-full bg-pill px-1.5 text-[11px] font-medium text-ink-soft">
           admin

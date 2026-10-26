@@ -1,3 +1,5 @@
+import Image from "next/image";
+
 import { LoginForm } from "@/components/login-form";
 import { PanelConfigError, adminEmail } from "@/lib/env";
 
@@ -25,12 +27,14 @@ export default async function LoginPage({
       <div className="w-full max-w-md rounded-[20px] bg-surface shadow-pop ring-1 ring-card-bd">
         <header className="px-6 pt-7 pb-2">
           <div className="flex items-center gap-3">
-            <span
-              className="grid size-10 place-items-center rounded-[12px] bg-gradient-to-br from-brand-green to-[#4c8a0e] font-[family-name:var(--font-display)] text-[18px] font-bold text-white"
+            <Image
+              src="/logo.png"
+              alt=""
+              width={35}
+              height={40}
+              className="h-10 w-auto"
               aria-hidden
-            >
-              K
-            </span>
+            />
             <div>
               <h1 className="text-[22px] font-bold leading-tight">Kontaa control panel</h1>
               <p className="text-[13px] text-ink-soft">
