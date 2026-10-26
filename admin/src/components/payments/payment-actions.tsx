@@ -85,3 +85,39 @@ export function MarkPaidAction({ paymentId }: { paymentId: string }) {
     </span>
   );
 }
+
+/** Asks InTouchPay about every unsettled payment now, instead of waiting. */
+export function ReconcileButton() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+
+  async function run() {
+    setBusy(true);
+    setResult("");
+    try {
+      const counts = await api<{ checked: number; paid: number; fulfilled: number }>(
+        "/api/payments",
+        { body: { action: "reconcile" } },
+      );
+      setResult(
+        `Checked ${counts.checked}; ${counts.paid} confirmed paid, ` +
+          `${counts.fulfilled} licence(s) issued.`,
+      );
+      router.refresh();
+    } catch (cause) {
+      setResult(message(cause, "The check failed."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-3">
+      <Button type="button" disabled={busy} onClick={run}>
+        {busy ? "Checking…" : "Check with InTouchPay now"}
+      </Button>
+      {result ? <span className="text-[13px] text-ink-soft">{result}</span> : null}
+    </span>
+  );
+}

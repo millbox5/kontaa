@@ -201,6 +201,23 @@ class PaymentApi {
         ),
       );
 
+  /// The activation code of a licence this computer paid for but has not
+  /// activated yet (for example when the app stopped waiting before the
+  /// payment was confirmed), or null.
+  Future<String?> claim({
+    required String installId,
+    required String deviceFingerprint,
+  }) async {
+    final body = await _call(
+      () => client.postJson('/api/v1/payments/claim', {
+        'installId': installId,
+        'deviceFingerprint': deviceFingerprint,
+      }),
+    );
+    final code = body['activationCode']?.toString() ?? '';
+    return code.isEmpty ? null : code;
+  }
+
   /// Test servers only: stands in for approving on the phone.
   Future<PaymentStatus> mockApprove(String paymentId, String pollToken) async =>
       PaymentStatus.fromJson(

@@ -16,6 +16,7 @@ payment this server created and carries that payment's secret URL token.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -131,10 +132,16 @@ class CallbackResult:
 def parse_callback(body: Any) -> CallbackResult:
     """Reads the callback body, tolerating the shapes InTouchPay has used.
 
-    The document shows ``{"jsonpayload": {...}}``; some integrations post the
-    fields flat. Both are accepted.
+    The document shows ``{"jsonpayload": {...}}``. In practice the payload
+    also arrives as a JSON *string* inside ``jsonpayload``, or flat. All three
+    are accepted.
     """
     data: Any = body
+    if isinstance(data, dict) and isinstance(data.get("jsonpayload"), str):
+        try:
+            data = {"jsonpayload": json.loads(data["jsonpayload"])}
+        except ValueError:
+            pass
     if isinstance(data, dict) and isinstance(data.get("jsonpayload"), dict):
         data = data["jsonpayload"]
     if not isinstance(data, dict):
@@ -158,6 +165,36 @@ def parse_callback(body: Any) -> CallbackResult:
         message=field("statusdesc", "message"),
         reference=field("referenceno", "referenceid", "reference"),
     )
+
+
+@dataclass(frozen=True)
+class StatusResult:
+    """InTouchPay's answer to "what happened to this payment?"."""
+
+    state: str  # paid | failed | pending | unknown
+    code: str
+    message: str
+    provider_txn_id: str = ""
+    reference: str = ""
+
+
+# Codes that mean the payer or the network refused for good.
+FINAL_FAILURES = {
+    "1005", "1002", "1200", "1100", "2700", "1300", "1008", "2600",
+}
+
+
+def classify(code: str, status: str) -> str:
+    """paid, failed, pending or unknown, from a response code and status text."""
+    code = (code or "").strip()
+    text = (status or "").strip().lower()
+    if code == SUCCESS or text.startswith("success"):
+        return "paid"
+    if code == PENDING or text.startswith("pending"):
+        return "pending"
+    if code in FINAL_FAILURES or text.startswith("fail"):
+        return "failed"
+    return "unknown"
 
 
 class InTouchPayClient:
@@ -189,6 +226,70 @@ class InTouchPayClient:
     @property
     def configured(self) -> bool:
         return bool(self.username and self.account_no and self.partner_password)
+
+    def transaction_status(
+        self,
+        *,
+        request_txn_id: str,
+        provider_txn_id: str = "",
+        now: datetime | None = None,
+    ) -> StatusResult:
+        """Asks InTouchPay what happened to a payment (``gettransactionstatus``).
+
+        Used whenever a callback is missing or doubtful: the gateway's own
+        answer is what marks a payment paid.
+        """
+        if not self.configured:
+            return StatusResult("unknown", "config", "Gateway not configured.")
+        stamp = timestamp(now)
+        form = {
+            "username": self.username,
+            "timestamp": stamp,
+            "requesttransactionid": request_txn_id,
+            "transactionid": provider_txn_id or "",
+            "password": request_password(
+                self.username, self.account_no, self.partner_password, stamp
+            ),
+        }
+        url = f"{self.base_url}/gettransactionstatus/"
+        payload: Any = None
+        try:
+            with httpx.Client(timeout=self.timeout, transport=self._transport) as http:
+                # The document describes form posts; client libraries send
+                # JSON. Try the documented form first, then JSON if the reply
+                # is not an answer about the transaction.
+                for attempt in ("form", "json"):
+                    response = (
+                        http.post(url, data=form)
+                        if attempt == "form"
+                        else http.post(url, json=form)
+                    )
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        payload = None
+                    if isinstance(payload, dict) and (
+                        "responsecode" in payload or "status" in payload
+                        or isinstance(payload.get("jsonpayload"), dict)
+                    ):
+                        break
+        except httpx.HTTPError as exc:
+            return StatusResult("unknown", "network", f"Gateway unreachable: {exc}")
+        if not isinstance(payload, dict):
+            return StatusResult("unknown", "bad_response", "Unexpected gateway reply.")
+        if isinstance(payload.get("jsonpayload"), dict):
+            payload = payload["jsonpayload"]
+        code = str(payload.get("responsecode", "")).strip()
+        status = str(payload.get("status") or "").strip()
+        return StatusResult(
+            state=classify(code, status),
+            code=code,
+            message=str(
+                payload.get("message") or payload.get("statusdesc") or status
+            ).strip(),
+            provider_txn_id=str(payload.get("transactionid") or ""),
+            reference=str(payload.get("referenceno") or payload.get("referenceid") or ""),
+        )
 
     def request_payment(
         self,

@@ -78,6 +78,14 @@ export async function listPayments(): Promise<Payment[]> {
   return (await call<{ payments: Payment[] }>("/api/v1/admin/payments?limit=200")).payments;
 }
 
+/** Re-checks every unsettled payment of the last [days] with InTouchPay. */
+export async function reconcilePayments(
+  actor: string,
+  days = 90,
+): Promise<{ checked: number; paid: number; failed: number; fulfilled: number }> {
+  return call(`/api/v1/admin/payments/reconcile?days=${days}`, { body: {}, actor });
+}
+
 export async function markPaymentPaid(
   paymentId: string,
   reference: string,

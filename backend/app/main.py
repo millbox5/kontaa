@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -33,7 +35,28 @@ async def lifespan(_: FastAPI):
             "MySQL is unreachable (see the logged error above). Refusing to "
             "start without cloud storage."
         )
-    yield
+    sweeper = asyncio.create_task(_settle_payments_forever())
+    try:
+        yield
+    finally:
+        sweeper.cancel()
+
+
+async def _settle_payments_forever() -> None:
+    """Confirms unsettled payments with InTouchPay: at start-up (catching
+    any that succeeded while callbacks were lost) and then every minute."""
+    from app.api.payments import _payments
+
+    log = logging.getLogger("payments.sweep")
+    await asyncio.sleep(5)
+    while True:
+        try:
+            counts = await asyncio.to_thread(_payments().reconcile_all)
+            if any(counts.values()):
+                log.info("Payment sweep: %s", counts)
+        except Exception:  # keep sweeping whatever one run hit
+            log.exception("Payment sweep failed")
+        await asyncio.sleep(60)
 
 
 app = FastAPI(

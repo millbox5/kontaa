@@ -1,6 +1,6 @@
 import { Forbidden, json, jsonError, requireAdmin, requireConfirmation } from "@/lib/auth";
 import { licenceServerConfigured } from "@/lib/env";
-import { markPaymentPaid } from "@/lib/payments/server";
+import { markPaymentPaid, reconcilePayments } from "@/lib/payments/server";
 
 /**
  * Marks a payment as paid when InTouchPay confirmed it but its callback never
@@ -14,6 +14,9 @@ export async function POST(request: Request) {
     }
     const { email } = requireAdmin(request, true);
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    if (body.action === "reconcile") {
+      return json(await reconcilePayments(email));
+    }
     const paymentId = String(body.paymentId ?? "").trim();
     if (!paymentId) throw new Forbidden(400, "The payment was not named.");
     requireConfirmation(body, paymentId);

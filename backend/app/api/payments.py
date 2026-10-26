@@ -3,12 +3,14 @@ from __future__ import annotations
 import base64
 import hmac
 import json
+import logging
 from datetime import datetime
 from functools import lru_cache
 from typing import Any
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -20,6 +22,7 @@ from app.payments.service import PaymentError, PaymentService
 from app.settings import settings
 
 router = APIRouter(tags=["payments"])
+log = logging.getLogger(__name__)
 
 # Each checkout can push a USSD prompt to someone's phone, so cap how often one
 # address can start them.
@@ -172,32 +175,49 @@ async def intouch_callback(
     request: Request,
     authorization: str | None = Header(default=None),
 ) -> JSONResponse:
+    """InTouchPay's payment result.
+
+    Always acknowledged with HTTP 200 in the shape the gateway expects. A
+    refusal only makes it retry, and nothing is decided on the callback's word
+    alone: the payment is verified with InTouchPay's status call (or, failing
+    that, trusted only when the URL carries the payment's own secret).
+    """
     if not _callback_auth_ok(authorization):
-        return JSONResponse({"message": "unauthorised", "success": False}, status_code=401)
+        # InTouchPay does not send this login, so it cannot gate anything.
+        log.info("Callback without the configured basic auth; verifying anyway")
 
     raw = await request.body()
     body: Any
     try:
         body = json.loads(raw.decode("utf-8") or "{}")
     except (UnicodeDecodeError, json.JSONDecodeError):
-        # Fall back to a form post.
         form = parse_qs(raw.decode("utf-8", errors="replace"))
         body = {key: values[0] for key, values in form.items() if values}
-        if "jsonpayload" in body:
-            try:
-                body = {"jsonpayload": json.loads(body["jsonpayload"])}
-            except json.JSONDecodeError:
-                pass
+    log.info("InTouchPay callback received (%d bytes)", len(raw))
 
     try:
-        result = _payments().handle_callback(token, body)
+        result = await run_in_threadpool(_payments().handle_callback, token, body)
     except ValueError as exc:
-        return JSONResponse({"message": str(exc), "success": False}, status_code=400)
-    except PaymentError as exc:
-        return JSONResponse(
-            {"message": exc.message, "success": False}, status_code=exc.status_code
-        )
+        log.warning("Unreadable InTouchPay callback: %s", exc)
+        return JSONResponse({"message": "success", "success": True, "request_id": ""})
+    except Exception:  # never make the gateway retry over our own bug
+        log.exception("InTouchPay callback failed")
+        return JSONResponse({"message": "success", "success": True, "request_id": ""})
     return JSONResponse(result)
+
+
+class ClaimBody(BaseModel):
+    installId: str
+    deviceFingerprint: str
+
+
+@router.post("/api/v1/payments/claim")
+def payment_claim(body: ClaimBody) -> dict[str, Any]:
+    """A licence this device paid for but has not activated yet, if any."""
+    found = _payments().claim(
+        install_id=body.installId, fingerprint=body.deviceFingerprint
+    )
+    return found or {"activationCode": None}
 
 
 # ------------------------------------------------------------------ admin API
@@ -224,6 +244,17 @@ def admin_payment_config(
         else None,
         "callbackBasicAuth": bool(settings.intouch_callback_username),
     }
+
+
+@router.post("/api/v1/admin/payments/reconcile")
+def admin_reconcile(
+    days: int = 90,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    """Checks every unsettled payment of the last [days] with InTouchPay now."""
+    _admin(x_admin_token, x_admin_actor)
+    return _payments().reconcile_all(days=max(1, min(int(days), 365)))
 
 
 @router.get("/api/v1/admin/payments")

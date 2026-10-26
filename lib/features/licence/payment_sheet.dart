@@ -37,21 +37,42 @@ Future<String?> resumePendingPayment(WidgetRef ref) async {
   final secrets = ref.read(licenceSecureStorageProvider);
   try {
     final raw = await secrets.read(_pendingKey);
-    if (raw == null || raw.isEmpty) return null;
-    final saved = jsonDecode(raw) as Map<String, Object?>;
-    final id = saved['id']?.toString() ?? '';
-    final token = saved['pollToken']?.toString() ?? '';
-    if (id.isEmpty || token.isEmpty) {
-      await secrets.delete(_pendingKey);
-      return null;
+    if (raw != null && raw.isNotEmpty) {
+      final saved = jsonDecode(raw) as Map<String, Object?>;
+      final id = saved['id']?.toString() ?? '';
+      final token = saved['pollToken']?.toString() ?? '';
+      if (id.isNotEmpty && token.isNotEmpty) {
+        final status = await ref.read(paymentApiProvider).status(id, token);
+        if (status.isPaid) return await _applyPaid(ref, status);
+      }
     }
-    final status = await ref.read(paymentApiProvider).status(id, token);
-    if (status.isPending) return null;
-    if (!status.isPaid) {
-      await secrets.delete(_pendingKey);
-      return null;
-    }
-    return await _applyPaid(ref, status);
+  } on Object {
+    // Fall through to the claim below.
+  }
+  return _claimUnactivated(ref);
+}
+
+/// Picks up a licence this computer paid for but never activated: the server
+/// confirms payments with InTouchPay on its own, so one the app gave up on
+/// (or saw as failed) may have gone through since.
+Future<String?> _claimUnactivated(WidgetRef ref) async {
+  try {
+    final data = await ref.read(appDataProvider.future);
+    final identity = await data.school.installIdentity();
+    final code = await ref
+        .read(paymentApiProvider)
+        .claim(
+          installId: identity.installId,
+          deviceFingerprint: identity.machineId,
+        );
+    if (code == null) return null;
+    final service = await ref.read(licenceServiceProvider.future);
+    final result = await service.activateWithCode(code);
+    if (!result.succeeded) return null;
+    await ref.read(licenceSecureStorageProvider).delete(_pendingKey);
+    ref.invalidate(licenceStateProvider);
+    ref.read(sessionProvider.notifier).applyLicence(result.state!);
+    return 'Your payment was confirmed. Your licence is active.';
   } on Object {
     return null;
   }
@@ -300,13 +321,15 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
       return;
     }
     if (!status.isPaid) {
-      await ref.read(licenceSecureStorageProvider).delete(_pendingKey);
+      // Kept on purpose: the server keeps confirming with InTouchPay, and a
+      // payment that went through after all is picked up next time.
       if (!mounted) return;
       setState(() {
         _step = _Step.form;
-        _error = status.message.isEmpty
-            ? 'The payment did not go through.'
-            : status.message;
+        _error =
+            '${status.message.isEmpty ? 'The payment did not go through.' : status.message} '
+            'If money left your account, it is confirmed automatically '
+            'within a few minutes and your licence turns on.';
       });
       return;
     }

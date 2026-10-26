@@ -524,6 +524,21 @@ def _ensure_licence_columns(conn: Any) -> None:
                     raise
 
 
+def _ensure_payment_columns(conn: Any) -> None:
+    """Columns added to payments after it first shipped."""
+    additions = (
+        ("last_checked_at", "DATETIME(6) NULL"),
+        ("check_count", "INT NOT NULL DEFAULT 0"),
+    )
+    with conn.cursor() as cur:
+        for name, definition in additions:
+            try:
+                cur.execute(f"ALTER TABLE payments ADD COLUMN `{name}` {definition}")
+            except Exception as exc:  # duplicate column / permissions
+                if "Duplicate column" not in str(exc) and "1060" not in str(exc):
+                    raise
+
+
 def _create_database_if_missing() -> None:
     """Create the database only when the app user cannot open it yet.
 
@@ -558,6 +573,7 @@ def ensure_schema() -> bool:
                     cur.execute(statement)
             _migrate_sync_records(conn)
             _ensure_licence_columns(conn)
+            _ensure_payment_columns(conn)
             _ensure_school_columns(conn)
             _backfill_mirrors(conn)
         log.info(

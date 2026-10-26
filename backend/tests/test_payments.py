@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import parse_qs
@@ -265,8 +266,9 @@ def test_paid_callback_issues_a_licence_the_app_can_activate(services):
                             "status": "Successfull", "transactionid": "T1",
                             "referenceno": "R1"}}
 
-    with pytest.raises(PaymentError):
-        payments.handle_callback("wrong-token", body)
+    # A callback without the payment's secret is acknowledged but trusted for
+    # nothing: with no gateway to ask (mock mode) the payment stays pending.
+    assert payments.handle_callback("wrong-token", body)["success"] is True
     assert payments.status(started["paymentId"], started["pollToken"])["status"] == "pending"
 
     reply = payments.handle_callback(token, body)
@@ -388,7 +390,8 @@ def test_callback_route_accepts_json_and_form_bodies(services, monkeypatch):
         "/api/v1/payments/intouch/callback/nope",
         json={"jsonpayload": {"requesttransactionid": "000", "responsecode": "01"}},
     )
-    assert unknown.status_code == 404
+    # Always acknowledged, so the gateway does not retry forever.
+    assert unknown.status_code == 200
 
     started = _checkout(payments)
     token, request_id = _callback_token(started["paymentId"])
@@ -482,3 +485,151 @@ def test_callback_base_comes_from_the_request_when_unset(monkeypatch):
     assert config.public_base(plain) == ""
     monkeypatch.setattr(settings, "public_base_url", "https://set.example.rw/")
     assert config.public_base(plain) == "https://set.example.rw"
+
+
+
+class _FakeGateway(InTouchPayClient):
+    """Answers status queries from a script instead of InTouchPay."""
+
+    def __init__(self, answers):
+        super().__init__(username="u", account_no="a", partner_password="p")
+        self.answers = list(answers)
+        self.asked = []
+
+    def request_payment(self, **kwargs):
+        return intouch.RequestResult(True, "1000", "Pending", "T-1")
+
+    def transaction_status(self, *, request_txn_id, provider_txn_id="", now=None):
+        self.asked.append(request_txn_id)
+        state = self.answers.pop(0) if self.answers else "pending"
+        code = {"paid": "01", "failed": "1005", "pending": "1000"}.get(state, "x")
+        return intouch.StatusResult(state, code, state, "T-1", "REF-9")
+
+
+def _live(services, monkeypatch, answers):
+    licences, _ = services
+    monkeypatch.setattr(settings, "public_base_url", "https://api.example.rw")
+    gateway = _FakeGateway(answers)
+    return PaymentService(licences=licences, mode="live", gateway=gateway), gateway
+
+
+def _age(payment_id: str, seconds: int = 120):
+    with db.transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE payments SET created_at = created_at - INTERVAL %s SECOND, "
+                "last_checked_at = NULL WHERE id=%s",
+                (seconds, payment_id),
+            )
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_lost_callback_is_settled_by_asking_intouchpay(services, monkeypatch):
+    payments, gateway = _live(services, monkeypatch, ["pending", "paid"])
+    started = _checkout(payments)
+    first = payments.status(started["paymentId"], started["pollToken"])
+    assert first["status"] == "pending"
+    _age(started["paymentId"])
+    done = payments.status(started["paymentId"], started["pollToken"])
+    assert done["status"] == "paid" and done["fulfilled"]
+    assert done["activationCode"]
+    assert len(gateway.asked) == 2
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_sweep_settles_old_payments_even_ones_marked_failed(services, monkeypatch):
+    payments, gateway = _live(services, monkeypatch, [])
+    a = _checkout(payments)
+    b = _checkout(payments, phone="0788888888")
+    # One "timed out", one was wrongly failed by an odd callback code.
+    payments._update(a["paymentId"], status="expired")
+    payments._update(b["paymentId"], status="failed", provider_code="9999")
+    _age(a["paymentId"])
+    _age(b["paymentId"])
+    gateway.answers = ["paid", "paid"]
+    counts = payments.reconcile_all()
+    assert counts["paid"] == 2
+    for p in (a, b):
+        state = payments.status(p["paymentId"], p["pollToken"])
+        assert state["status"] == "paid" and state["activationCode"]
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_untrusted_callback_is_verified_with_the_gateway(services, monkeypatch):
+    payments, gateway = _live(services, monkeypatch, ["paid"])
+    started = _checkout(payments)
+    _, request_id = _callback_token(started["paymentId"])
+    payments.handle_callback(
+        "not-the-secret",
+        {"jsonpayload": json.dumps({"requesttransactionid": request_id, "responsecode": "01"})},
+    )
+    assert payments.status(started["paymentId"], started["pollToken"])["status"] == "paid"
+    assert gateway.asked == [request_id]
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_callback_survives_a_dropped_leading_zero(services, monkeypatch):
+    _, payments = services
+    started = _checkout(payments)
+    token, request_id = _callback_token(started["paymentId"])
+    with db.transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE payments SET request_txn_id=%s WHERE id=%s",
+                ("0" + request_id[1:], started["paymentId"]),
+            )
+    payments.handle_callback(
+        token,
+        {"jsonpayload": {"requesttransactionid": str(int(request_id[1:])), "responsecode": "01",
+                         "status": "Successfull"}},
+    )
+    assert payments.status(started["paymentId"], started["pollToken"])["status"] == "paid"
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_a_device_can_claim_a_licence_it_stopped_waiting_for(services, monkeypatch):
+    payments, _ = _live(services, monkeypatch, [])
+    started = _checkout(payments)
+    assert payments.claim(install_id="install-1", fingerprint="fp-1") is None
+    _age(started["paymentId"])
+    payments.gateway.answers = ["paid"]
+    payments.reconcile_all()
+    found = payments.claim(install_id="install-1", fingerprint="fp-1")
+    assert found and found["activationCode"]
+    assert payments.claim(install_id="install-1", fingerprint="someone-else") is None
+
+
+def test_new_request_ids_never_start_with_zero():
+    from app.payments.service import _request_txn_id
+
+    assert all(_request_txn_id()[0] != "0" for _ in range(500))
+
+
+def test_callback_jsonpayload_as_a_string_inside_json():
+    parsed = intouch.parse_callback(
+        {"jsonpayload": json.dumps({"requesttransactionid": "42", "responsecode": "01"})}
+    )
+    assert parsed.request_txn_id == "42" and parsed.succeeded
+
+
+
+def test_status_query_posts_the_documented_fields_and_falls_back_to_json():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("content-type", ""))
+        if "form" in seen[-1]:
+            return httpx.Response(200, json={"message": "bad request"})
+        body = json.loads(request.content)
+        assert set(body) == {"username", "timestamp", "requesttransactionid",
+                             "transactionid", "password"}
+        assert body["password"] == intouch.request_password("u", "a", "p", body["timestamp"])
+        return httpx.Response(200, json={"success": True, "responsecode": "01",
+                                         "status": "Successfull", "transactionid": "T9"})
+
+    client = InTouchPayClient(base_url="https://gw.test/api", username="u",
+                              account_no="a", partner_password="p",
+                              transport=httpx.MockTransport(handler))
+    result = client.transaction_status(request_txn_id="123")
+    assert result.state == "paid" and result.provider_txn_id == "T9"
+    assert "form" in seen[0] and "json" in seen[1]

@@ -21,6 +21,7 @@ Fulfilment is idempotent and retried on every status poll, so a crash between
 from __future__ import annotations
 
 import calendar
+import logging
 import hashlib
 import hmac
 import secrets
@@ -43,6 +44,9 @@ from app.payments.pricing import (
     quote,
 )
 from app.settings import settings
+
+
+log = logging.getLogger(__name__)
 
 
 class PaymentError(Exception):
@@ -69,8 +73,16 @@ def add_months(value: datetime, months: int) -> datetime:
 
 def _request_txn_id() -> str:
     # Digits only: the gateway calls it a string, but its examples are numeric
-    # and digits are the safest common ground.
-    return "".join(secrets.choice("0123456789") for _ in range(16))
+    # and digits are the safest common ground. Never a leading zero: a gateway
+    # that reads the id as a number would drop it and the callback would name
+    # a payment we cannot find.
+    return secrets.choice("123456789") + "".join(
+        secrets.choice("0123456789") for _ in range(15)
+    )
+
+
+#: How often one payment is re-checked with InTouchPay.
+CHECK_EVERY = timedelta(seconds=15)
 
 
 class PaymentService:
@@ -271,47 +283,188 @@ class PaymentService:
 
     # ------------------------------------------------------------- callback
     def handle_callback(self, token: str, body: Any) -> dict[str, Any]:
-        result = intouch.parse_callback(body)
-        with db.transaction() as conn:
-            payment = self._payment_by_request(conn, result.request_txn_id, for_update=True)
-            if payment is None or not hmac.compare_digest(
-                payment["callback_hash"], _hash(token)
-            ):
-                # Same answer for "unknown" and "wrong token": no probing.
-                raise PaymentError("Unknown payment.", 404)
-            status = payment["status"]
+        """Handles InTouchPay's result for one payment.
 
-        if status == "pending":
-            if result.succeeded:
-                self._mark_paid(
-                    payment["id"],
-                    provider_txn_id=result.provider_txn_id,
-                    provider_ref=result.reference,
-                    code=result.code,
-                    message=result.message,
+        Always answers with the acknowledgement InTouchPay expects: a refusal
+        only makes the gateway retry, and nothing is decided on its say-so
+        anyway. A callback carrying the payment's secret is trusted for a
+        success; otherwise, and in every case, the gateway's own status is
+        asked before anything changes.
+        """
+        result = intouch.parse_callback(body)
+        ack = {"message": "success", "success": True, "request_id": result.request_txn_id}
+        with db.connection() as conn:
+            payment = self._payment_by_request(conn, result.request_txn_id)
+        if payment is None:
+            log.warning("Callback for unknown payment %s", result.request_txn_id)
+            return ack
+        trusted = hmac.compare_digest(payment["callback_hash"], _hash(token))
+        if not trusted:
+            log.warning("Callback for %s without its secret; verifying", payment["id"])
+        self.verify(payment["id"], hint=result if trusted else None, force=True)
+        return ack
+
+    def verify(
+        self,
+        payment_id: str,
+        *,
+        hint: "intouch.CallbackResult | None" = None,
+        force: bool = False,
+    ) -> str:
+        """Settles a payment that is not yet paid. Returns its status after.
+
+        Paid when InTouchPay's status says so, or when a trusted callback
+        reported success. Marked failed only when it is still pending and the
+        gateway gives a final refusal. Never turns a paid payment back.
+        """
+        payment = self._load(payment_id)
+        if payment is None:
+            return "missing"
+        status = payment["status"]
+        if status == "paid":
+            self.fulfil(payment_id)
+            return "paid"
+        if status not in ("pending", "expired", "failed"):
+            return status
+
+        verdict = "unknown"
+        gateway: intouch.StatusResult | None = None
+        now = self.now()
+        last = db._aware(payment.get("last_checked_at"))
+        if (
+            self.mode == "live"
+            and self.gateway.configured
+            and (force or last is None or now - last >= CHECK_EVERY)
+        ):
+            gateway = self.gateway.transaction_status(
+                request_txn_id=payment["request_txn_id"],
+                provider_txn_id=payment.get("provider_txn_id")
+                or (hint.provider_txn_id if hint else ""),
+                now=now,
+            )
+            self._update(
+                payment_id,
+                last_checked_at=db._to_naive_utc(now),
+                check_count=int(payment.get("check_count") or 0) + 1,
+            )
+            verdict = gateway.state
+
+        if verdict == "paid" or (hint is not None and hint.succeeded):
+            source = gateway if verdict == "paid" else None
+            self._mark_paid(
+                payment_id,
+                provider_txn_id=(source.provider_txn_id if source else "")
+                or (hint.provider_txn_id if hint else ""),
+                provider_ref=(source.reference if source else "")
+                or (hint.reference if hint else ""),
+                code=(source.code if source else "") or (hint.code if hint else ""),
+                message="Confirmed by InTouchPay" if source else (hint.message if hint else ""),
+                allow_from=("pending", "expired", "failed"),
+            )
+            self.fulfil(payment_id)
+            return "paid"
+
+        final_failure = verdict == "failed" or (
+            hint is not None
+            and not hint.still_pending
+            and intouch.classify(hint.code, hint.status) == "failed"
+        )
+        if final_failure and status == "pending":
+            code = (gateway.code if gateway and verdict == "failed" else "") or (
+                hint.code if hint else ""
+            )
+            message = (gateway.message if gateway and verdict == "failed" else "") or (
+                hint.message if hint else ""
+            )
+            self._update(
+                payment_id,
+                status="failed",
+                provider_code=code[:16] or None,
+                provider_message=(
+                    message or intouch.RESPONSE_CODES.get(code, "Payment failed")
+                )[:255],
+            )
+            return "failed"
+        return status
+
+    def reconcile_all(self, *, days: int = 90, limit: int = 300) -> dict[str, int]:
+        """Re-checks unsettled payments with InTouchPay, and finishes any paid
+        payment whose licence was never issued.
+
+        Runs at start-up and every minute, so a lost callback, a server restart
+        or a payment that "timed out" on the phone still ends up paid and
+        licensed once the money really arrived.
+        """
+        counts = {"checked": 0, "paid": 0, "failed": 0, "fulfilled": 0}
+        since = db._to_naive_utc(self.now() - timedelta(days=days))
+        recent = db._to_naive_utc(self.now() - timedelta(seconds=20))
+        due = db._to_naive_utc(self.now() - CHECK_EVERY)
+        with db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id FROM payments WHERE status='paid' AND fulfilled_at IS NULL "
+                    "AND created_at >= %s",
+                    (since,),
                 )
-            elif not result.still_pending:
-                self._update(
-                    payment["id"],
-                    status="failed",
-                    provider_txn_id=result.provider_txn_id or None,
-                    provider_code=result.code[:16] or None,
-                    provider_message=(
-                        result.message
-                        or intouch.RESPONSE_CODES.get(result.code, "Payment failed")
-                    )[:255],
+                unfulfilled = [row["id"] for row in cur.fetchall()]
+                cur.execute(
+                    "SELECT id FROM payments WHERE status IN ('pending','expired','failed') "
+                    "AND amount > 0 AND created_at >= %s AND created_at <= %s "
+                    "AND (last_checked_at IS NULL OR last_checked_at <= %s) "
+                    "ORDER BY created_at DESC LIMIT %s",
+                    (since, recent, due, limit),
                 )
-        if result.succeeded:
-            self.fulfil(payment["id"])
+                unsettled = [row["id"] for row in cur.fetchall()]
+        for payment_id in unfulfilled:
+            self.fulfil(payment_id)
+            counts["fulfilled"] += 1
+        if self.mode != "live" or not self.gateway.configured:
+            return counts
+        for payment_id in unsettled:
+            counts["checked"] += 1
+            outcome = self.verify(payment_id)
+            if outcome in counts:
+                counts[outcome] += 1
+        return counts
+
+    def claim(self, *, install_id: str, fingerprint: str) -> dict[str, Any] | None:
+        """A paid new licence this device bought but has not activated yet.
+
+        Lets the app pick up a licence even if it stopped waiting before the
+        payment was confirmed. Only the seat code is returned, and a seat code
+        binds to the machine that activates it.
+        """
+        install_id, fingerprint = (install_id or "").strip(), (fingerprint or "").strip()
+        if not install_id or not fingerprint:
+            return None
+        with db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT p.id, p.licence_id, p.activation_code FROM payments p "
+                    "WHERE p.status='paid' AND p.kind='new' AND p.fulfilled_at IS NOT NULL "
+                    "AND p.activation_code IS NOT NULL AND p.install_id=%s "
+                    "AND p.device_fingerprint=%s "
+                    "AND EXISTS (SELECT 1 FROM licence_codes c WHERE c.licence_id = p.licence_id "
+                    "  AND c.status='active' AND c.device_id IS NULL) "
+                    "ORDER BY p.paid_at DESC LIMIT 1",
+                    (install_id[:64], fingerprint[:128]),
+                )
+                row = cur.fetchone()
+        if not row:
+            return None
         return {
-            "message": "success",
-            "success": True,
-            "request_id": result.request_txn_id,
+            "paymentId": row["id"],
+            "licenceId": row["licence_id"],
+            "activationCode": row["activation_code"],
         }
 
     # --------------------------------------------------------------- status
     def status(self, payment_id: str, poll_token: str) -> dict[str, Any]:
         payment = self._authorised(payment_id, poll_token)
+        if payment["status"] in ("pending", "expired", "failed"):
+            # The app is waiting: ask InTouchPay rather than rely on a callback.
+            self.verify(payment_id)
+            payment = self._load(payment_id)
         if payment["status"] == "pending":
             age = self.now() - db._aware(payment["created_at"])
             if age > timedelta(seconds=settings.payment_pending_ttl_seconds):
@@ -638,13 +791,22 @@ class PaymentService:
                 return cur.fetchone()
 
     def _payment_by_request(self, conn: Any, request_id: str, *, for_update: bool = False):
+        lock = " FOR UPDATE" if for_update else ""
+        request_id = (request_id or "").strip()
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT * FROM payments WHERE request_txn_id=%s"
-                + (" FOR UPDATE" if for_update else ""),
-                (request_id,),
+                "SELECT * FROM payments WHERE request_txn_id=%s" + lock, (request_id,)
             )
-            return cur.fetchone()
+            row = cur.fetchone()
+            if row is None and request_id.isdigit():
+                # The gateway may echo the id as a number, losing leading zeros.
+                cur.execute(
+                    "SELECT * FROM payments WHERE TRIM(LEADING '0' FROM request_txn_id)=%s"
+                    + lock,
+                    (request_id.lstrip("0"),),
+                )
+                row = cur.fetchone()
+            return row
 
     def _authorised(self, payment_id: str, poll_token: str) -> dict[str, Any]:
         payment = self._load(payment_id)

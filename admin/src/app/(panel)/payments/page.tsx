@@ -1,5 +1,9 @@
 import { CouponForm } from "@/components/payments/coupon-form";
-import { CouponToggle, MarkPaidAction } from "@/components/payments/payment-actions";
+import {
+  CouponToggle,
+  MarkPaidAction,
+  ReconcileButton,
+} from "@/components/payments/payment-actions";
 import { Cell, Empty, Notice, Panel, Pill, Row, Table } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
 import { licenceServerConfigured } from "@/lib/env";
@@ -95,7 +99,8 @@ export default async function PaymentsPage() {
 
       <Panel
         title="Payments"
-        description="Newest first. Use Mark paid only when InTouchPay shows the money arrived but the payment here is still pending, expired or failed."
+        description="Newest first. The server confirms unsettled payments with InTouchPay every minute; Mark paid is only for one InTouchPay cannot confirm."
+        actions={enabled ? <ReconcileButton /> : undefined}
       >
         {payments.length === 0 ? (
           <Empty>No payments yet.</Empty>
