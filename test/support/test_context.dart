@@ -1,4 +1,5 @@
 import 'package:kontaa/data/local/dao/audit_dao.dart';
+import 'package:kontaa/data/local/dao/department_dao.dart';
 import 'package:kontaa/data/local/dao/inventory_dao.dart';
 import 'package:kontaa/data/local/dao/licence_dao.dart';
 import 'package:kontaa/data/local/dao/movement_dao.dart';
@@ -38,6 +39,7 @@ class TestContext {
   late final LicenceDao licences = LicenceDao(db);
   late final SyncDao sync = SyncDao(db);
   late final AuditDao audit = AuditDao(db);
+  late final DepartmentDao departments = DepartmentDao(db, outbox);
 
   late final SyncTargetRegistry registry = SyncTargetRegistry.fromDaos(
     categories: categories,
@@ -49,6 +51,7 @@ class TestContext {
     stockTakes: stockTakes,
     roles: roles,
     users: users,
+    departments: departments,
   );
 
   /// A sync engine wired to the given fake server.

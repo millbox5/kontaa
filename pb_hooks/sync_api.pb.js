@@ -88,7 +88,14 @@ routerAdd("GET", "/api/v1/sync/pull", (e) => {
         .filter((value) => value.length > 0)
     : [];
 
-  const page = h.pullAll($app, auth, entities, String(query.since || ""), limit);
+  const page = h.pullAll(
+    $app,
+    auth,
+    entities,
+    String(query.since || ""),
+    limit,
+    h.asInt(query.schema),
+  );
 
   try {
     h.touchDevice(

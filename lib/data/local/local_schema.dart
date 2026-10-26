@@ -14,6 +14,7 @@ class LocalSchema {
     2: _v2,
     3: _v3,
     4: _v4,
+    5: _v5,
   };
 
   static const List<String> _v1 = [
@@ -389,5 +390,96 @@ class LocalSchema {
   /// v4: distinguish server-managed licences from offline Ed25519 keys.
   static const List<String> _v4 = [
     "ALTER TABLE licences ADD COLUMN source TEXT NOT NULL DEFAULT 'offline'",
+  ];
+
+  /// v5: departments, multi-approver requisitions and in-app notifications.
+  ///
+  /// Approvals live in their own table, one row per approver, because several
+  /// people approve the same requisition on different machines while offline.
+  /// A single `approved_by` column would let each push overwrite the last.
+  static const List<String> _v5 = [
+    '''
+    CREATE TABLE departments (
+      id                 TEXT PRIMARY KEY,
+      code               TEXT NOT NULL UNIQUE,
+      name               TEXT NOT NULL,
+      description        TEXT NOT NULL DEFAULT '',
+      approvals_required INTEGER NOT NULL DEFAULT 0,
+      max_approvers      INTEGER NOT NULL DEFAULT 5,
+      is_active          INTEGER NOT NULL DEFAULT 1,
+      created_at         TEXT NOT NULL,
+      updated_at         TEXT NOT NULL,
+      deleted_at         TEXT,
+      sync_state         TEXT NOT NULL DEFAULT 'pending',
+      remote_id          INTEGER
+    )
+    ''',
+    '''
+    CREATE TABLE department_approvers (
+      id            TEXT PRIMARY KEY,
+      department_id TEXT NOT NULL REFERENCES departments (id),
+      user_id       TEXT NOT NULL,
+      position      INTEGER NOT NULL DEFAULT 0,
+      assigned_by   TEXT NOT NULL DEFAULT '',
+      created_at    TEXT NOT NULL,
+      updated_at    TEXT NOT NULL,
+      deleted_at    TEXT,
+      sync_state    TEXT NOT NULL DEFAULT 'pending',
+      remote_id     INTEGER
+    )
+    ''',
+    'CREATE INDEX idx_dept_approvers_department ON department_approvers (department_id)',
+    'CREATE INDEX idx_dept_approvers_user ON department_approvers (user_id)',
+
+    'ALTER TABLE items ADD COLUMN department_id TEXT REFERENCES departments (id)',
+    'CREATE INDEX idx_items_department ON items (department_id)',
+
+    'ALTER TABLE requisitions ADD COLUMN department_id TEXT',
+    "ALTER TABLE requisitions ADD COLUMN approver_ids TEXT NOT NULL DEFAULT '[]'",
+    'ALTER TABLE requisitions ADD COLUMN approvals_required INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE requisitions ADD COLUMN ready_at TEXT',
+    'ALTER TABLE requisitions ADD COLUMN override_by TEXT',
+    "ALTER TABLE requisitions ADD COLUMN override_reason TEXT NOT NULL DEFAULT ''",
+    'ALTER TABLE requisitions ADD COLUMN issued_without_approval INTEGER NOT NULL DEFAULT 0',
+    "ALTER TABLE requisitions ADD COLUMN stock_flag TEXT NOT NULL DEFAULT ''",
+    'CREATE INDEX idx_requisitions_department ON requisitions (department_id)',
+
+    '''
+    CREATE TABLE requisition_approvals (
+      id             TEXT PRIMARY KEY,
+      requisition_id TEXT NOT NULL REFERENCES requisitions (id) ON DELETE CASCADE,
+      approver_id    TEXT NOT NULL,
+      decision       TEXT NOT NULL,
+      comment        TEXT NOT NULL DEFAULT '',
+      line_quantities TEXT NOT NULL DEFAULT '{}',
+      decided_at     TEXT NOT NULL,
+      superseded     INTEGER NOT NULL DEFAULT 0,
+      created_at     TEXT NOT NULL,
+      updated_at     TEXT NOT NULL,
+      deleted_at     TEXT,
+      sync_state     TEXT NOT NULL DEFAULT 'pending',
+      remote_id      INTEGER
+    )
+    ''',
+    'CREATE INDEX idx_req_approvals_requisition ON requisition_approvals (requisition_id)',
+    'CREATE INDEX idx_req_approvals_approver ON requisition_approvals (approver_id)',
+
+    // Device-local: each machine works out its own notifications from the data
+    // it has, so these rows are never synced.
+    '''
+    CREATE TABLE notifications (
+      id         TEXT PRIMARY KEY,
+      user_id    TEXT NOT NULL DEFAULT '',
+      permission TEXT NOT NULL DEFAULT '',
+      kind       TEXT NOT NULL,
+      title      TEXT NOT NULL,
+      body       TEXT NOT NULL DEFAULT '',
+      entity     TEXT NOT NULL DEFAULT '',
+      entity_id  TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      read_at    TEXT
+    )
+    ''',
+    'CREATE INDEX idx_notifications_created ON notifications (created_at DESC)',
   ];
 }

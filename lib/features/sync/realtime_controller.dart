@@ -157,6 +157,7 @@ class RealtimeCoordinator {
     stockTakes: data.stockTakes,
     roles: data.roles,
     users: data.users,
+    departments: data.departments,
   ).pullEntities;
 
   Future<void> stop() async {

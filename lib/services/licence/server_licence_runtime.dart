@@ -320,6 +320,16 @@ class ServerLicenceRuntime {
     return base;
   }
 
+  /// The refresh token of the active server licence, if any. Sent with a
+  /// renewal payment so the server extends this licence instead of issuing a
+  /// new one.
+  Future<String?> refreshToken() async {
+    final licence = await licences.current();
+    if (licence == null || !licence.isServerLicence) return null;
+    final value = await secrets.read(_refreshKey);
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
   /// Removes token and heartbeat state. Called when the licence is removed.
   Future<void> clear() async {
     for (final key in _allKeys) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kontaa/features/licence/payment_sheet.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
@@ -25,6 +26,21 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
   final _key = TextEditingController();
   bool _busy = false;
   bool _legacyKey = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // A payment approved after the app was closed is applied here.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final message = await resumePendingPayment(ref);
+      if (message != null && mounted) _snack(message);
+    });
+  }
+
+  Future<void> _pay() async {
+    final applied = await openPaymentSheet(context, ref);
+    if (applied && mounted) ref.invalidate(licenceStateProvider);
+  }
 
   @override
   void dispose() {
@@ -133,6 +149,8 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
           _StatusCard(licence: licence),
           if (licence.payload case final LicencePayload payload)
             _DetailsCard(payload: payload),
+          if (canActivate)
+            _PayCard(hasLicence: licence.payload != null, onPay: _pay),
           _ActivateCard(
             controller: _key,
             busy: _busy,
@@ -540,6 +558,43 @@ class _ActivateCard extends StatelessWidget {
                 ],
               ],
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Buy or renew the licence with mobile money.
+class _PayCard extends StatelessWidget {
+  const _PayCard({required this.hasLicence, required this.onPay});
+
+  final bool hasLicence;
+  final VoidCallback onPay;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SectionCard(
+      title: hasLicence ? 'Renew with Mobile Money' : 'Buy a licence',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            hasLicence
+                ? 'Add months to this licence. Paying early adds to the time '
+                      'you have left.'
+                : 'Pay monthly with MTN MoMo or Airtel Money and the licence '
+                      'turns on by itself. Have a coupon? Add it at checkout.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: onPay,
+            icon: const Icon(LucideIcons.smartphone, size: 16),
+            label: Text(hasLicence ? 'Renew now' : 'Pay with Mobile Money'),
+          ),
         ],
       ),
     );

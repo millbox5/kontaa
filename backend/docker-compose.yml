@@ -60,6 +60,19 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      # Licence payments (InTouchPay mobile money).
+      PLAN_MONTHLY_PRICE_RWF: ${PLAN_MONTHLY_PRICE_RWF:-60000}
+      PLAN_CODE: ${PLAN_CODE:-standard}
+      PLAN_SEATS: ${PLAN_SEATS:-1}
+      PLAN_MAX_MONTHS: ${PLAN_MAX_MONTHS:-12}
+      PAYMENTS_MODE: ${PAYMENTS_MODE:-mock}
+      INTOUCH_BASE_URL: ${INTOUCH_BASE_URL:-https://www.intouchpay.co.rw/api}
+      INTOUCH_USERNAME: ${INTOUCH_USERNAME:-}
+      INTOUCH_ACCOUNT_NO: ${INTOUCH_ACCOUNT_NO:-}
+      INTOUCH_PARTNER_PASSWORD: ${INTOUCH_PARTNER_PASSWORD:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      INTOUCH_CALLBACK_USERNAME: ${INTOUCH_CALLBACK_USERNAME:-}
+      INTOUCH_CALLBACK_PASSWORD: ${INTOUCH_CALLBACK_PASSWORD:-}
 
       # Trust X-Forwarded-For only from the reverse proxy. Widen this to `*`
       # when the container port is reachable only through the platform ingress.

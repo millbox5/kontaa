@@ -1,0 +1,414 @@
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from app import db
+from app.licensing.service import LicenceService
+from app.licensing.tokens import TokenSigner
+from app.payments import intouch
+from app.payments.intouch import InTouchPayClient
+from app.payments.pricing import PricingError, coupon_problem, quote
+from app.payments.service import PaymentError, PaymentService, add_months
+from app.settings import settings
+
+# ---------------------------------------------------------------- gateway
+
+
+def test_password_follows_the_documented_formula():
+    stamp = "20161231115242"
+    expected = hashlib.sha256(b"bob" + b"ACC1" + b"secret" + stamp.encode()).hexdigest()
+    assert intouch.request_password("bob", "ACC1", "secret", stamp) == expected
+
+
+def test_timestamp_is_utc_yyyymmddhhmmss():
+    when = datetime(2026, 10, 26, 9, 5, 7, tzinfo=timezone(timedelta(hours=2)))
+    assert intouch.timestamp(when) == "20261026070507"
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("0781234567", "250781234567"),
+        ("+250 788 123 456", "250788123456"),
+        ("250731234567", "250731234567"),
+        ("721234567", "250721234567"),
+    ],
+)
+def test_phone_numbers_are_normalised(raw, expected):
+    assert intouch.normalize_phone(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["", "0751234567", "078123", "250612345678", "abc"])
+def test_bad_phone_numbers_are_refused(raw):
+    with pytest.raises(ValueError):
+        intouch.normalize_phone(raw)
+
+
+def test_callback_parses_the_documented_and_flat_shapes():
+    documented = intouch.parse_callback(
+        {
+            "jsonpayload": {
+                "requesttransactionid": "4522233",
+                "transactionid": "6004994884",
+                "responsecode": "01",
+                "status": "Successfull",
+                "statusdesc": "Successfully Processed Transaction",
+                "referenceno": "312333883",
+            }
+        }
+    )
+    assert documented.succeeded
+    assert documented.request_txn_id == "4522233"
+    assert documented.reference == "312333883"
+
+    flat = intouch.parse_callback({"requesttransactionid": "9", "responsecode": "1005"})
+    assert not flat.succeeded and not flat.still_pending
+
+    with pytest.raises(ValueError):
+        intouch.parse_callback({"jsonpayload": {}})
+
+
+def test_request_payment_posts_the_documented_form():
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["form"] = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+        return httpx.Response(
+            200,
+            json={
+                "status": "Pending",
+                "requesttransactionid": "123",
+                "success": True,
+                "responsecode": "1000",
+                "transactionid": 1425,
+                "message": "Transaction Pending",
+            },
+        )
+
+    client = InTouchPayClient(
+        base_url="https://gateway.test/api",
+        username="bob",
+        account_no="ACC1",
+        partner_password="secret",
+        transport=httpx.MockTransport(handler),
+    )
+    now = datetime(2026, 10, 26, 7, 0, 0, tzinfo=timezone.utc)
+    result = client.request_payment(
+        amount=60000,
+        phone="250781234567",
+        request_txn_id="123",
+        callback_url="https://api.test/cb/tok",
+        now=now,
+    )
+    assert result.accepted and result.code == "1000"
+    assert result.provider_txn_id == "1425"
+    assert seen["url"] == "https://gateway.test/api/requestpayment/"
+    form = seen["form"]
+    assert form["username"] == "bob"
+    assert form["accountno"] == "ACC1"
+    assert form["amount"] == "60000"
+    assert form["timestamp"] == "20261026070000"
+    assert form["password"] == intouch.request_password("bob", "ACC1", "secret", "20261026070000")
+    assert form["mobilephone"] == form["mobilephoneno"] == "250781234567"
+    assert form["callbackurl"] == "https://api.test/cb/tok"
+    assert "secret" not in form.values()
+
+
+def test_request_payment_explains_payer_errors():
+    client = InTouchPayClient(
+        base_url="https://gateway.test/api",
+        username="u",
+        account_no="a",
+        partner_password="p",
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"success": False, "responsecode": "1002"})
+        ),
+    )
+    result = client.request_payment(
+        amount=1, phone="250781234567", request_txn_id="1", callback_url="x"
+    )
+    assert not result.accepted
+    assert "not registered" in result.message
+
+
+# ---------------------------------------------------------------- pricing
+
+
+def test_default_price_is_sixty_thousand_a_month(monkeypatch):
+    monkeypatch.setattr(settings, "plan_monthly_price_rwf", 60000)
+    assert quote(1).amount == 60000
+    assert quote(3).amount == 180000
+
+
+def test_coupon_takes_a_percentage_off(monkeypatch):
+    monkeypatch.setattr(settings, "plan_monthly_price_rwf", 60000)
+    priced = quote(3, {"id": "c", "code": "TERM20", "percent_off": Decimal("20")})
+    assert priced.subtotal == 180000
+    assert priced.discount == 36000
+    assert priced.amount == 144000
+    assert priced.coupon_code == "TERM20"
+    assert quote(1, {"percent_off": 100}).amount == 0
+    # Whole francs, rounded half up.
+    assert quote(1, {"percent_off": Decimal("12.5")}).discount == 7500
+
+
+def test_months_must_be_in_range(monkeypatch):
+    monkeypatch.setattr(settings, "plan_max_months", 12)
+    for bad in (0, 13, "x"):
+        with pytest.raises(PricingError):
+            quote(bad)
+
+
+def test_coupon_problems():
+    now = datetime(2026, 10, 26, tzinfo=timezone.utc)
+    good = {"active": 1, "used_count": 0, "max_uses": 5}
+    assert coupon_problem(good, now) is None
+    assert "exist" in coupon_problem(None, now)
+    assert "active" in coupon_problem({**good, "active": 0}, now)
+    assert "used up" in coupon_problem({**good, "used_count": 5}, now)
+    assert "expired" in coupon_problem({**good, "valid_until": now - timedelta(days=1)}, now)
+    assert "yet" in coupon_problem({**good, "valid_from": now + timedelta(days=1)}, now)
+
+
+def test_add_months_clamps_to_month_end():
+    assert add_months(datetime(2026, 1, 31), 1) == datetime(2026, 2, 28)
+    assert add_months(datetime(2026, 11, 15), 3) == datetime(2027, 2, 15)
+
+
+# ------------------------------------------------------------ integration
+
+
+def _mysql_available() -> bool:
+    try:
+        return db.ping()
+    except Exception:
+        return False
+
+
+SCHOOL = "__PYTEST_PAY__"
+
+
+@pytest.fixture
+def services():
+    db.ensure_schema()
+    licences = LicenceService(signer=TokenSigner(Ed25519PrivateKey.generate()))
+    payments = PaymentService(licences=licences, mode="mock")
+    yield licences, payments
+    with db.transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT licence_id FROM licences WHERE school_code=%s", (SCHOOL,))
+            ids = [row["licence_id"] for row in cur.fetchall()]
+            for table in (
+                "licence_sessions",
+                "licence_devices",
+                "licence_codes",
+                "licence_events",
+                "licence_token_jti",
+            ):
+                for licence_id in ids:
+                    cur.execute(f"DELETE FROM {table} WHERE licence_id=%s", (licence_id,))
+            cur.execute("DELETE FROM licences WHERE school_code=%s", (SCHOOL,))
+            cur.execute("DELETE FROM payments WHERE school_code=%s", (SCHOOL,))
+            cur.execute("DELETE FROM coupons WHERE code LIKE 'PYTEST%%'")
+
+
+def _checkout(payments: PaymentService, **extra):
+    args = dict(
+        school_code=SCHOOL,
+        school_name="Pytest School",
+        phone="0781234567",
+        months=1,
+        install_id="install-1",
+        device_fingerprint="fp-1",
+        machine_id="fp-1",
+        device_name="PC",
+        app_version="test",
+    )
+    args.update(extra)
+    return payments.checkout(**args)
+
+
+def _callback_token(payment_id: str) -> str:
+    """Tests cannot read the hashed token back, so plant a known one."""
+    token = "pytest-callback-token"
+    with db.transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE payments SET callback_hash=%s WHERE id=%s",
+                (hashlib.sha256(token.encode()).hexdigest(), payment_id),
+            )
+            cur.execute("SELECT request_txn_id FROM payments WHERE id=%s", (payment_id,))
+            return token, cur.fetchone()["request_txn_id"]
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_paid_callback_issues_a_licence_the_app_can_activate(services):
+    licences, payments = services
+    payments.create_coupon(code="pytest25", percent_off=25, max_uses=2, actor="pytest")
+
+    started = _checkout(payments, coupon_code="PYTEST25")
+    assert started["status"] == "pending"
+    assert started["amount"] == 45000
+    assert started["quote"]["discountPercent"] == 25
+    assert "activationCode" not in started
+
+    token, request_id = _callback_token(started["paymentId"])
+    body = {"jsonpayload": {"requesttransactionid": request_id, "responsecode": "01",
+                            "status": "Successfull", "transactionid": "T1",
+                            "referenceno": "R1"}}
+
+    with pytest.raises(PaymentError):
+        payments.handle_callback("wrong-token", body)
+    assert payments.status(started["paymentId"], started["pollToken"])["status"] == "pending"
+
+    reply = payments.handle_callback(token, body)
+    assert reply == {"message": "success", "success": True, "request_id": request_id}
+    # A repeated callback is harmless.
+    payments.handle_callback(token, body)
+
+    done = payments.status(started["paymentId"], started["pollToken"])
+    assert done["status"] == "paid" and done["fulfilled"]
+    code = done["activationCode"]
+
+    session = licences.activate(
+        code=code, fingerprint="fp-1", machine_id="fp-1", install_id="install-1",
+        app_version="test", ip="127.0.0.1",
+    )
+    assert session["accepted"] is True
+
+    coupon = [c for c in payments.list_coupons() if c["code"] == "PYTEST25"][0]
+    assert coupon["usedCount"] == 1
+
+    with pytest.raises(PaymentError):
+        payments.status(started["paymentId"], "not-the-poll-token")
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_renewal_extends_the_current_licence(services):
+    licences, payments = services
+    first = _checkout(payments)
+    payments.mock_approve(first["paymentId"])
+    code = payments.status(first["paymentId"], first["pollToken"])["activationCode"]
+    session = licences.activate(
+        code=code, fingerprint="fp-1", machine_id="fp-1", install_id="install-1",
+        app_version="test", ip="127.0.0.1",
+    )
+    licence_id = session["licence"]["licenceId"]
+    with db.connection() as conn:
+        before = db._aware(licences.store.get_licence(conn, licence_id)["expires_at"])
+
+    renewal = _checkout(payments, months=2, refresh_token=session["refreshToken"])
+    assert renewal["kind"] == "renewal"
+    payments.mock_approve(renewal["paymentId"])
+    state = payments.status(renewal["paymentId"], renewal["pollToken"])
+    assert state["status"] == "paid" and "activationCode" not in state
+
+    with db.connection() as conn:
+        after = db._aware(licences.store.get_licence(conn, licence_id)["expires_at"])
+    assert after == add_months(before, 2)
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_full_discount_needs_no_phone_prompt(services):
+    _, payments = services
+    payments.create_coupon(code="PYTEST-FREE", percent_off=100, actor="pytest")
+    started = _checkout(payments, coupon_code="pytest-free")
+    assert started["amount"] == 0
+    assert started["status"] == "paid"
+    assert started["activationCode"]
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_failed_payment_and_bad_coupon(services):
+    _, payments = services
+    with pytest.raises(PaymentError):
+        _checkout(payments, coupon_code="PYTEST-NOPE")
+    with pytest.raises(PaymentError):
+        _checkout(payments, phone="0751234567")
+
+    started = _checkout(payments)
+    token, request_id = _callback_token(started["paymentId"])
+    payments.handle_callback(
+        token, {"jsonpayload": {"requesttransactionid": request_id, "responsecode": "1005"}}
+    )
+    state = payments.status(started["paymentId"], started["pollToken"])
+    assert state["status"] == "failed"
+    assert "activationCode" not in state
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_live_mode_sends_the_request_to_the_gateway(services, monkeypatch):
+    licences, _ = services
+    monkeypatch.setattr(settings, "public_base_url", "https://api.example.rw")
+    sent: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update({k: v[0] for k, v in parse_qs(request.content.decode()).items()})
+        return httpx.Response(200, json={"success": True, "responsecode": "1000",
+                                         "transactionid": 77, "status": "Pending"})
+
+    payments = PaymentService(
+        licences=licences,
+        mode="live",
+        gateway=InTouchPayClient(
+            base_url="https://gateway.test/api", username="u", account_no="a",
+            partner_password="p", transport=httpx.MockTransport(handler),
+        ),
+    )
+    started = _checkout(payments)
+    assert started["status"] == "pending"
+    assert sent["amount"] == "60000"
+    assert sent["callbackurl"].startswith(
+        "https://api.example.rw/api/v1/payments/intouch/callback/"
+    )
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_callback_route_accepts_json_and_form_bodies(services, monkeypatch):
+    import json as _json
+
+    from fastapi.testclient import TestClient
+
+    from app.api import payments as payments_api
+    from app.main import app
+
+    licences, payments = services
+    monkeypatch.setattr(payments_api, "_payments", lambda: payments)
+    client = TestClient(app)
+
+    unknown = client.post(
+        "/api/v1/payments/intouch/callback/nope",
+        json={"jsonpayload": {"requesttransactionid": "000", "responsecode": "01"}},
+    )
+    assert unknown.status_code == 404
+
+    started = _checkout(payments)
+    token, request_id = _callback_token(started["paymentId"])
+    form = {"jsonpayload": _json.dumps({"requesttransactionid": request_id,
+                                        "responsecode": "01", "status": "Successfull"})}
+    reply = client.post(f"/api/v1/payments/intouch/callback/{token}", data=form)
+    assert reply.status_code == 200
+    assert reply.json()["success"] is True
+    assert payments.status(started["paymentId"], started["pollToken"])["status"] == "paid"
+
+
+def test_callback_basic_auth_is_enforced_when_configured(monkeypatch):
+    import base64
+
+    from app.api.payments import _callback_auth_ok
+
+    monkeypatch.setattr(settings, "intouch_callback_username", "intouch")
+    monkeypatch.setattr(settings, "intouch_callback_password", "s3cret")
+    good = "Basic " + base64.b64encode(b"intouch:s3cret").decode()
+    bad = "Basic " + base64.b64encode(b"intouch:nope").decode()
+    assert _callback_auth_ok(good)
+    assert not _callback_auth_ok(bad)
+    assert not _callback_auth_ok(None)

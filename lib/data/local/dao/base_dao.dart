@@ -102,6 +102,22 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     });
   }
 
+  /// Writes columns on this device only, without queuing anything.
+  ///
+  /// Used for values every device works out for itself from synced data (a
+  /// requisition's status follows from its approvals). Pushing them would let
+  /// a device with stale data overwrite the server's answer. `updated_at` is
+  /// left alone so the server's next copy still wins on pull.
+  Future<void> writeLocalOnly(
+    String id,
+    Map<String, Object?> values, {
+    DatabaseExecutor? executor,
+  }) async {
+    if (values.isEmpty) return;
+    final exec = executor ?? await db.database;
+    await exec.update(table, values, where: 'id = ?', whereArgs: [id]);
+  }
+
   /// Restores a soft-deleted record and queues the reversal.
   Future<void> restore(String id) async {
     final entity = await findById(id, includeDeleted: true);
@@ -275,8 +291,13 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     DatabaseExecutor? executor,
   }) async {
     final exec = executor ?? await db.database;
+    // A newer server may send fields this build has no column for. Writing
+    // them would fail the whole row, so keep only the columns we have.
+    final columns = await _columnsOf(exec);
     final payload = <String, Object?>{
-      ...row,
+      for (final entry in row.entries)
+        if (columns.isEmpty || columns.contains(entry.key))
+          entry.key: entry.value,
       'sync_state':
           (row['sync_state'] as String?) ?? SyncState.synced.storageKey,
     };
@@ -336,6 +357,19 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     }
   }
 
+  Set<String>? _columns;
+
+  Future<Set<String>> _columnsOf(DatabaseExecutor exec) async {
+    final cached = _columns;
+    if (cached != null) return cached;
+    try {
+      final info = await exec.rawQuery('PRAGMA table_info($table)');
+      return _columns = {for (final row in info) row['name'].toString()};
+    } on Object {
+      return const {};
+    }
+  }
+
   /// Swaps a local row onto the server's id without ever orphaning children.
   ///
   /// Child foreign keys are repointed first and the parent id last, inside one
@@ -378,6 +412,7 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     'requisitions': 'code',
     'stock_takes': 'code',
     'users': 'username',
+    'departments': 'code',
   };
 
   /// Child tables whose foreign keys point back at the parent, so a parent id
@@ -396,7 +431,16 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
       ('stock_takes', 'store_id'),
     ],
     'suppliers': [('items', 'supplier_id'), ('stock_movements', 'supplier_id')],
-    'requisitions': [('requisition_lines', 'requisition_id')],
+    'requisitions': [
+      ('requisition_lines', 'requisition_id'),
+      ('requisition_approvals', 'requisition_id'),
+      ('stock_movements', 'requisition_id'),
+    ],
+    'departments': [
+      ('items', 'department_id'),
+      ('requisitions', 'department_id'),
+      ('department_approvers', 'department_id'),
+    ],
     'stock_takes': [('stock_take_lines', 'stock_take_id')],
   };
 

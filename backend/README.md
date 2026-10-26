@@ -41,6 +41,37 @@ signing keys, code pepper and heartbeat policy.
 Wherever the Dart code already parses a JSON shape, this backend mirrors it
 exactly so the two ends keep working together without a coordinated release.
 
+## Licence payments (InTouchPay)
+
+Schools buy or renew their licence in the app with MTN MoMo or Airtel Money.
+The default price is 60,000 RWF a month (`PLAN_MONTHLY_PRICE_RWF`); coupons
+created in the admin panel's **Payments** page take a percentage off.
+
+1. The app calls `POST /api/v1/payments/checkout`. The server prices the order,
+   stores a pending payment and sends InTouchPay's `requestpayment` (a form POST
+   with `password = sha256(username + accountno + partnerpassword + timestamp)`).
+   The payer gets a USSD prompt.
+2. InTouchPay posts the result to
+   `PUBLIC_BASE_URL/api/v1/payments/intouch/callback/<secret>`. The secret is
+   random per payment and stored hashed; a callback is only trusted when it
+   names a payment this server created and carries that payment's secret.
+   Code `01` means paid.
+3. A paid payment issues a new licence (or extends the current one for a
+   renewal). The app polls `POST /api/v1/payments/<id>/status` and activates
+   the returned code through the normal signed-token path. Nothing to type.
+
+Going live:
+
+- Set `PAYMENTS_MODE=live`, `INTOUCH_USERNAME`, `INTOUCH_ACCOUNT_NO`,
+  `INTOUCH_PARTNER_PASSWORD` and `PUBLIC_BASE_URL` (https, reachable from
+  InTouchPay). Ask InTouch to allow-list the server's IP if they require it.
+- If InTouchPay is set up to send basic auth on callbacks, set
+  `INTOUCH_CALLBACK_USERNAME` / `INTOUCH_CALLBACK_PASSWORD`.
+- `PAYMENTS_MODE=mock` (the default) sends nothing to InTouchPay and lets the
+  app's test button approve payments, for development only.
+- If money arrived but a callback never did, use **Mark paid** on the admin
+  panel's Payments page with the statement reference.
+
 ## Development
 
 ```bash

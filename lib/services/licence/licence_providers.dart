@@ -10,6 +10,7 @@ import 'licence_codec.dart';
 import 'licence_evaluator.dart';
 import 'licence_service.dart';
 import 'offline_licence.dart';
+import 'payment_api.dart';
 import 'server_licence_api.dart';
 import 'server_licence_runtime.dart';
 import 'server_licence_token.dart';
@@ -52,6 +53,16 @@ final licenceSecureStorageProvider = Provider<LicenceSecretStore>((ref) {
 final serverLicenceApiProvider = Provider<ServerLicenceApi>((ref) {
   final config = ref.watch(appConfigProvider);
   return ServerLicenceApi(
+    client: DioClient(
+      config: config.copyWith(apiBaseUrlOverride: config.licenceApiBaseUrl),
+    ),
+  );
+});
+
+/// Licence payments, through the same licence server as activation.
+final paymentApiProvider = Provider<PaymentApi>((ref) {
+  final config = ref.watch(appConfigProvider);
+  return PaymentApi(
     client: DioClient(
       config: config.copyWith(apiBaseUrlOverride: config.licenceApiBaseUrl),
     ),

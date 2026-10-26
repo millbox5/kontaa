@@ -7,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../core/logging/app_logger.dart';
 import '../../domain/enums.dart';
+import '../../domain/models/model_utils.dart';
 import '../../domain/rbac/permissions.dart';
 import 'local_schema.dart';
 
@@ -23,7 +24,7 @@ class LocalDatabase {
   final String path;
   final bool logStatements;
 
-  static const int schemaVersion = 4;
+  static const int schemaVersion = 5;
 
   Database? _db;
   Future<Database>? _opening;
@@ -100,6 +101,7 @@ class LocalDatabase {
           },
           onUpgrade: (db, oldVersion, newVersion) async {
             await _migrate(db, from: oldVersion, to: newVersion);
+            if (oldVersion < 5) await _upgradeRolesToV5(db);
           },
           onOpen: (db) async {
             if (logStatements) {
@@ -168,6 +170,34 @@ class LocalDatabase {
     await batch.commit(noResult: true);
   }
 
+  /// Adds the roles and permission codes introduced in v5.
+  ///
+  /// Only the new codes are granted: anything an administrator removed from a
+  /// built-in role before stays removed.
+  static Future<void> _upgradeRolesToV5(Database db) async {
+    // Inserts the Normal Staff role; existing roles are left untouched.
+    await _seed(db);
+    final rows = await db.query('roles', where: 'is_system = 1');
+    for (final row in rows) {
+      final role = UserRoleCode.tryFromStorage(row['code']?.toString() ?? '');
+      if (role == null) continue;
+      final defaults = Permissions.defaultMatrix[role] ?? const <String>{};
+      final added = defaults.intersection(Permissions.addedInV5);
+      if (added.isEmpty) continue;
+      final current = <String>{...readStringList(row, 'permissions')};
+      // An empty list already falls back to the full built-in matrix.
+      if (current.isEmpty || current.containsAll(added)) continue;
+      await db.update(
+        'roles',
+        {
+          'permissions': _jsonList({...current, ...added}.toList()),
+        },
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+  }
+
   static String _roleDescription(UserRoleCode role) => switch (role) {
     UserRoleCode.superAdmin =>
       'Full access, including licence and sync administration.',
@@ -177,6 +207,8 @@ class LocalDatabase {
     UserRoleCode.departmentHead => 'Raises requisitions for a department.',
     UserRoleCode.auditor => 'Read-only access with report export.',
     UserRoleCode.viewer => 'Read-only access to stock and reports.',
+    UserRoleCode.normalStaff =>
+      'Raises requisitions and follows their own requests.',
   };
 
   static String _jsonList(List<String> values) {

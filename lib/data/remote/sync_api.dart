@@ -1,4 +1,5 @@
 import '../../core/config/constants.dart';
+import '../local/local_database.dart';
 import '../../core/config/env.dart';
 import '../../core/errors/exceptions.dart';
 import '../../core/network/dio_client.dart';
@@ -321,6 +322,8 @@ class SyncApi implements SyncTransport {
         'deviceLabel': deviceLabel,
         'schoolCode': schoolCode,
         'appVersion': AppConstants.appVersion,
+        // Tells the server which row shapes this build can store.
+        'schema': LocalDatabase.schemaVersion,
         'limit': limit,
         if (since != null && since.isNotEmpty) 'since': since,
         if (entities != null && entities.isNotEmpty)

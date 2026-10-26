@@ -71,7 +71,8 @@ function baseUrl(): string {
   return url;
 }
 
-async function call<T>(
+/** Calls the licensing authority with the shared admin token. */
+export async function call<T>(
   path: string,
   init: { method?: string; body?: unknown; actor?: string } = {},
 ): Promise<T> {

@@ -8,11 +8,19 @@ import 'base_dao.dart';
 /// no lines, or lines with no header, would break both the UI and the server's
 /// foreign keys.
 class RequisitionDao extends BaseDao<Requisition> {
-  RequisitionDao(super.db, super.outbox, {RequisitionLineDao? lineDao})
-    : lines = lineDao ?? RequisitionLineDao(db, outbox),
-      super(table: 'requisitions', syncPriority: 3);
+  RequisitionDao(
+    super.db,
+    super.outbox, {
+    RequisitionLineDao? lineDao,
+    RequisitionApprovalDao? approvalDao,
+  }) : lines = lineDao ?? RequisitionLineDao(db, outbox),
+       approvals = approvalDao ?? RequisitionApprovalDao(db, outbox),
+       super(table: 'requisitions', syncPriority: 3);
 
   final RequisitionLineDao lines;
+
+  /// One row per approver decision.
+  final RequisitionApprovalDao approvals;
 
   @override
   Requisition fromMap(Map<String, Object?> map) => Requisition.fromMap(map);
@@ -281,12 +289,16 @@ class RequisitionDao extends BaseDao<Requisition> {
     await saveWithLines(updated);
   }
 
-  /// Next free requisition number, e.g. `REQ-2026-0014`.
+  /// Next free requisition number, e.g. `REQ-2026-A3F9-0014`.
   ///
   /// The sequence is per calendar year so numbering restarts each January.
+  /// The middle part comes from this installation: staff raise requests on
+  /// many machines while offline, and two machines minting the same number
+  /// would make sync treat two different requests as one.
   Future<String> nextCode() async {
     final year = DateTime.now().year;
-    final prefix = 'REQ-$year-';
+    final device = await _deviceTag();
+    final prefix = device.isEmpty ? 'REQ-$year-' : 'REQ-$year-$device-';
     final result = await raw(
       'SELECT code FROM requisitions WHERE code LIKE ? ORDER BY code DESC LIMIT 1',
       ['$prefix%'],
@@ -297,6 +309,18 @@ class RequisitionDao extends BaseDao<Requisition> {
       next = (int.tryParse(digits) ?? 0) + 1;
     }
     return '$prefix${next.toString().padLeft(4, '0')}';
+  }
+
+  Future<String> _deviceTag() async {
+    try {
+      final rows = await raw('SELECT install_id FROM install LIMIT 1');
+      if (rows.isEmpty) return '';
+      final id = rows.single['install_id']?.toString() ?? '';
+      final clean = id.replaceAll(RegExp('[^A-Za-z0-9]'), '').toUpperCase();
+      return clean.length < 4 ? clean : clean.substring(0, 4);
+    } on Object {
+      return '';
+    }
   }
 }
 
@@ -328,5 +352,37 @@ class RequisitionLineDao extends BaseDao<RequisitionLine> {
     where: 'requisition_id = ?',
     whereArgs: [requisitionId],
     orderBy: 'created_at ASC',
+  );
+}
+
+/// Approver decisions on requisitions.
+class RequisitionApprovalDao extends BaseDao<RequisitionApproval> {
+  RequisitionApprovalDao(super.db, super.outbox)
+    : super(table: 'requisition_approvals', syncPriority: 4);
+
+  @override
+  RequisitionApproval fromMap(Map<String, Object?> map) =>
+      RequisitionApproval.fromMap(map);
+
+  @override
+  Map<String, Object?> toMap(RequisitionApproval entity) => entity.toMap();
+
+  Future<List<RequisitionApproval>> forRequisition(String requisitionId) =>
+      findAll(
+        where: 'requisition_id = ?',
+        whereArgs: [requisitionId],
+        orderBy: 'decided_at ASC',
+      );
+
+  /// Decisions with the approver's name, for the approval chain.
+  Future<List<Map<String, Object?>>> detailed(String requisitionId) => raw(
+    '''
+    SELECT a.*, IFNULL(u.full_name, '') AS approver_name
+    FROM requisition_approvals a
+    LEFT JOIN users u ON u.id = a.approver_id
+    WHERE a.requisition_id = ? AND a.deleted_at IS NULL
+    ORDER BY a.decided_at ASC
+    ''',
+    [requisitionId],
   );
 }

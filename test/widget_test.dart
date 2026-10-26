@@ -183,6 +183,7 @@ SyncEngine _testEngine(AppData data) => SyncEngine(
     stockTakes: data.stockTakes,
     roles: data.roles,
     users: data.users,
+    departments: data.departments,
   ),
   transport: _OfflineTransport(),
 );

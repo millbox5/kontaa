@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
+import 'package:intl/intl.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/core/utils/date_utils.dart';
 import 'package:kontaa/domain/enums.dart';
 import 'package:kontaa/domain/models/inventory.dart';
 import 'package:kontaa/domain/models/movement.dart';
@@ -56,126 +59,138 @@ final suppliersForMovementProvider = FutureProvider<List<Supplier>>((
   return data.suppliers.active();
 });
 
+/// Colour and icon for each movement type, used everywhere on this screen.
+class _TypeStyle {
+  const _TypeStyle(this.icon, this.colour, this.action);
+
+  final IconData icon;
+  final Color colour;
+
+  /// Verb shown on the quick action buttons.
+  final String action;
+}
+
+_TypeStyle _styleFor(MovementType type) => switch (type) {
+  MovementType.receipt => const _TypeStyle(
+    LucideIcons.packagePlus,
+    AppColors.success,
+    'Receive',
+  ),
+  MovementType.issue => const _TypeStyle(
+    LucideIcons.packageMinus,
+    AppColors.warning,
+    'Issue',
+  ),
+  MovementType.returnIn => const _TypeStyle(
+    LucideIcons.undo2,
+    AppColors.info,
+    'Return',
+  ),
+  MovementType.transfer => const _TypeStyle(
+    LucideIcons.arrowLeftRight,
+    AppColors.primary,
+    'Transfer',
+  ),
+  MovementType.disposal => const _TypeStyle(
+    LucideIcons.trash2,
+    AppColors.danger,
+    'Dispose',
+  ),
+  MovementType.adjustment => const _TypeStyle(
+    LucideIcons.scale,
+    AppColors.textSecondary,
+    'Adjust',
+  ),
+};
+
+/// Quantity with the sign it has on stock: `+12` in, `-5` out.
+int _signedQuantity(Map<String, Object?> row) {
+  final type = MovementType.fromStorage(row['type']?.toString() ?? '');
+  final raw = row['quantity'] is num
+      ? (row['quantity'] as num).toInt()
+      : int.tryParse(row['quantity']?.toString() ?? '') ?? 0;
+  if (type.allowsNegativeQuantity) return raw;
+  return raw.abs() * type.stockEffect;
+}
+
 class MovementsScreen extends ConsumerWidget {
   const MovementsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final movements = ref.watch(movementsProvider);
-    final filter = ref.watch(movementFilterProvider);
+    final canRecord = ref.watch(sessionProvider).can('stock.create');
 
     return Column(
       children: [
+        if (canRecord)
+          _QuickActions(onPick: (type) => _record(context, ref, type: type)),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: TextField(
-                  onChanged: (val) =>
-                      ref.read(movementSearchProvider.notifier).state = val,
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    prefixIcon: Icon(LucideIcons.search, size: 18),
-                    hintText: 'Search movements…',
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: DropdownButtonFormField<MovementType?>(
-                  initialValue: filter,
-                  isDense: true,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Filter'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: null,
-                      child: Text('All movements'),
-                    ),
-                    for (final type in MovementType.values)
-                      DropdownMenuItem(value: type, child: Text(type.label)),
-                  ],
-                  onChanged: (value) =>
-                      ref.read(movementFilterProvider.notifier).state = value,
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: () => _record(context, ref),
-                icon: const Icon(LucideIcons.plus),
-                label: const Text('Record'),
-              ),
-            ],
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: TextField(
+            onChanged: (val) =>
+                ref.read(movementSearchProvider.notifier).state = val,
+            decoration: const InputDecoration(
+              isDense: true,
+              prefixIcon: Icon(LucideIcons.search, size: 18),
+              hintText: 'Search by item, code or reference…',
+            ),
           ),
         ),
+        const _TypeFilterBar(),
         Expanded(
           child: AsyncPanel(
             value: movements,
             onRetry: () => ref.invalidate(movementsProvider),
-            builder: (rows) => rows.isEmpty
-                ? const EmptyState(
-                    illustration: Illustrations.movements,
-                    title: 'No movements yet',
-                    message:
-                        'Record a receipt when goods arrive, and an issue when '
-                        'they leave the store.',
-                  )
-                : ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      SectionCard(
-                        title:
-                            '${rows.length} movement'
-                            '${rows.length == 1 ? '' : 's'}',
-                        child: Column(
-                          children: [
-                            for (final row in rows)
-                              EntryRow(
-                                onTap: () => _openFlow(context, row),
-                                title:
-                                    '${_row(row, 'item_name') ?? 'Item'} '
-                                    '${_row(row, 'quantity') ?? ''} '
-                                    '${_unitLabel(row)}',
-                                subtitle:
-                                    '${MovementType.fromStorage(_row(row, 'type') ?? '').label} · '
-                                    '${formatStamp(_date(row['occurred_at']))}'
-                                    '${_row(row, 'user_name') != null ? ' · ${_row(row, 'user_name')}' : ''}',
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      _row(row, 'reference') ?? '',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(
-                                            color: AppColors.textSecondary,
-                                          ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    const Icon(
-                                      LucideIcons.chevronRight,
-                                      size: 16,
-                                      color: AppColors.textDisabled,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+            builder: (rows) {
+              if (rows.isEmpty) {
+                final filtered =
+                    ref.read(movementFilterProvider) != null ||
+                    ref.read(movementSearchProvider).trim().isNotEmpty;
+                return EmptyState(
+                  illustration: Illustrations.movements,
+                  title: filtered
+                      ? 'No matching movements'
+                      : 'No movements yet',
+                  message: filtered
+                      ? 'Try a different search or type.'
+                      : 'Record a receipt when goods arrive, and an issue '
+                            'when they leave the store.',
+                );
+              }
+              return _MovementList(
+                rows: rows,
+                onOpen: (row) => _open(context, ref, row, canRecord),
+              );
+            },
           ),
         ),
       ],
     );
   }
 
-  Future<void> _record(BuildContext context, WidgetRef ref) async {
+  Future<void> _open(
+    BuildContext context,
+    WidgetRef ref,
+    Map<String, Object?> row,
+    bool canRecord,
+  ) async {
+    final again = await _openFlow(context, row, canRecord: canRecord);
+    if (again == null || !context.mounted) return;
+    await _record(
+      context,
+      ref,
+      type: again,
+      itemId: row['item_id']?.toString(),
+    );
+  }
+
+  Future<void> _record(
+    BuildContext context,
+    WidgetRef ref, {
+    MovementType type = MovementType.receipt,
+    String? itemId,
+  }) async {
     if (!ensureLicenceWritable(context, ref)) return;
     final data = await ref.read(appDataProvider.future);
 
@@ -210,6 +225,8 @@ class MovementsScreen extends ConsumerWidget {
         items: items,
         suppliers: suppliers,
         stockMap: stockMap,
+        initialType: type,
+        initialItemId: itemId,
       ),
     );
     if (draft == null || !context.mounted) return;
@@ -269,6 +286,399 @@ class MovementsScreen extends ConsumerWidget {
       value is String ? DateTime.tryParse(value) : null;
 }
 
+/// One big button per movement type, so recording takes a single tap.
+class _QuickActions extends StatelessWidget {
+  const _QuickActions({required this.onPick});
+
+  final ValueChanged<MovementType> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 8.0;
+          final count = _recordableTypes.length;
+          // Fit all buttons on one row when there is room, else scroll.
+          final width = ((constraints.maxWidth - gap * (count - 1)) / count)
+              .clamp(84.0, 160.0);
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (index, type) in _recordableTypes.indexed) ...[
+                  if (index > 0) const SizedBox(width: gap),
+                  SizedBox(
+                    width: width,
+                    child: _QuickActionButton(
+                      type: type,
+                      onTap: () => onPick(type),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _QuickActionButton extends StatelessWidget {
+  const _QuickActionButton({required this.type, required this.onTap});
+
+  final MovementType type;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = _styleFor(type);
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: type.description,
+      child: Material(
+        color: style.colour.withValues(alpha: 0.08),
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: style.colour, width: 3)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(style.icon, size: 22, color: style.colour),
+                const SizedBox(height: 6),
+                Text(
+                  style.action,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: style.colour,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Type filter as coloured chips instead of a dropdown.
+class _TypeFilterBar extends ConsumerWidget {
+  const _TypeFilterBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(movementFilterProvider);
+    void pick(MovementType? type) =>
+        ref.read(movementFilterProvider.notifier).state = type;
+
+    return SizedBox(
+      height: 52,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        children: [
+          FilterChip(
+            label: const Text('All'),
+            selected: selected == null,
+            onSelected: (_) => pick(null),
+          ),
+          for (final type in MovementType.values) ...[
+            const SizedBox(width: 8),
+            FilterChip(
+              avatar: Icon(
+                _styleFor(type).icon,
+                size: 16,
+                color: _styleFor(type).colour,
+              ),
+              label: Text(type.label),
+              selected: selected == type,
+              showCheckmark: false,
+              selectedColor: _styleFor(type).colour.withValues(alpha: 0.16),
+              onSelected: (_) => pick(selected == type ? null : type),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Summary tiles plus the movements grouped by day.
+class _MovementList extends StatelessWidget {
+  const _MovementList({required this.rows, required this.onOpen});
+
+  final List<Map<String, Object?>> rows;
+  final ValueChanged<Map<String, Object?>> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    var incoming = 0;
+    var outgoing = 0;
+    var today = 0;
+    final groups = <DateTime, List<Map<String, Object?>>>{};
+    for (final row in rows) {
+      final signed = _signedQuantity(row);
+      if (signed >= 0) {
+        incoming++;
+      } else {
+        outgoing++;
+      }
+      final at = MovementsScreen._date(row['occurred_at'])?.toLocal();
+      final day = at == null ? DateTime(0) : startOfDay(at);
+      if (isSameDay(day, now)) today++;
+      groups.putIfAbsent(day, () => []).add(row);
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _SummaryTile(
+                label: 'Today',
+                value: today,
+                icon: LucideIcons.calendarClock,
+                colour: AppColors.primary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _SummaryTile(
+                label: 'In',
+                value: incoming,
+                icon: LucideIcons.arrowDownToLine,
+                colour: AppColors.success,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _SummaryTile(
+                label: 'Out',
+                value: outgoing,
+                icon: LucideIcons.arrowUpFromLine,
+                colour: AppColors.warning,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        for (final entry in groups.entries) ...[
+          _DayHeader(day: entry.key, count: entry.value.length),
+          for (final row in entry.value)
+            _MovementCard(row: row, onTap: () => onOpen(row)),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+}
+
+class _SummaryTile extends StatelessWidget {
+  const _SummaryTile({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.colour,
+  });
+
+  final String label;
+  final int value;
+  final IconData icon;
+  final Color colour;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(left: BorderSide(color: colour, width: 3)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: colour),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$value',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  label,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayHeader extends StatelessWidget {
+  const _DayHeader({required this.day, required this.count});
+
+  final DateTime day;
+  final int count;
+
+  String _label() {
+    if (day.year == 0) return 'Unknown date';
+    final now = DateTime.now();
+    if (isSameDay(day, now)) return 'Today';
+    if (isSameDay(day, now.subtract(const Duration(days: 1)))) {
+      return 'Yesterday';
+    }
+    return DateFormat(
+      isSameYear(day, now) ? 'EEEE d MMMM' : 'EEEE d MMMM y',
+    ).format(day);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+      child: Row(
+        children: [
+          Text(
+            _label().toUpperCase(),
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Divider(color: AppColors.border.withValues(alpha: 0.5)),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '$count',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: AppColors.textDisabled,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MovementCard extends StatelessWidget {
+  const _MovementCard({required this.row, required this.onTap});
+
+  final Map<String, Object?> row;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final type = MovementType.fromStorage(row['type']?.toString() ?? '');
+    final style = _styleFor(type);
+    final signed = _signedQuantity(row);
+    final quantityColour = signed >= 0 ? AppColors.success : AppColors.danger;
+    final at = MovementsScreen._date(row['occurred_at'])?.toLocal();
+    final time = at == null ? '' : DateFormat('HH:mm').format(at);
+    final user = MovementsScreen._row(row, 'user_name');
+    final reference = MovementsScreen._row(row, 'reference') ?? '';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: AppColors.surface,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  color: style.colour.withValues(alpha: 0.12),
+                  child: Icon(style.icon, size: 20, color: style.colour),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        MovementsScreen._row(row, 'item_name') ?? 'Item',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          type.label,
+                          if (time.isNotEmpty) time,
+                          if (user != null && user.isNotEmpty) user,
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${signed >= 0 ? '+' : '−'}${signed.abs()} '
+                      '${MovementsScreen._unitLabel(row)}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: quantityColour,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (reference.isNotEmpty)
+                      Text(
+                        reference,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: AppColors.textDisabled,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MovementDraft {
   const _MovementDraft({
     required this.type,
@@ -292,11 +702,17 @@ class _MovementSheet extends StatefulWidget {
     required this.items,
     required this.suppliers,
     required this.stockMap,
+    this.initialType = MovementType.receipt,
+    this.initialItemId,
   });
 
   final List<Item> items;
   final List<Supplier> suppliers;
   final Map<String, int> stockMap;
+  final MovementType initialType;
+
+  /// Item to preselect, e.g. when recording again from a movement.
+  final String? initialItemId;
 
   @override
   State<_MovementSheet> createState() => _MovementSheetState();
@@ -306,15 +722,31 @@ class _MovementSheetState extends State<_MovementSheet> {
   final _quantity = TextEditingController(text: '1');
   final _cost = TextEditingController(text: '0');
   final _note = TextEditingController();
-  MovementType _type = MovementType.receipt;
-  late String _itemId = widget.items.first.id;
-  late String? _supplierId = widget.items.first.supplierId;
+  late MovementType _type = widget.initialType;
+  late String _itemId = widget.items
+      .firstWhere(
+        (i) => i.id == widget.initialItemId,
+        orElse: () => widget.items.first,
+      )
+      .id;
+  late String? _supplierId = widget.items
+      .firstWhere((i) => i.id == _itemId)
+      .supplierId;
   String? _error;
 
   /// Whether a supplier is relevant for the movement being recorded: goods
   /// coming in are usually bought from someone.
   bool get _showsSupplier =>
       _type == MovementType.receipt || _type == MovementType.returnIn;
+
+  void _step(int delta) {
+    final current = int.tryParse(_quantity.text.trim()) ?? 0;
+    final next = (current + delta).clamp(1, 1 << 31);
+    setState(() {
+      _quantity.text = '$next';
+      _error = null;
+    });
+  }
 
   @override
   void dispose() {
@@ -346,7 +778,25 @@ class _MovementSheetState extends State<_MovementSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Record a movement', style: theme.textTheme.titleLarge),
+          Row(
+            children: [
+              Icon(_styleFor(_type).icon, color: _styleFor(_type).colour),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Record ${_type.label.toLowerCase()}',
+                  style: theme.textTheme.titleLarge,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _type.description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
           const SizedBox(height: 16),
           Flexible(
             child: SingleChildScrollView(
@@ -354,20 +804,38 @@ class _MovementSheetState extends State<_MovementSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  DropdownButtonFormField<MovementType>(
-                    initialValue: _type,
-                    decoration: const InputDecoration(labelText: 'Type'),
-                    items: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
                       for (final type in _recordableTypes)
-                        DropdownMenuItem(value: type, child: Text(type.label)),
+                        ChoiceChip(
+                          avatar: Icon(
+                            _styleFor(type).icon,
+                            size: 16,
+                            color: _styleFor(type).colour,
+                          ),
+                          label: Text(type.label),
+                          selected: _type == type,
+                          showCheckmark: false,
+                          selectedColor: _styleFor(
+                            type,
+                          ).colour.withValues(alpha: 0.16),
+                          onSelected: (_) => setState(() {
+                            _type = type;
+                            _error = null;
+                          }),
+                        ),
                     ],
-                    onChanged: (value) =>
-                        setState(() => _type = value ?? _type),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: _itemId,
-                    decoration: const InputDecoration(labelText: 'Item'),
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Item',
+                      prefixIcon: Icon(LucideIcons.package, size: 18),
+                    ),
                     items: [
                       for (final item in widget.items)
                         DropdownMenuItem(
@@ -425,10 +893,32 @@ class _MovementSheetState extends State<_MovementSheet> {
                     ),
                   ],
                   const SizedBox(height: 12),
-                  TextField(
-                    controller: _quantity,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Quantity'),
+                  Row(
+                    children: [
+                      IconButton.outlined(
+                        tooltip: 'Less',
+                        onPressed: () => _step(-1),
+                        icon: const Icon(LucideIcons.minus, size: 18),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _quantity,
+                          keyboardType: TextInputType.number,
+                          textAlign: TextAlign.center,
+                          decoration: InputDecoration(
+                            labelText: 'Quantity',
+                            suffixText: selectedItem.unit.label,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.outlined(
+                        tooltip: 'More',
+                        onPressed: () => _step(1),
+                        icon: const Icon(LucideIcons.plus, size: 18),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   if (_type == MovementType.receipt)
@@ -500,7 +990,10 @@ class _MovementSheetState extends State<_MovementSheet> {
                       ),
                     );
                   },
-                  child: const Text('Record'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _styleFor(_type).colour,
+                  ),
+                  child: Text('Record ${_type.label.toLowerCase()}'),
                 ),
               ),
             ],
@@ -515,20 +1008,27 @@ class _MovementSheetState extends State<_MovementSheet> {
 // Movement flow (tap a movement to see where the goods went)
 // ---------------------------------------------------------------------------
 
-Future<void> _openFlow(BuildContext context, Map<String, Object?> row) {
-  return showModalBottomSheet<void>(
+/// Shows a movement; resolves to a type when the user asks to record the
+/// same item again.
+Future<MovementType?> _openFlow(
+  BuildContext context,
+  Map<String, Object?> row, {
+  required bool canRecord,
+}) {
+  return showModalBottomSheet<MovementType>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (context) => _MovementFlowSheet(row: row),
+    builder: (context) => _MovementFlowSheet(row: row, canRecord: canRecord),
   );
 }
 
 class _MovementFlowSheet extends StatelessWidget {
-  const _MovementFlowSheet({required this.row});
+  const _MovementFlowSheet({required this.row, required this.canRecord});
 
   final Map<String, Object?> row;
+  final bool canRecord;
 
   String? _text(String key) => row[key]?.toString();
 
@@ -605,9 +1105,63 @@ class _MovementFlowSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
+          if (canRecord && (row['item_id']?.toString().isNotEmpty ?? false))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  for (final (index, next) in const [
+                    MovementType.receipt,
+                    MovementType.issue,
+                    MovementType.returnIn,
+                  ].indexed) ...[
+                    if (index > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _styleFor(next).colour,
+                          side: BorderSide(
+                            color: _styleFor(
+                              next,
+                            ).colour.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        onPressed: () => Navigator.of(context).pop(next),
+                        icon: Icon(_styleFor(next).icon, size: 16),
+                        label: Text(
+                          _styleFor(next).action,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          Row(
+            children: [
+              if (reference.isNotEmpty) ...[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: reference));
+                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                        SnackBar(content: Text('Copied $reference')),
+                      );
+                    },
+                    icon: const Icon(LucideIcons.copy, size: 16),
+                    label: const Text('Copy ref'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Close'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -623,7 +1177,7 @@ class _TypePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colour = incoming ? AppColors.success : AppColors.warning;
+    final colour = _styleFor(type).colour;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(

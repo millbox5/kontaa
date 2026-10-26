@@ -88,6 +88,7 @@ class Item extends SyncableEntity {
     this.description = '',
     this.barcode,
     this.supplierId,
+    this.departmentId,
     this.reorderLevel = 0,
     this.reorderQuantity = 0,
     this.unitCost = 0,
@@ -102,6 +103,9 @@ class Item extends SyncableEntity {
 
   /// The supplier this item is usually bought from; pre-fills receipts.
   final String? supplierId;
+
+  /// The department that owns the item and approves requests for it.
+  final String? departmentId;
   final ItemUnit unit;
 
   /// Quantity at or below which the item is flagged for reordering.
@@ -122,6 +126,7 @@ class Item extends SyncableEntity {
     description: readString(map, 'description'),
     barcode: readStringOrNull(map, 'barcode'),
     supplierId: readStringOrNull(map, 'supplier_id'),
+    departmentId: readStringOrNull(map, 'department_id'),
     unit: ItemUnit.fromStorage(readString(map, 'unit')),
     reorderLevel: readInt(map, 'reorder_level'),
     reorderQuantity: readInt(map, 'reorder_quantity'),
@@ -142,6 +147,7 @@ class Item extends SyncableEntity {
     'description': description,
     'barcode': barcode,
     'supplier_id': supplierId,
+    'department_id': departmentId,
     'unit': unit.storageKey,
     'reorder_level': reorderLevel,
     'reorder_quantity': reorderQuantity,
@@ -156,6 +162,7 @@ class Item extends SyncableEntity {
     String? description,
     String? barcode,
     String? supplierId,
+    String? departmentId,
     ItemUnit? unit,
     int? reorderLevel,
     int? reorderQuantity,
@@ -173,6 +180,7 @@ class Item extends SyncableEntity {
     description: description ?? this.description,
     barcode: barcode ?? this.barcode,
     supplierId: supplierId ?? this.supplierId,
+    departmentId: departmentId ?? this.departmentId,
     unit: unit ?? this.unit,
     reorderLevel: reorderLevel ?? this.reorderLevel,
     reorderQuantity: reorderQuantity ?? this.reorderQuantity,

@@ -2,6 +2,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../domain/models/inventory.dart';
 import 'dao/audit_dao.dart';
+import 'dao/department_dao.dart';
 import 'dao/inventory_dao.dart';
 import 'dao/licence_dao.dart';
 import 'dao/movement_dao.dart';
@@ -39,6 +40,7 @@ class AppData {
   late final AuditDao audit = AuditDao(db);
   late final LicenceDao licences = LicenceDao(db);
   late final SyncDao sync = SyncDao(db);
+  late final DepartmentDao departments = DepartmentDao(db, outbox);
 
   /// Opens the on-disk database and returns a ready-to-use graph.
   static Future<AppData> open() async {

@@ -35,6 +35,7 @@ class PermissionModule {
   static const sync = PermissionModule('sync', 'Synchronisation');
   static const licence = PermissionModule('licence', 'Licence');
   static const audit = PermissionModule('audit', 'Audit Trail');
+  static const departments = PermissionModule('departments', 'Departments');
 
   static const List<PermissionModule> all = [
     dashboard,
@@ -48,6 +49,7 @@ class PermissionModule {
     sync,
     licence,
     audit,
+    departments,
   ];
 }
 
@@ -153,6 +155,23 @@ class Permissions {
     'Issue stock against a requisition',
   );
 
+  static const Permission overrideRequisitions = Permission(
+    'requisitions',
+    'override',
+    'Approve or reject any requisition, whoever its approvers are',
+  );
+  static const Permission bypassRequisitions = Permission(
+    'requisitions',
+    'bypass',
+    'Issue stock against a requisition that is not yet approved',
+  );
+
+  static const Permission manageDepartments = Permission(
+    'departments',
+    'manage',
+    'Create departments and assign their approvers',
+  );
+
   static const Permission viewReports = Permission(
     'reports',
     'view',
@@ -178,6 +197,11 @@ class Permissions {
     'users',
     'roles',
     'Assign roles and edit permissions',
+  );
+  static const Permission manageSessions = Permission(
+    'users',
+    'sessions',
+    'See where people are signed in and sign them out',
   );
 
   static const Permission viewSettings = Permission(
@@ -246,13 +270,31 @@ class Permissions {
       editRequisitions,
       approveRequisitions,
       fulfilRequisitions,
+      overrideRequisitions,
+      bypassRequisitions,
     ],
     PermissionModule.reports: [viewReports, exportReports],
-    PermissionModule.users: [viewUsers, manageUsers, manageRoles],
+    PermissionModule.users: [
+      viewUsers,
+      manageUsers,
+      manageRoles,
+      manageSessions,
+    ],
     PermissionModule.settings: [viewSettings, editSettings],
     PermissionModule.sync: [viewSync, runSync, resolveSyncConflicts],
     PermissionModule.licence: [viewLicence, activateLicence],
     PermissionModule.audit: [viewAudit],
+    PermissionModule.departments: [manageDepartments],
+  };
+
+  /// Codes added in local schema v5. Existing installations grant these to
+  /// the built-in roles on upgrade, without restoring anything an
+  /// administrator deliberately removed from a role before.
+  static const Set<String> addedInV5 = {
+    'requisitions.override',
+    'requisitions.bypass',
+    'departments.manage',
+    'users.sessions',
   };
 
   /// Flat list of every permission code.
@@ -296,11 +338,15 @@ class Permissions {
       'requisitions.edit',
       'requisitions.approve',
       'requisitions.fulfil',
+      'requisitions.override',
+      'requisitions.bypass',
       'reports.view',
       'reports.export',
       'users.view',
       'users.manage',
       'users.roles',
+      'users.sessions',
+      'departments.manage',
       'settings.view',
       'settings.edit',
       'sync.view',
@@ -332,11 +378,15 @@ class Permissions {
       'requisitions.edit',
       'requisitions.approve',
       'requisitions.fulfil',
+      'requisitions.override',
+      'requisitions.bypass',
       'reports.view',
       'reports.export',
       'users.view',
       'users.manage',
       'users.roles',
+      'users.sessions',
+      'departments.manage',
       'settings.view',
       'settings.edit',
       'sync.view',
@@ -401,6 +451,10 @@ class Permissions {
       'stock.view',
       'reports.view',
     },
+
+    // Teachers and other staff: they ask for items and follow their own
+    // requests, nothing more. No stock levels, costs, or approvals.
+    UserRoleCode.normalStaff: {'requisitions.create', 'requisitions.edit'},
   };
 
   /// Whether the built-in role grants [code].

@@ -11,6 +11,7 @@ import 'package:kontaa/features/common/illustration.dart';
 import 'package:kontaa/features/common/loaders.dart';
 import 'package:kontaa/features/common/skeleton.dart';
 import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/inventory/default_categories.dart';
 import 'package:kontaa/features/inventory/import/import_page.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
@@ -710,7 +711,9 @@ Future<void> _addItem(
       final choice = await showConfirmSheet(
         ctx,
         title: 'No categories yet',
-        message: 'Add a category first, then add the item.',
+        message:
+            'Pick from common school categories or add your own, '
+            'then add the item.',
         confirmLabel: 'Add category',
       );
       if (!ctx.mounted) return;
@@ -1662,6 +1665,82 @@ class _CategoryManagerSheetState extends ConsumerState<_CategoryManagerSheet> {
     }
   }
 
+  /// Adds ready-made school categories in one go.
+  Future<void> _addDefaults(List<DefaultCategory> picks) async {
+    if (picks.isEmpty) return;
+    if (!ensureLicenceWritable(context, ref)) return;
+    await withBusyOverlay(context, () async {
+      final data = await ref.read(appDataProvider.future);
+      for (final pick in picks) {
+        final now = DateTime.now().toUtc();
+        await data.categories.save(
+          Category(
+            id: data.newId(),
+            code: await data.categories.nextCode(),
+            name: pick.name,
+            description: pick.description,
+            iconName: pick.iconName,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+      }
+    }, message: picks.length == 1 ? 'Adding category…' : 'Adding categories…');
+    if (mounted) {
+      ref.read(syncCoordinatorProvider).triggerAutoSync();
+      _refresh();
+    }
+  }
+
+  Widget _suggestions(ThemeData theme, List<DefaultCategory> missing) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Common school categories',
+                  style: theme.textTheme.labelLarge,
+                ),
+              ),
+              TextButton(
+                onPressed: () => _addDefaults(missing),
+                child: Text(
+                  missing.length == defaultCategories.length
+                      ? 'Add all'
+                      : 'Add remaining',
+                ),
+              ),
+            ],
+          ),
+          Text(
+            'Tap one to add it.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final pick in missing)
+                ActionChip(
+                  avatar: Icon(categoryIcon(pick.iconName), size: 16),
+                  label: Text(pick.name),
+                  tooltip: pick.description,
+                  onPressed: () => _addDefaults([pick]),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _rename(String id, String current) async {
     final values = await showFormDialog(
       context,
@@ -1761,6 +1840,22 @@ class _CategoryManagerSheetState extends ConsumerState<_CategoryManagerSheet> {
                   );
                 }
                 final rows = snapshot.data ?? const [];
+                final taken = {
+                  for (final row in rows)
+                    (row['name']?.toString() ?? '').trim().toLowerCase(),
+                };
+                final missing = canCreate
+                    ? [
+                        for (final pick in defaultCategories)
+                          if (!taken.contains(pick.name.toLowerCase())) pick,
+                      ]
+                    : const <DefaultCategory>[];
+                final suggestions = missing.isEmpty
+                    ? null
+                    : _suggestions(theme, missing);
+                if (rows.isEmpty && suggestions != null) {
+                  return SingleChildScrollView(child: suggestions);
+                }
                 if (rows.isEmpty) {
                   return const Padding(
                     padding: EdgeInsets.symmetric(vertical: 32),
@@ -1775,11 +1870,15 @@ class _CategoryManagerSheetState extends ConsumerState<_CategoryManagerSheet> {
                 return ListView(
                   shrinkWrap: true,
                   children: [
+                    ?suggestions,
                     for (final row in rows)
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(LucideIcons.layers, size: 20),
+                        leading: Icon(
+                          categoryIcon(row['icon_name']?.toString()),
+                          size: 20,
+                        ),
                         title: Text(row['name']?.toString() ?? ''),
                         subtitle: Text(
                           '${row['code']} · '

@@ -28,6 +28,7 @@ final syncEngineProvider = FutureProvider<SyncEngine>((ref) async {
       stockTakes: data.stockTakes,
       roles: data.roles,
       users: data.users,
+      departments: data.departments,
     ),
     transport: await ref.read(_syncTransportProvider.future),
   );

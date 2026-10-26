@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'base_entity.dart';
 import 'model_utils.dart';
 import '../enums.dart';
@@ -26,6 +28,14 @@ class Requisition extends SyncableEntity {
     this.fulfilledAt,
     this.fulfilledBy,
     this.lines = const [],
+    this.departmentId,
+    this.approverIds = const [],
+    this.approvalsRequired = 0,
+    this.readyAt,
+    this.overrideBy,
+    this.overrideReason = '',
+    this.issuedWithoutApproval = false,
+    this.stockFlag = '',
   });
 
   final String code;
@@ -41,6 +51,31 @@ class Requisition extends SyncableEntity {
   final DateTime? fulfilledAt;
   final String? fulfilledBy;
   final List<RequisitionLine> lines;
+
+  /// The department whose approvers sign this request.
+  final String? departmentId;
+
+  /// Who must sign, copied from the department when the request was
+  /// submitted. Later changes to the department do not move the goalposts.
+  final List<String> approverIds;
+
+  /// Signatures needed. Zero with no [approverIds] means the request follows
+  /// the old single-approver flow.
+  final int approvalsRequired;
+
+  /// When the last needed signature landed.
+  final DateTime? readyAt;
+  final String? overrideBy;
+  final String overrideReason;
+
+  /// Stock was issued before the approvals were complete.
+  final bool issuedWithoutApproval;
+
+  /// Set by the server when issuing pushed the store below zero.
+  final String stockFlag;
+
+  /// Whether this request goes through department approvers.
+  bool get usesApprovalChain => approverIds.isNotEmpty;
 
   int get totalRequested =>
       lines.fold(0, (sum, line) => sum + line.quantityRequested);
@@ -77,6 +112,14 @@ class Requisition extends SyncableEntity {
     fulfilledAt: readDateTimeOrNull(map, 'fulfilled_at'),
     fulfilledBy: readStringOrNull(map, 'fulfilled_by'),
     lines: lines,
+    departmentId: readStringOrNull(map, 'department_id'),
+    approverIds: readStringList(map, 'approver_ids'),
+    approvalsRequired: readInt(map, 'approvals_required'),
+    readyAt: readDateTimeOrNull(map, 'ready_at'),
+    overrideBy: readStringOrNull(map, 'override_by'),
+    overrideReason: readString(map, 'override_reason'),
+    issuedWithoutApproval: readBool(map, 'issued_without_approval'),
+    stockFlag: readString(map, 'stock_flag'),
     createdAt: readDateTime(map, 'created_at'),
     updatedAt: readDateTime(map, 'updated_at'),
     deletedAt: readDateTimeOrNull(map, 'deleted_at'),
@@ -98,6 +141,14 @@ class Requisition extends SyncableEntity {
     'rejection_reason': rejectionReason,
     'fulfilled_at': encodeDateTimeOrNull(fulfilledAt),
     'fulfilled_by': fulfilledBy,
+    'department_id': departmentId,
+    'approver_ids': jsonEncode(approverIds),
+    'approvals_required': approvalsRequired,
+    'ready_at': encodeDateTimeOrNull(readyAt),
+    'override_by': overrideBy,
+    'override_reason': overrideReason,
+    'issued_without_approval': issuedWithoutApproval ? 1 : 0,
+    'stock_flag': stockFlag,
   };
 
   Requisition copyWith({
@@ -114,6 +165,14 @@ class Requisition extends SyncableEntity {
     DateTime? fulfilledAt,
     String? fulfilledBy,
     List<RequisitionLine>? lines,
+    String? departmentId,
+    List<String>? approverIds,
+    int? approvalsRequired,
+    DateTime? readyAt,
+    String? overrideBy,
+    String? overrideReason,
+    bool? issuedWithoutApproval,
+    String? stockFlag,
     DateTime? updatedAt,
     DateTime? deletedAt,
     SyncState? syncState,
@@ -133,6 +192,14 @@ class Requisition extends SyncableEntity {
     fulfilledAt: fulfilledAt ?? this.fulfilledAt,
     fulfilledBy: fulfilledBy ?? this.fulfilledBy,
     lines: lines ?? this.lines,
+    departmentId: departmentId ?? this.departmentId,
+    approverIds: approverIds ?? this.approverIds,
+    approvalsRequired: approvalsRequired ?? this.approvalsRequired,
+    readyAt: readyAt ?? this.readyAt,
+    overrideBy: overrideBy ?? this.overrideBy,
+    overrideReason: overrideReason ?? this.overrideReason,
+    issuedWithoutApproval: issuedWithoutApproval ?? this.issuedWithoutApproval,
+    stockFlag: stockFlag ?? this.stockFlag,
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt ?? this.deletedAt,
@@ -221,4 +288,78 @@ class RequisitionLine extends SyncableEntity {
     syncState: syncState ?? this.syncState,
     remoteId: remoteId ?? this.remoteId,
   );
+}
+
+/// One approver's decision on a [Requisition].
+///
+/// Each approver only ever writes their own row, so approvals made on
+/// different machines while offline never overwrite each other.
+class RequisitionApproval extends SyncableEntity {
+  const RequisitionApproval({
+    required super.id,
+    required this.requisitionId,
+    required this.approverId,
+    required this.decision,
+    required this.decidedAt,
+    required super.createdAt,
+    required super.updatedAt,
+    super.deletedAt,
+    super.syncState,
+    super.remoteId,
+    this.comment = '',
+    this.lineQuantities = const {},
+    this.superseded = false,
+  });
+
+  /// One decision per person per requisition. The same approver deciding on
+  /// two machines writes the same row, which is safe.
+  static String idFor(String requisitionId, String approverId) =>
+      'apr_${requisitionId}_$approverId';
+
+  final String requisitionId;
+  final String approverId;
+  final ApprovalDecision decision;
+  final DateTime decidedAt;
+
+  /// Required when rejecting.
+  final String comment;
+
+  /// Quantities this approver agreed to, by line id. A line left out is
+  /// approved in full.
+  final Map<String, int> lineQuantities;
+
+  /// The decision arrived after the requisition was already closed. Kept for
+  /// the audit trail, ignored when working out the status.
+  final bool superseded;
+
+  factory RequisitionApproval.fromMap(Map<String, Object?> map) =>
+      RequisitionApproval(
+        id: readString(map, 'id'),
+        requisitionId: readString(map, 'requisition_id'),
+        approverId: readString(map, 'approver_id'),
+        decision: ApprovalDecision.fromStorage(readString(map, 'decision')),
+        decidedAt: readDateTime(map, 'decided_at'),
+        comment: readString(map, 'comment'),
+        lineQuantities: {
+          for (final entry in readMap(map, 'line_quantities').entries)
+            if (entry.value is num) entry.key: (entry.value as num).toInt(),
+        },
+        superseded: readBool(map, 'superseded'),
+        createdAt: readDateTime(map, 'created_at'),
+        updatedAt: readDateTime(map, 'updated_at'),
+        deletedAt: readDateTimeOrNull(map, 'deleted_at'),
+        syncState: SyncState.fromStorage(readString(map, 'sync_state')),
+        remoteId: readIntOrNull(map, 'remote_id'),
+      );
+
+  Map<String, Object?> toMap() => {
+    ...baseToMap(),
+    'requisition_id': requisitionId,
+    'approver_id': approverId,
+    'decision': decision.storageKey,
+    'comment': comment,
+    'line_quantities': jsonEncode(lineQuantities),
+    'decided_at': encodeDateTime(decidedAt),
+    'superseded': superseded ? 1 : 0,
+  };
 }

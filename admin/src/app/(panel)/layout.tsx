@@ -17,6 +17,7 @@ import { SESSION_COOKIE, openSession } from "@/lib/session";
 
 const NAV: NavItem[] = [
   { href: "/licences", label: "Licences", hint: "Issue and revoke keys" },
+  { href: "/payments", label: "Payments", hint: "Mobile money and coupons" },
   { href: "/schools", label: "Schools", hint: "Tenants and their details" },
   { href: "/accounts", label: "Accounts", hint: "Disable or delete users" },
   { href: "/devices", label: "Devices", hint: "What has been syncing" },

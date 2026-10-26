@@ -1,0 +1,653 @@
+"""Licence payments: checkout, InTouchPay callback, fulfilment and coupons.
+
+Flow
+----
+1. ``checkout`` prices the order, stores a pending payment and asks InTouchPay
+   to push a USSD prompt to the payer's phone. The app gets back a payment id
+   and a secret poll token.
+2. InTouchPay posts the result to ``/api/v1/payments/intouch/callback/<token>``.
+   ``handle_callback`` checks the token against the payment it names, then
+   marks it paid or failed.
+3. A paid payment is fulfilled once: a new licence is issued (its activation
+   code is kept for the paying device), or the existing licence is extended.
+4. The app polls ``status`` with its poll token. When the payment is paid, a
+   new purchase returns the activation code and the app activates it through
+   the normal, signature-checked path; a renewal tells the app to check in.
+
+Fulfilment is idempotent and retried on every status poll, so a crash between
+"paid" and "licence issued" heals itself.
+"""
+
+from __future__ import annotations
+
+import calendar
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Any
+
+from app import db
+from app.licensing.service import LicenceService
+from app.licensing.store import new_id
+from app.licensing.tokens import iso, refresh_hash
+from app.payments import intouch
+from app.payments.intouch import InTouchPayClient
+from app.payments.pricing import (
+    PricingError,
+    Quote,
+    coupon_problem,
+    normalize_coupon,
+    quote,
+)
+from app.settings import settings
+
+
+class PaymentError(Exception):
+    """A refusal with a message the school can read."""
+
+    def __init__(self, message: str, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def _hash(value: str) -> str:
+    return hashlib.sha256((value or "").encode("utf-8")).hexdigest()
+
+
+def add_months(value: datetime, months: int) -> datetime:
+    """Same day [months] later, clamped to the end of shorter months."""
+    month_index = value.month - 1 + months
+    year = value.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(value.day, calendar.monthrange(year, month)[1])
+    return value.replace(year=year, month=month, day=day)
+
+
+def _request_txn_id() -> str:
+    # Digits only: the gateway calls it a string, but its examples are numeric
+    # and digits are the safest common ground.
+    return "".join(secrets.choice("0123456789") for _ in range(16))
+
+
+class PaymentService:
+    def __init__(
+        self,
+        *,
+        licences: LicenceService | None = None,
+        gateway: InTouchPayClient | None = None,
+        clock=None,
+        mode: str | None = None,
+    ) -> None:
+        self.licences = licences or LicenceService()
+        self.gateway = gateway or InTouchPayClient()
+        self._clock = clock or db.now_utc
+        self.mode = (mode or settings.payments_mode or "mock").lower()
+
+    def now(self) -> datetime:
+        value = self._clock()
+        return (
+            value.astimezone(timezone.utc)
+            if value.tzinfo
+            else value.replace(tzinfo=timezone.utc)
+        )
+
+    # ---------------------------------------------------------------- quote
+    def _find_coupon(self, conn: Any, code: str, *, for_update: bool = False):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM coupons WHERE code=%s" + (" FOR UPDATE" if for_update else ""),
+                (code,),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        for key in ("valid_from", "valid_until", "created_at", "updated_at"):
+            row[key] = db._aware(row.get(key))
+        return row
+
+    def quote(self, months: int, coupon_code: str | None = None) -> Quote:
+        code = normalize_coupon(coupon_code)
+        coupon = None
+        if code:
+            with db.connection() as conn:
+                coupon = self._find_coupon(conn, code)
+            problem = coupon_problem(coupon, self.now())
+            if problem:
+                raise PaymentError(problem)
+        try:
+            return quote(months, coupon)
+        except PricingError as exc:
+            raise PaymentError(str(exc)) from exc
+
+    # ------------------------------------------------------------- checkout
+    def checkout(
+        self,
+        *,
+        school_code: str,
+        school_name: str,
+        phone: str,
+        months: int,
+        coupon_code: str | None = None,
+        refresh_token: str | None = None,
+        install_id: str = "",
+        device_fingerprint: str = "",
+        machine_id: str = "",
+        device_name: str = "",
+        app_version: str = "",
+    ) -> dict[str, Any]:
+        school_code = (school_code or "").strip()
+        school_name = (school_name or "").strip()
+        if not school_code or not school_name:
+            raise PaymentError("Finish the school details before paying.")
+        fingerprint = (device_fingerprint or machine_id or "").strip()
+        if not fingerprint:
+            raise PaymentError("This computer could not be identified.")
+        try:
+            msisdn = intouch.normalize_phone(phone)
+        except ValueError as exc:
+            raise PaymentError(str(exc)) from exc
+
+        priced = self.quote(months, coupon_code)
+        kind, licence_id = self._renewal_target(refresh_token, school_code)
+
+        if priced.amount > 0 and self.mode == "live" and not settings.public_base_url:
+            raise PaymentError(
+                "Mobile money payments are not set up on the server yet.", 503
+            )
+
+        payment_id = new_id()
+        request_txn_id = _request_txn_id()
+        callback_token = secrets.token_urlsafe(32)
+        poll_token = secrets.token_urlsafe(32)
+        now = self.now()
+        naive = db._to_naive_utc(now)
+
+        with db.transaction() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO payments (
+                        id, request_txn_id, callback_hash, poll_hash, kind, status,
+                        school_code, school_name, phone, months, unit_price, subtotal,
+                        coupon_id, coupon_code, discount_percent, discount, amount,
+                        currency, licence_id, install_id, device_fingerprint,
+                        machine_id, device_name, app_version, created_at, updated_at
+                    ) VALUES (%s,%s,%s,%s,%s,'pending',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                              %s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    """,
+                    (
+                        payment_id,
+                        request_txn_id,
+                        _hash(callback_token),
+                        _hash(poll_token),
+                        kind,
+                        school_code[:64],
+                        school_name[:255],
+                        msisdn,
+                        priced.months,
+                        priced.unit_price,
+                        priced.subtotal,
+                        priced.coupon_id,
+                        priced.coupon_code,
+                        priced.discount_percent,
+                        priced.discount,
+                        priced.amount,
+                        priced.currency,
+                        licence_id,
+                        (install_id or "")[:64],
+                        fingerprint[:128],
+                        (machine_id or "")[:128],
+                        (device_name or "")[:191],
+                        (app_version or "")[:64],
+                        naive,
+                        naive,
+                    ),
+                )
+
+        message = "Approve the payment on your phone."
+        if priced.amount == 0:
+            # A 100% coupon: nothing to collect.
+            self._mark_paid(payment_id, provider_ref="coupon", message="Free with coupon")
+            message = "Covered by your coupon."
+        elif self.mode == "live":
+            callback_url = (
+                f"{settings.public_base_url.rstrip('/')}"
+                f"/api/v1/payments/intouch/callback/{callback_token}"
+            )
+            result = self.gateway.request_payment(
+                amount=priced.amount,
+                phone=msisdn,
+                request_txn_id=request_txn_id,
+                callback_url=callback_url,
+                now=now,
+            )
+            self._update(
+                payment_id,
+                provider_txn_id=result.provider_txn_id or None,
+                provider_code=result.code[:16] or None,
+                provider_message=result.message[:255],
+            )
+            if not result.accepted:
+                self._update(payment_id, status="failed")
+                raise PaymentError(result.message)
+            message = (
+                "Check your phone and enter your mobile money PIN. If no prompt "
+                "appears, dial *182*7*1# (MTN) to approve it."
+            )
+
+        state = self.status(payment_id, poll_token)
+        state.update(
+            {
+                "pollToken": poll_token,
+                "message": state.get("message") or message,
+                "quote": priced.to_json(),
+            }
+        )
+        if state.get("status") == "pending":
+            state["message"] = message
+        return state
+
+    def _renewal_target(
+        self, refresh_token: str | None, school_code: str
+    ) -> tuple[str, str | None]:
+        """A renewal when this device holds a live session for the school."""
+        if not refresh_token:
+            return "new", None
+        with db.connection() as conn:
+            session = self.licences.store.find_session(conn, refresh_hash(refresh_token))
+            if not session or session.get("status") != "active":
+                return "new", None
+            licence = self.licences.store.get_licence(conn, session["licence_id"])
+        if not licence or licence.get("status") == "revoked":
+            return "new", None
+        if (licence.get("school_code") or "") != school_code:
+            return "new", None
+        return "renewal", licence["licence_id"]
+
+    # ------------------------------------------------------------- callback
+    def handle_callback(self, token: str, body: Any) -> dict[str, Any]:
+        result = intouch.parse_callback(body)
+        with db.transaction() as conn:
+            payment = self._payment_by_request(conn, result.request_txn_id, for_update=True)
+            if payment is None or not hmac.compare_digest(
+                payment["callback_hash"], _hash(token)
+            ):
+                # Same answer for "unknown" and "wrong token": no probing.
+                raise PaymentError("Unknown payment.", 404)
+            status = payment["status"]
+
+        if status == "pending":
+            if result.succeeded:
+                self._mark_paid(
+                    payment["id"],
+                    provider_txn_id=result.provider_txn_id,
+                    provider_ref=result.reference,
+                    code=result.code,
+                    message=result.message,
+                )
+            elif not result.still_pending:
+                self._update(
+                    payment["id"],
+                    status="failed",
+                    provider_txn_id=result.provider_txn_id or None,
+                    provider_code=result.code[:16] or None,
+                    provider_message=(
+                        result.message
+                        or intouch.RESPONSE_CODES.get(result.code, "Payment failed")
+                    )[:255],
+                )
+        if result.succeeded:
+            self.fulfil(payment["id"])
+        return {
+            "message": "success",
+            "success": True,
+            "request_id": result.request_txn_id,
+        }
+
+    # --------------------------------------------------------------- status
+    def status(self, payment_id: str, poll_token: str) -> dict[str, Any]:
+        payment = self._authorised(payment_id, poll_token)
+        if payment["status"] == "pending":
+            age = self.now() - db._aware(payment["created_at"])
+            if age > timedelta(seconds=settings.payment_pending_ttl_seconds):
+                self._update(payment_id, status="expired")
+                payment["status"] = "expired"
+        if payment["status"] == "paid":
+            self.fulfil(payment_id)
+            payment = self._load(payment_id)
+        return self._public(payment, include_code=True)
+
+    def _public(self, payment: dict[str, Any], *, include_code: bool) -> dict[str, Any]:
+        status = payment["status"]
+        messages = {
+            "pending": "Waiting for the payment to be approved on the phone.",
+            "paid": "Payment received.",
+            "failed": payment.get("provider_message") or "The payment did not go through.",
+            "expired": "No answer from the phone. Start the payment again.",
+            "cancelled": "The payment was cancelled.",
+        }
+        data: dict[str, Any] = {
+            "paymentId": payment["id"],
+            "status": status,
+            "kind": payment["kind"],
+            "amount": int(payment["amount"]),
+            "currency": payment["currency"],
+            "months": int(payment["months"]),
+            "licenceId": payment.get("licence_id"),
+            "message": messages.get(status, ""),
+            "fulfilled": payment.get("fulfilled_at") is not None,
+        }
+        if (
+            include_code
+            and status == "paid"
+            and payment["kind"] == "new"
+            and payment.get("activation_code")
+        ):
+            data["activationCode"] = payment["activation_code"]
+        if payment.get("licence_id") and payment.get("fulfilled_at"):
+            with db.connection() as conn:
+                licence = self.licences.store.get_licence(conn, payment["licence_id"])
+            if licence:
+                data["expiresAt"] = iso(db._aware(licence["expires_at"]))
+        return data
+
+    # ------------------------------------------------------------ fulfilment
+    def fulfil(self, payment_id: str) -> None:
+        """Issues or extends the licence for a paid payment, exactly once."""
+        with db.transaction() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM payments WHERE id=%s FOR UPDATE", (payment_id,))
+                payment = cur.fetchone()
+            if payment is None or payment["status"] != "paid" or payment["fulfilled_at"]:
+                return
+            months = int(payment["months"])
+            now = self.now()
+            actor = f"payment:{payment_id[:8]}"
+
+            if payment["kind"] == "renewal" and payment.get("licence_id"):
+                licence = self.licences.store.get_licence(conn, payment["licence_id"])
+                current = db._aware(licence["expires_at"]) if licence else None
+                # Paying early adds to the current term; paying late starts now.
+                base = current if current and current > now else now
+                new_expiry = add_months(base, months)
+                # Also clears a suspension, e.g. one for non-payment.
+                self.licences.store.extend_licence(conn, payment["licence_id"], new_expiry)
+                self.licences.store.add_event(
+                    conn,
+                    event="licence_extended",
+                    licence_id=payment["licence_id"],
+                    actor=actor,
+                    detail=f"paid {payment['amount']} RWF, until {iso(new_expiry)}",
+                )
+                naive = db._to_naive_utc(now)
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE payments SET fulfilled_at=%s, updated_at=%s WHERE id=%s",
+                        (naive, naive, payment_id),
+                    )
+                return
+
+        # A new licence. LicenceService.issue runs its own transaction, so a
+        # second fulfil racing this one is caught below and its licence revoked.
+        issued = self.licences.issue(
+            school_code=payment["school_code"],
+            school_name=payment["school_name"],
+            plan=settings.plan_code,
+            seats=max(1, int(settings.plan_seats)),
+            issued_to=payment["phone"],
+            notes=(
+                f"Paid online: {payment['amount']} RWF for {months} month(s), "
+                f"payment {payment_id}"
+            ),
+            valid_until=add_months(now, months),
+            actor=actor,
+        )
+        code = issued["codes"][0]["code"]
+        licence_id = issued["licence"]["licenceId"]
+        with db.transaction() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT fulfilled_at FROM payments WHERE id=%s FOR UPDATE",
+                    (payment_id,),
+                )
+                row = cur.fetchone()
+                if row and row["fulfilled_at"]:
+                    duplicate = True
+                else:
+                    duplicate = False
+                    naive = db._to_naive_utc(self.now())
+                    cur.execute(
+                        "UPDATE payments SET licence_id=%s, activation_code=%s, "
+                        "fulfilled_at=%s, updated_at=%s WHERE id=%s",
+                        (licence_id, code, naive, naive, payment_id),
+                    )
+        if duplicate:
+            self.licences.revoke_licence(
+                licence_id, reason="duplicate fulfilment", actor=actor
+            )
+
+    # --------------------------------------------------------------- mock
+    def mock_approve(self, payment_id: str, *, succeed: bool = True) -> dict[str, Any]:
+        if self.mode != "mock":
+            raise PaymentError("Not available.", 404)
+        payment = self._load(payment_id)
+        if payment is None:
+            raise PaymentError("Unknown payment.", 404)
+        if payment["status"] == "pending":
+            if succeed:
+                self._mark_paid(payment_id, provider_ref="mock", message="Mock payment")
+            else:
+                self._update(payment_id, status="failed", provider_message="Mock refusal")
+        self.fulfil(payment_id)
+        return self._public(self._load(payment_id), include_code=False)
+
+    # --------------------------------------------------------------- admin
+    def list_payments(self, *, limit: int = 200) -> list[dict[str, Any]]:
+        with db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id, request_txn_id, kind, status, school_code, school_name, "
+                    "phone, months, subtotal, coupon_code, discount_percent, discount, "
+                    "amount, currency, licence_id, provider_txn_id, provider_ref, "
+                    "provider_code, provider_message, created_at, paid_at, fulfilled_at "
+                    "FROM payments ORDER BY created_at DESC LIMIT %s",
+                    (max(1, min(int(limit), 1000)),),
+                )
+                rows = cur.fetchall()
+        return [self._admin_payment(row) for row in rows]
+
+    def admin_mark_paid(self, payment_id: str, *, reference: str, actor: str) -> dict[str, Any]:
+        """For a payment the gateway confirmed but whose callback never came."""
+        payment = self._load(payment_id)
+        if payment is None:
+            raise PaymentError("Unknown payment.", 404)
+        if payment["status"] not in ("pending", "expired", "failed"):
+            raise PaymentError(f"This payment is already {payment['status']}.", 409)
+        self._mark_paid(
+            payment_id,
+            provider_ref=(reference or "")[:64],
+            message=f"Confirmed by {actor}",
+            allow_from=("pending", "expired", "failed"),
+        )
+        self.fulfil(payment_id)
+        return self._admin_payment(self._load(payment_id))
+
+    def _admin_payment(self, row: dict[str, Any]) -> dict[str, Any]:
+        out = dict(row)
+        for key in ("created_at", "paid_at", "fulfilled_at"):
+            value = db._aware(out.get(key))
+            out[key] = iso(value) if value else None
+        if isinstance(out.get("discount_percent"), Decimal):
+            out["discount_percent"] = float(out["discount_percent"])
+        out.pop("activation_code", None)
+        out.pop("callback_hash", None)
+        out.pop("poll_hash", None)
+        return out
+
+    def list_coupons(self) -> list[dict[str, Any]]:
+        with db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM coupons ORDER BY created_at DESC")
+                rows = cur.fetchall()
+        return [self._coupon_json(row) for row in rows]
+
+    def create_coupon(
+        self,
+        *,
+        code: str,
+        percent_off: float,
+        max_uses: int | None = None,
+        valid_from: datetime | None = None,
+        valid_until: datetime | None = None,
+        notes: str = "",
+        actor: str = "admin",
+    ) -> dict[str, Any]:
+        code = normalize_coupon(code)
+        if not code or len(code) > 64 or not code.replace("-", "").replace("_", "").isalnum():
+            raise PaymentError("Use letters, numbers, - or _ for the coupon code.")
+        percent = Decimal(str(percent_off))
+        if percent <= 0 or percent > 100:
+            raise PaymentError("The discount must be more than 0% and at most 100%.")
+        if max_uses is not None and int(max_uses) < 1:
+            raise PaymentError("Leave the use limit empty, or set it to 1 or more.")
+        if valid_from and valid_until and valid_until <= valid_from:
+            raise PaymentError("The end date must be after the start date.")
+        now = db._to_naive_utc(self.now())
+        coupon_id = new_id()
+        with db.transaction() as conn:
+            if self._find_coupon(conn, code):
+                raise PaymentError("A coupon with that code already exists.", 409)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO coupons (id, code, percent_off, max_uses, used_count, "
+                    "valid_from, valid_until, active, notes, created_by, created_at, "
+                    "updated_at) VALUES (%s,%s,%s,%s,0,%s,%s,1,%s,%s,%s,%s)",
+                    (
+                        coupon_id,
+                        code,
+                        percent,
+                        int(max_uses) if max_uses is not None else None,
+                        db._to_naive_utc(valid_from) if valid_from else None,
+                        db._to_naive_utc(valid_until) if valid_until else None,
+                        (notes or "")[:255],
+                        (actor or "admin")[:191],
+                        now,
+                        now,
+                    ),
+                )
+            return self._coupon_json(self._find_coupon(conn, code))
+
+    def set_coupon_active(self, coupon_id: str, active: bool) -> dict[str, Any]:
+        with db.transaction() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE coupons SET active=%s, updated_at=%s WHERE id=%s",
+                    (1 if active else 0, db._to_naive_utc(self.now()), coupon_id),
+                )
+                if cur.rowcount == 0:
+                    cur.execute("SELECT id FROM coupons WHERE id=%s", (coupon_id,))
+                    if cur.fetchone() is None:
+                        raise PaymentError("Unknown coupon.", 404)
+                cur.execute("SELECT * FROM coupons WHERE id=%s", (coupon_id,))
+                return self._coupon_json(cur.fetchone())
+
+    def _coupon_json(self, row: dict[str, Any] | None) -> dict[str, Any]:
+        if row is None:
+            return {}
+        out: dict[str, Any] = {
+            "id": row["id"],
+            "code": row["code"],
+            "percentOff": float(row["percent_off"]),
+            "maxUses": row.get("max_uses"),
+            "usedCount": int(row.get("used_count") or 0),
+            "active": bool(row.get("active")),
+            "notes": row.get("notes") or "",
+            "createdBy": row.get("created_by") or "",
+        }
+        for key, name in (
+            ("valid_from", "validFrom"),
+            ("valid_until", "validUntil"),
+            ("created_at", "createdAt"),
+        ):
+            value = db._aware(row.get(key))
+            out[name] = iso(value) if value else None
+        return out
+
+    # -------------------------------------------------------------- helpers
+    def _mark_paid(
+        self,
+        payment_id: str,
+        *,
+        provider_txn_id: str = "",
+        provider_ref: str = "",
+        code: str = "",
+        message: str = "",
+        allow_from: tuple[str, ...] = ("pending",),
+    ) -> None:
+        now = db._to_naive_utc(self.now())
+        with db.transaction() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM payments WHERE id=%s FOR UPDATE", (payment_id,))
+                payment = cur.fetchone()
+                if payment is None or payment["status"] not in allow_from:
+                    return
+                cur.execute(
+                    "UPDATE payments SET status='paid', paid_at=%s, updated_at=%s, "
+                    "provider_txn_id=COALESCE(NULLIF(%s,''), provider_txn_id), "
+                    "provider_ref=COALESCE(NULLIF(%s,''), provider_ref), "
+                    "provider_code=COALESCE(NULLIF(%s,''), provider_code), "
+                    "provider_message=%s WHERE id=%s",
+                    (
+                        now,
+                        now,
+                        provider_txn_id[:64],
+                        provider_ref[:64],
+                        code[:16],
+                        (message or "Paid")[:255],
+                        payment_id,
+                    ),
+                )
+                if payment.get("coupon_id"):
+                    cur.execute(
+                        "UPDATE coupons SET used_count = used_count + 1, updated_at=%s "
+                        "WHERE id=%s",
+                        (now, payment["coupon_id"]),
+                    )
+
+    def _update(self, payment_id: str, **fields: Any) -> None:
+        if not fields:
+            return
+        fields["updated_at"] = db._to_naive_utc(self.now())
+        columns = ", ".join(f"{name}=%s" for name in fields)
+        with db.transaction() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"UPDATE payments SET {columns} WHERE id=%s",
+                    (*fields.values(), payment_id),
+                )
+
+    def _load(self, payment_id: str) -> dict[str, Any] | None:
+        with db.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM payments WHERE id=%s", (payment_id,))
+                return cur.fetchone()
+
+    def _payment_by_request(self, conn: Any, request_id: str, *, for_update: bool = False):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM payments WHERE request_txn_id=%s"
+                + (" FOR UPDATE" if for_update else ""),
+                (request_id,),
+            )
+            return cur.fetchone()
+
+    def _authorised(self, payment_id: str, poll_token: str) -> dict[str, Any]:
+        payment = self._load(payment_id)
+        if payment is None or not hmac.compare_digest(
+            payment["poll_hash"], _hash(poll_token or "")
+        ):
+            raise PaymentError("Unknown payment.", 404)
+        return payment

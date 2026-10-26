@@ -37,7 +37,7 @@ void main() {
     );
 
     expect(find.text('REQ-2026-0007'), findsOneWidget);
-    expect(find.text('Approved'), findsOneWidget);
+    expect(find.text('Ready to issue'), findsOneWidget);
     expect(find.textContaining('Alice Mukamana'), findsOneWidget);
     expect(find.textContaining('Bob Nkurunziza'), findsOneWidget);
     expect(find.textContaining('Sciences'), findsOneWidget);

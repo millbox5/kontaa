@@ -262,6 +262,18 @@ class LicenceService {
     return currentState();
   }
 
+  /// The server licence's refresh token, used to renew it by payment.
+  Future<String?> serverRefreshToken() async =>
+      serverRuntime?.refreshToken() ?? Future.value(null);
+
+  /// Checks in at once, so a renewal paid a moment ago shows its new expiry.
+  Future<LicenceState> refreshAfterPayment() async {
+    final runtime = serverRuntime;
+    if (runtime == null) return currentState();
+    final locked = await runtime.heartbeatIfDue(force: true);
+    return locked ?? currentState();
+  }
+
   /// Removes the licence from this computer.
   Future<void> deactivate() async {
     await licences.clear();

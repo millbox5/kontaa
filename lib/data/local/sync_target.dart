@@ -1,6 +1,7 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../domain/enums.dart';
+import 'dao/department_dao.dart';
 import 'dao/inventory_dao.dart';
 import 'dao/movement_dao.dart';
 import 'dao/requisition_dao.dart';
@@ -70,6 +71,9 @@ class SyncTargetRegistry {
     required this.stockTakeLines,
     required this.roles,
     required this.users,
+    required this.departments,
+    required this.departmentApprovers,
+    required this.requisitionApprovals,
   });
 
   /// Builds the registry from the individual DAOs.
@@ -83,6 +87,7 @@ class SyncTargetRegistry {
     required StockTakeDao stockTakes,
     required RoleDao roles,
     required UserDao users,
+    required DepartmentDao departments,
   }) => SyncTargetRegistry(
     categories: categories,
     stores: stores,
@@ -95,6 +100,9 @@ class SyncTargetRegistry {
     stockTakeLines: stockTakes.lines,
     roles: roles,
     users: users,
+    departments: departments,
+    departmentApprovers: departments.approvers,
+    requisitionApprovals: requisitions.approvals,
   );
 
   final SyncTarget categories;
@@ -108,6 +116,9 @@ class SyncTargetRegistry {
   final SyncTarget stockTakeLines;
   final SyncTarget roles;
   final SyncTarget users;
+  final SyncTarget departments;
+  final SyncTarget departmentApprovers;
+  final SyncTarget requisitionApprovals;
 
   /// Entities the client pushes, in the order the server should see them.
   ///
@@ -115,13 +126,16 @@ class SyncTargetRegistry {
   /// item it references, or the server's foreign keys reject it.
   List<SyncTarget> get pushOrder => [
     categories,
+    departments,
     stores,
     items,
     suppliers,
     roles,
     users,
+    departmentApprovers,
     requisitions,
     requisitionLines,
+    requisitionApprovals,
     stockTakes,
     stockTakeLines,
     movements,
@@ -141,13 +155,16 @@ class SyncTargetRegistry {
   List<String> get pullApplyOrder => [
     roles.table,
     categories.table,
+    departments.table,
     stores.table,
     suppliers.table,
     items.table,
     users.table,
+    departmentApprovers.table,
     requisitions.table,
     stockTakes.table,
     requisitionLines.table,
+    requisitionApprovals.table,
     stockTakeLines.table,
     movements.table,
   ];

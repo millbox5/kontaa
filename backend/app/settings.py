@@ -81,6 +81,33 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     smtp_timeout_seconds: int = 15
 
+    # ------------------------------------------------------------ payments
+    # Licence price, per month, in Rwandan francs. Coupons take a percentage
+    # off this.
+    plan_monthly_price_rwf: int = 60000
+    plan_code: str = "standard"
+    plan_seats: int = 1
+    plan_max_months: int = 12
+
+    # InTouchPay mobile money gateway. Credentials belong in `.env`, never in
+    # the app: anyone holding them can move money on the account.
+    #   live — real requests to InTouchPay
+    #   mock — nothing leaves the server; a test-only route approves payments
+    payments_mode: str = "mock"
+    intouch_base_url: str = "https://www.intouchpay.co.rw/api"
+    intouch_username: str = ""
+    intouch_account_no: str = ""
+    intouch_partner_password: str = ""
+    intouch_timeout_seconds: int = 70
+    # Public https address of this API, used to build the callback URL that
+    # InTouchPay posts the payment result to.
+    public_base_url: str = ""
+    # Optional basic-auth pair InTouchPay is configured to send on callbacks.
+    intouch_callback_username: str = ""
+    intouch_callback_password: str = ""
+    # A payment with no answer after this long is shown as expired.
+    payment_pending_ttl_seconds: int = 15 * 60
+
     model_config = {
         "env_file": ".env",
         "env_file_encoding": "utf-8",

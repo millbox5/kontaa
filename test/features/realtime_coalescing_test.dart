@@ -112,6 +112,7 @@ SyncEngine _engine(AppData data, FakeTransport transport) => SyncEngine(
     stockTakes: data.stockTakes,
     roles: data.roles,
     users: data.users,
+    departments: data.departments,
   ),
   transport: transport,
   clock: () => DateTime.utc(2026, 5, 1),

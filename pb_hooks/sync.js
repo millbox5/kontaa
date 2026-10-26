@@ -14,16 +14,63 @@
 const SYNC_ENTITIES = [
   "roles",
   "categories",
+  "departments",
   "stores",
   "suppliers",
   "items",
   "users",
+  "department_approvers",
   "requisitions",
   "requisition_lines",
+  "requisition_approvals",
   "stock_takes",
   "stock_take_lines",
   "stock_movements",
 ];
+
+// Clients that send `schema=5` or later on pull understand departments and the
+// approval chain. Older builds would fail to store a row carrying fields they
+// have no column for, so those fields are only sent to clients that ask.
+const SCHEMA_APPROVALS = 5;
+
+// Normal Staff only raise requests and follow their own. The server enforces
+// that, because hiding screens alone would still sync every stock figure and
+// cost onto their machine.
+const STAFF_ROLE = "normal_staff";
+const STAFF_PULL = {
+  roles: true,
+  categories: true,
+  departments: true,
+  stores: true,
+  items: true,
+  users: true,
+  requisitions: true,
+  requisition_lines: true,
+  requisition_approvals: true,
+};
+const STAFF_PUSH = { requisitions: true, requisition_lines: true, stores: true };
+
+function isStaff(auth) {
+  return !!auth && auth.getString("role") === STAFF_ROLE;
+}
+
+function hasPermission(auth, code) {
+  if (!auth) return true; // superuser
+  const list = auth.get("permissions");
+  if (Array.isArray(list)) return list.indexOf(code) >= 0;
+  try {
+    const parsed = JSON.parse(String(list || "[]"));
+    return Array.isArray(parsed) && parsed.indexOf(code) >= 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+// The id the app knows this account by.
+function localUserId(auth) {
+  if (!auth) return "";
+  return auth.getString("client_id") || auth.id;
+}
 
 function text(value, max) {
   const s = String(value == null ? "" : value).trim();
@@ -126,6 +173,7 @@ function findByClientId(app, collection, clientId, school) {
 // not evidence of the same document, and merging them would lose data.
 const CODE_ENTITIES = {
   categories: true,
+  departments: true,
   stores: true,
   suppliers: true,
   items: true,
@@ -286,6 +334,12 @@ function pushCategory(app, auth, payload, existing) {
 
 function pushStore(app, auth, payload, existing) {
   const school = auth ? auth.getString("school") : text(payload.school, 64);
+  if (isStaff(auth)) {
+    // A staff machine that has not pulled yet makes its own default store.
+    // Accept it without creating anything once the school has a store.
+    const current = existing || findFirst(app, "stores", "school = {:s}", { s: school });
+    if (current) return current;
+  }
   const record = existing || new Record(app.findCollectionByNameOrId("stores"));
   applySchool(record, school);
   applyCommon(record, payload);
@@ -328,6 +382,12 @@ function pushItem(app, auth, payload, existing) {
   applyCommon(record, payload);
   record.set("category", categoryId);
   record.set("supplier", supplierId);
+  if (Object.prototype.hasOwnProperty.call(payload, "department_id")) {
+    record.set(
+      "department",
+      resolveRelation(app, "departments", payload.department_id, school),
+    );
+  }
   record.set("code", text(payload.code, 64));
   record.set("name", text(payload.name, 191));
   record.set("description", text(payload.description, 500));
@@ -418,23 +478,179 @@ function pushUser(app, auth, payload, existing) {
 }
 
 function pushRequisition(app, auth, payload, existing) {
+  const ap = require(`${__hooks}/approvals.js`);
   const school = auth.getString("school");
   const record = existing || new Record(app.findCollectionByNameOrId("requisitions"));
+  const previous = existing ? existing.getString("status") : "";
+  const wanted = text(payload.status, 32) || "draft";
+
+  if (isStaff(auth)) {
+    const requester = resolveUser(app, payload.requested_by, school, auth.id);
+    if (requester !== auth.id) {
+      throw new ForbiddenError("You can only send your own requests.");
+    }
+  }
+
   applySchool(record, school);
   applyCommon(record, payload);
   record.set("code", text(payload.code, 64));
   record.set("department", text(payload.department, 96));
   record.set("requested_by", resolveUser(app, payload.requested_by, school, auth.id));
   record.set("requested_at", dateText(payload.requested_at));
-  record.set("status", text(payload.status, 32) || "draft");
   record.set("purpose", text(payload.purpose, 500));
   record.set("store", resolveRelation(app, "stores", payload.store_id, school));
-  record.set("approved_by", resolveUser(app, payload.approved_by, school, ""));
-  record.set("approved_at", dateText(payload.approved_at));
-  record.set("rejection_reason", text(payload.rejection_reason, 500));
   record.set("fulfilled_at", dateText(payload.fulfilled_at));
   record.set("fulfilled_by", resolveUser(app, payload.fulfilled_by, school, ""));
-  return saveRecord(app, record);
+
+  // The approver list is a snapshot taken when the request is submitted.
+  // Only someone who manages departments may change it afterwards.
+  const storedApprovers = existing ? ap.parseList(existing.get("approver_ids")) : [];
+  const sentApprovers = ap.parseList(payload.approver_ids);
+  const approvers =
+    storedApprovers.length && !hasPermission(auth, "departments.manage")
+      ? storedApprovers
+      : sentApprovers;
+  if (payload.department_id !== undefined) {
+    record.set(
+      "department_ref",
+      resolveRelation(app, "departments", payload.department_id, school),
+    );
+  }
+  record.set("approver_ids", approvers);
+  if (!storedApprovers.length || hasPermission(auth, "departments.manage")) {
+    record.set("approvals_required", Math.max(0, asInt(payload.approvals_required)));
+  }
+
+  if (approvers.length) {
+    // The chain decides approved/rejected. A device may only make the
+    // changes a person makes by hand: submit, cancel, issue.
+    let next = previous || wanted;
+    if (ap.allowedClientTransition(previous, wanted)) {
+      if (wanted === "fulfilled" && previous === "submitted" &&
+          !hasPermission(auth, "requisitions.bypass")) {
+        next = previous;
+      } else if (wanted === "approved" || wanted === "rejected") {
+        next = previous || "submitted";
+      } else {
+        next = wanted;
+      }
+    }
+    record.set("status", next);
+    if (wanted === "fulfilled" && previous === "submitted" && next === "fulfilled") {
+      record.set("issued_without_approval", true);
+    }
+  } else {
+    // Old single-approver flow, unchanged for older clients.
+    record.set("status", wanted);
+    record.set("approved_by", resolveUser(app, payload.approved_by, school, ""));
+    record.set("approved_at", dateText(payload.approved_at));
+    record.set("rejection_reason", text(payload.rejection_reason, 500));
+  }
+  if (payload.issued_without_approval !== undefined && asBool(payload.issued_without_approval)) {
+    record.set("issued_without_approval", true);
+  }
+
+  saveRecord(app, record);
+  if (approvers.length) recomputeRequisition(app, record);
+  return record;
+}
+
+// Works out a requisition's status and approved quantities from its approval
+// rows, and saves them when they change so every device pulls the answer.
+function recomputeRequisition(app, requisition) {
+  const ap = require(`${__hooks}/approvals.js`);
+  const approverIds = ap.parseList(requisition.get("approver_ids"));
+  if (!approverIds.length) return;
+
+  let rows = [];
+  try {
+    rows = app.findRecordsByFilter(
+      "requisition_approvals",
+      "requisition = {:r} && deleted_at = ''",
+      "received_at",
+      0,
+      0,
+      { r: requisition.id },
+    );
+  } catch (_) {
+    rows = [];
+  }
+  const approvals = rows.map((row) => ({
+    approver: row.getString("approver_local"),
+    decision: row.getString("decision"),
+    superseded: asBool(row.get("superseded")),
+    quantities: ap.parseQuantities(row.get("line_quantities")),
+  }));
+
+  const current = requisition.getString("status");
+  const next = ap.deriveStatus(
+    current,
+    approverIds,
+    requisition.get("approvals_required"),
+    approvals,
+  );
+  const now = nowText();
+  if (next !== current) {
+    requisition.set("status", next);
+    if (next === "approved" && !requisition.getString("ready_at")) {
+      requisition.set("ready_at", now);
+    }
+    const override = rows.find((row) => row.getString("decision") === "override");
+    if (override) {
+      requisition.set("override_by", override.getString("approver"));
+      requisition.set("override_reason", override.getString("comment"));
+    }
+    const rejection = rows.find(
+      (row) =>
+        row.getString("decision") === "rejected" &&
+        approverIds.indexOf(row.getString("approver_local")) >= 0,
+    );
+    if (next === "rejected" && rejection) {
+      requisition.set("rejection_reason", rejection.getString("comment"));
+    }
+    requisition.set("updated_at", now);
+    app.save(requisition);
+  }
+
+  // Approved quantity per line: the smallest amount any signer agreed to.
+  const overrides = approvals.filter((a) => a.decision === "override" && !a.superseded);
+  const signers = overrides.length
+    ? overrides
+    : approvals.filter(
+        (a) =>
+          a.decision === "approved" && !a.superseded &&
+          approverIds.indexOf(a.approver) >= 0,
+      );
+  let lines = [];
+  try {
+    lines = app.findRecordsByFilter(
+      "requisition_lines",
+      "requisition = {:r} && deleted_at = ''",
+      "",
+      0,
+      0,
+      { r: requisition.id },
+    );
+  } catch (_) {
+    lines = [];
+  }
+  const ready = requisition.getString("status") === "approved" ||
+    requisition.getString("status") === "fulfilled";
+  for (const line of lines) {
+    const requested = asInt(line.get("quantity_requested"));
+    const key = line.getString("client_id") || line.id;
+    let approved = requested;
+    for (const signer of signers) {
+      const agreed = signer.quantities[key];
+      if (agreed !== undefined && asInt(agreed) < approved) approved = asInt(agreed);
+    }
+    approved = ready ? Math.max(0, Math.min(approved, requested)) : 0;
+    if (asInt(line.get("quantity_approved")) !== approved) {
+      line.set("quantity_approved", approved);
+      line.set("updated_at", now);
+      app.save(line);
+    }
+  }
 }
 
 function pushRequisitionLine(app, auth, payload, existing) {
@@ -450,10 +666,128 @@ function pushRequisitionLine(app, auth, payload, existing) {
   record.set("requisition", requisitionId);
   record.set("item", itemId);
   record.set("quantity_requested", asInt(payload.quantity_requested));
-  record.set("quantity_approved", asInt(payload.quantity_approved));
-  record.set("quantity_issued", asInt(payload.quantity_issued));
+  // On a chain requisition the approved amount follows from the approvals,
+  // so a device's copy is ignored and recomputed below.
+  const parent = findById(app, "requisitions", requisitionId);
+  const ap = require(`${__hooks}/approvals.js`);
+  const chained = parent && ap.parseList(parent.get("approver_ids")).length > 0;
+  if (!chained) {
+    record.set("quantity_approved", asInt(payload.quantity_approved));
+  } else if (!existing) {
+    record.set("quantity_approved", 0);
+  }
+  if (isStaff(auth)) {
+    if (!parent || parent.getString("requested_by") !== auth.id) {
+      throw new ForbiddenError("You can only send your own requests.");
+    }
+  } else {
+    record.set("quantity_issued", asInt(payload.quantity_issued));
+  }
   record.set("note", text(payload.note, 500));
+  saveRecord(app, record);
+  if (chained) recomputeRequisition(app, parent);
+  return record;
+}
+
+function pushDepartment(app, auth, payload, existing) {
+  if (!hasPermission(auth, "departments.manage")) {
+    throw new ForbiddenError("Only an administrator can change departments.");
+  }
+  const school = auth.getString("school");
+  const record = existing || new Record(app.findCollectionByNameOrId("departments"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("code", text(payload.code, 64));
+  record.set("name", text(payload.name, 191));
+  record.set("description", text(payload.description, 500));
+  record.set("approvals_required", Math.max(0, asInt(payload.approvals_required)));
+  record.set("max_approvers", Math.max(1, asInt(payload.max_approvers) || 5));
+  record.set("is_active", asBool(payload.is_active));
   return saveRecord(app, record);
+}
+
+function pushDepartmentApprover(app, auth, payload, existing) {
+  if (!hasPermission(auth, "departments.manage")) {
+    throw new ForbiddenError("Only an administrator can assign approvers.");
+  }
+  const school = auth.getString("school");
+  const departmentId = resolveRelation(app, "departments", payload.department_id, school);
+  if (!departmentId) throw new BadRequestError("The department has not reached the server yet.");
+  const userId = resolveUser(app, payload.user_id, school, "");
+  if (!userId) throw new BadRequestError("The approver has not reached the server yet.");
+
+  const department = findById(app, "departments", departmentId);
+  const limit = Math.max(1, asInt(department && department.get("max_approvers")) || 5);
+  if (!existing) {
+    const current = app.findRecordsByFilter(
+      "department_approvers",
+      "department = {:d} && deleted_at = ''",
+      "",
+      0,
+      0,
+      { d: departmentId },
+    );
+    if (current.length >= limit) {
+      throw new BadRequestError("This department already has " + limit + " approvers.");
+    }
+  }
+
+  const record = existing || new Record(app.findCollectionByNameOrId("department_approvers"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("department", departmentId);
+  record.set("user", userId);
+  record.set("user_local", text(payload.user_id, 64));
+  record.set("position", Math.max(0, asInt(payload.position)));
+  record.set("assigned_by", auth.id);
+  return saveRecord(app, record);
+}
+
+function pushRequisitionApproval(app, auth, payload, existing) {
+  const ap = require(`${__hooks}/approvals.js`);
+  const school = auth.getString("school");
+  const requisitionId = resolveRelation(app, "requisitions", payload.requisition_id, school);
+  if (!requisitionId) throw new BadRequestError("The requisition has not reached the server yet.");
+  const requisition = findById(app, "requisitions", requisitionId);
+
+  // Nobody signs for someone else: the approver is the signed-in account.
+  const me = localUserId(auth);
+  const approverLocal = text(payload.approver_id, 64);
+  if (approverLocal !== me && approverLocal !== auth.id) {
+    throw new ForbiddenError("You can only record your own approval.");
+  }
+  const decision = text(payload.decision, 16);
+  if (["approved", "rejected", "override"].indexOf(decision) < 0) {
+    throw new BadRequestError("Unknown decision: " + decision);
+  }
+  const approverIds = ap.parseList(requisition.get("approver_ids"));
+  if (decision === "override") {
+    if (!hasPermission(auth, "requisitions.override")) {
+      throw new ForbiddenError("Only an administrator can override approvals.");
+    }
+  } else if (approverIds.length && approverIds.indexOf(approverLocal) < 0 &&
+             !hasPermission(auth, "requisitions.override")) {
+    throw new ForbiddenError("You are not an approver for this request.");
+  }
+
+  const record = existing || new Record(app.findCollectionByNameOrId("requisition_approvals"));
+  applySchool(record, school);
+  applyCommon(record, payload);
+  record.set("requisition", requisitionId);
+  record.set("approver", auth.id);
+  record.set("approver_local", approverLocal);
+  record.set("decision", decision);
+  record.set("comment", text(payload.comment, 500));
+  record.set("line_quantities", ap.parseQuantities(payload.line_quantities));
+  record.set("decided_at", dateText(payload.decided_at) || nowText());
+  record.set("received_at", nowText());
+  // A decision on a request that is already closed changes nothing, but is
+  // kept so the audit trail shows it was made.
+  const open = requisition.getString("status") === "submitted";
+  record.set("superseded", !open || asBool(payload.superseded));
+  saveRecord(app, record);
+  if (open) recomputeRequisition(app, requisition);
+  return record;
 }
 
 function pushStockTake(app, auth, payload, existing) {
@@ -539,11 +873,21 @@ const PUSHERS = {
   stock_takes: pushStockTake,
   stock_take_lines: pushStockTakeLine,
   stock_movements: pushMovement,
+  departments: pushDepartment,
+  department_approvers: pushDepartmentApprover,
+  requisition_approvals: pushRequisitionApproval,
 };
 
 function pushOne(app, auth, entity, payload, operation) {
   const collection = app.findCollectionByNameOrId(entity);
   if (!collection) throw new BadRequestError("Unknown entity: " + entity);
+  if (isStaff(auth) && !STAFF_PUSH[entity]) {
+    throw new ForbiddenError("Your account can only send requests.");
+  }
+  if (operation === "delete" && (entity === "departments" || entity === "department_approvers") &&
+      !hasPermission(auth, "departments.manage")) {
+    throw new ForbiddenError("Only an administrator can change departments.");
+  }
 
   const clientId = text(payload.id, 64);
   if (!clientId) throw new BadRequestError("The record has no id.");
@@ -632,8 +976,12 @@ function pullSupplier(app, record) {
   });
 }
 
-function pullItem(app, record) {
-  return Object.assign(pullCommon(record), {
+function pullItem(app, record, schema, auth) {
+  const extra = {};
+  if (schema >= SCHEMA_APPROVALS) {
+    extra.department_id = localIdOf(app, "departments", record.getString("department")) || null;
+  }
+  return Object.assign(pullCommon(record), extra, {
     code: record.getString("code"),
     name: record.getString("name"),
     category_id: localIdOf(app, "categories", record.getString("category")),
@@ -643,7 +991,8 @@ function pullItem(app, record) {
     unit: record.getString("unit"),
     reorder_level: asInt(record.get("reorder_level")),
     reorder_quantity: asInt(record.get("reorder_quantity")),
-    unit_cost: asFloat(record.get("unit_cost")),
+    // Staff never see what the school pays.
+    unit_cost: isStaff(auth) ? 0 : asFloat(record.get("unit_cost")),
     is_active: asBool(record.get("is_active")),
   });
 }
@@ -674,8 +1023,21 @@ function pullUser(app, record) {
   });
 }
 
-function pullRequisition(app, record) {
-  return Object.assign(pullCommon(record), {
+function pullRequisition(app, record, schema) {
+  const extra = {};
+  if (schema >= SCHEMA_APPROVALS) {
+    const ap = require(`${__hooks}/approvals.js`);
+    extra.department_id =
+      localIdOf(app, "departments", record.getString("department_ref")) || null;
+    extra.approver_ids = JSON.stringify(ap.parseList(record.get("approver_ids")));
+    extra.approvals_required = asInt(record.get("approvals_required"));
+    extra.ready_at = record.getString("ready_at") || null;
+    extra.override_by = localIdOf(app, "users", record.getString("override_by")) || null;
+    extra.override_reason = record.getString("override_reason");
+    extra.issued_without_approval = asBool(record.get("issued_without_approval")) ? 1 : 0;
+    extra.stock_flag = record.getString("stock_flag");
+  }
+  return Object.assign(pullCommon(record), extra, {
     code: record.getString("code"),
     department: record.getString("department"),
     requested_by: localIdOf(app, "users", record.getString("requested_by")),
@@ -746,6 +1108,39 @@ function pullMovement(app, record) {
   });
 }
 
+function pullDepartment(app, record) {
+  return Object.assign(pullCommon(record), {
+    code: record.getString("code"),
+    name: record.getString("name"),
+    description: record.getString("description"),
+    approvals_required: asInt(record.get("approvals_required")),
+    max_approvers: asInt(record.get("max_approvers")) || 5,
+    is_active: asBool(record.get("is_active")) ? 1 : 0,
+  });
+}
+
+function pullDepartmentApprover(app, record) {
+  return Object.assign(pullCommon(record), {
+    department_id: localIdOf(app, "departments", record.getString("department")),
+    user_id: record.getString("user_local") || localIdOf(app, "users", record.getString("user")),
+    position: asInt(record.get("position")),
+    assigned_by: localIdOf(app, "users", record.getString("assigned_by")),
+  });
+}
+
+function pullRequisitionApproval(app, record) {
+  const ap = require(`${__hooks}/approvals.js`);
+  return Object.assign(pullCommon(record), {
+    requisition_id: localIdOf(app, "requisitions", record.getString("requisition")),
+    approver_id: record.getString("approver_local") || localIdOf(app, "users", record.getString("approver")),
+    decision: record.getString("decision"),
+    comment: record.getString("comment"),
+    line_quantities: JSON.stringify(ap.parseQuantities(record.get("line_quantities"))),
+    decided_at: record.getString("decided_at") || record.getString("received_at"),
+    superseded: asBool(record.get("superseded")) ? 1 : 0,
+  });
+}
+
 const PULLERS = {
   categories: pullCategory,
   stores: pullStore,
@@ -758,6 +1153,9 @@ const PULLERS = {
   stock_takes: pullStockTake,
   stock_take_lines: pullStockTakeLine,
   stock_movements: pullMovement,
+  departments: pullDepartment,
+  department_approvers: pullDepartmentApprover,
+  requisition_approvals: pullRequisitionApproval,
 };
 
 function cursorOf(record) {
@@ -772,22 +1170,30 @@ function parseCursor(cursor) {
   return { updated: raw.slice(0, at), id: raw.slice(at + 1) };
 }
 
-function pullEntity(app, auth, entity, since, limit) {
+function pullEntity(app, auth, entity, since, limit, schema) {
   const school = auth.getString("school");
   const puller = PULLERS[entity];
   if (!puller) return { rows: [], records: [] };
+  if (isStaff(auth) && !STAFF_PULL[entity]) return { rows: [], records: [] };
 
-  const filter =
+  let filter =
     entity === "roles"
       ? "(school = '' || school = {:school}) && updated >= {:since}"
       : "school = {:school} && updated >= {:since}";
+  if (isStaff(auth)) {
+    if (entity === "requisitions") filter += " && requested_by = {:me}";
+    if (entity === "requisition_lines" || entity === "requisition_approvals") {
+      filter += " && requisition.requested_by = {:me}";
+    }
+    if (entity === "users") filter += " && id = {:me}";
+  }
   const records = app.findRecordsByFilter(
     entity,
     filter,
     "updated,id",
     limit + 1,
     0,
-    { school: school, since: since.updated || "" },
+    { school: school, since: since.updated || "", me: auth.id },
   );
 
   const filtered = [];
@@ -800,18 +1206,18 @@ function pullEntity(app, auth, entity, since, limit) {
 
   return {
     records: filtered.slice(0, limit),
-    rows: filtered.slice(0, limit).map((record) => puller(app, record)),
+    rows: filtered.slice(0, limit).map((record) => puller(app, record, schema, auth)),
   };
 }
 
-function pullAll(app, auth, entities, cursor, limit) {
+function pullAll(app, auth, entities, cursor, limit, schema) {
   const since = parseCursor(cursor);
   const wanted = entities && entities.length ? entities : SYNC_ENTITIES;
   const collected = [];
 
   for (const entity of wanted) {
     if (SYNC_ENTITIES.indexOf(entity) < 0) continue;
-    const page = pullEntity(app, auth, entity, since, limit);
+    const page = pullEntity(app, auth, entity, since, limit, asInt(schema));
     for (let i = 0; i < page.records.length; i++) {
       collected.push({
         entity: entity,
@@ -874,6 +1280,7 @@ function touchDevice(app, auth, installId, machineId, label, appVersion, pulling
 
 module.exports = {
   SYNC_ENTITIES,
+  recomputeRequisition,
   requireActiveUser,
   pushOne,
   pullAll,

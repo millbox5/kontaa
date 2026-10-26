@@ -45,10 +45,10 @@ enum MovementType {
 /// Lifecycle of a department requisition.
 enum RequisitionStatus {
   draft('draft', 'Draft'),
-  submitted('submitted', 'Submitted'),
-  approved('approved', 'Approved'),
+  submitted('submitted', 'Pending approval'),
+  approved('approved', 'Ready to issue'),
   rejected('rejected', 'Rejected'),
-  fulfilled('fulfilled', 'Fulfilled'),
+  fulfilled('fulfilled', 'Issued'),
   cancelled('cancelled', 'Cancelled');
 
   const RequisitionStatus(this.storageKey, this.label);
@@ -63,6 +63,23 @@ enum RequisitionStatus {
 
   static RequisitionStatus fromStorage(String value) =>
       values.firstWhere((e) => e.storageKey == value, orElse: () => draft);
+}
+
+/// One approver's answer on a requisition.
+enum ApprovalDecision {
+  approved('approved', 'Approved'),
+  rejected('rejected', 'Rejected'),
+
+  /// An administrator approving on behalf of every approver.
+  override('override', 'Approved by admin override');
+
+  const ApprovalDecision(this.storageKey, this.label);
+
+  final String storageKey;
+  final String label;
+
+  static ApprovalDecision fromStorage(String value) =>
+      values.firstWhere((e) => e.storageKey == value, orElse: () => approved);
 }
 
 /// Lifecycle of a physical stock count.
@@ -169,7 +186,8 @@ enum UserRoleCode {
   storekeeper('storekeeper', 'Storekeeper'),
   departmentHead('department_head', 'Department Head'),
   auditor('auditor', 'Auditor'),
-  viewer('viewer', 'Viewer');
+  viewer('viewer', 'Viewer'),
+  normalStaff('normal_staff', 'Normal Staff');
 
   const UserRoleCode(this.storageKey, this.label);
 

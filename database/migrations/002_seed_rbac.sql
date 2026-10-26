@@ -33,6 +33,8 @@ INSERT INTO permissions (code, module, action, description) VALUES
   ('requisitions.edit',     'requisitions', 'edit',    'Edit a draft requisition'),
   ('requisitions.approve',  'requisitions', 'approve', 'Approve or reject requisitions'),
   ('requisitions.fulfil',   'requisitions', 'fulfil',  'Issue stock against a requisition'),
+  ('requisitions.override', 'requisitions', 'override','Approve or reject any requisition, whoever its approvers are'),
+  ('requisitions.bypass',   'requisitions', 'bypass',  'Issue stock against a requisition that is not yet approved'),
 
   ('reports.view',          'reports',      'view',    'Run stock and movement reports'),
   ('reports.export',        'reports',      'export',  'Export reports to file'),
@@ -40,6 +42,7 @@ INSERT INTO permissions (code, module, action, description) VALUES
   ('users.view',            'users',        'view',    'View user accounts'),
   ('users.manage',          'users',        'manage',  'Create, disable and edit users'),
   ('users.roles',           'users',        'roles',   'Assign roles and edit permissions'),
+  ('users.sessions',        'users',        'sessions','See where people are signed in and sign them out'),
 
   ('settings.view',         'settings',     'view',    'View application settings'),
   ('settings.edit',         'settings',     'edit',    'Change school details and preferences'),
@@ -51,7 +54,9 @@ INSERT INTO permissions (code, module, action, description) VALUES
   ('licence.view',          'licence',      'view',    'View licence details'),
   ('licence.activate',      'licence',      'activate','Activate or renew the licence'),
 
-  ('audit.view',            'audit',        'view',    'Read the audit trail')
+  ('audit.view',            'audit',        'view',    'Read the audit trail'),
+
+  ('departments.manage',    'departments',  'manage',  'Create departments and assign their approvers')
 ON DUPLICATE KEY UPDATE
   module      = VALUES(module),
   action      = VALUES(action),
@@ -68,7 +73,8 @@ INSERT INTO roles (id, school_id, code, name, description, is_system, created_at
   ('role_storekeeper',      NULL, 'storekeeper',      'Storekeeper',           'Records receipts, issues and transfers.',                   1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
   ('role_department_head',  NULL, 'department_head',  'Department Head',       'Raises requisitions for a department.',                     1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
   ('role_auditor',          NULL, 'auditor',          'Auditor',               'Read-only access with report export.',                      1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
-  ('role_viewer',           NULL, 'viewer',           'Viewer',                'Read-only access to stock and reports.',                    1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+  ('role_viewer',           NULL, 'viewer',           'Viewer',                'Read-only access to stock and reports.',                    1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
+  ('role_normal_staff',     NULL, 'normal_staff',     'Normal Staff',          'Raises requisitions and follows their own requests.',       1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
 ON DUPLICATE KEY UPDATE
   name        = VALUES(name),
   description = VALUES(description),
@@ -142,6 +148,12 @@ INSERT INTO role_permissions (role_id, permission_code) VALUES
   ('role_viewer', 'inventory.view'),
   ('role_viewer', 'stock.view'),
   ('role_viewer', 'reports.view')
+ON DUPLICATE KEY UPDATE role_id = role_id;
+
+-- normal_staff: raises requisitions and follows its own, nothing else.
+INSERT INTO role_permissions (role_id, permission_code) VALUES
+  ('role_normal_staff', 'requisitions.create'),
+  ('role_normal_staff', 'requisitions.edit')
 ON DUPLICATE KEY UPDATE role_id = role_id;
 
 INSERT INTO schema_migrations (version, name)
