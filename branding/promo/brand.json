@@ -1,0 +1,29 @@
+{
+  "name": "Kontaa",
+  "tagline": "School stock, under control. Online or offline.",
+  "product": "Rwandan Schools Stock Management System",
+  "colors": {
+    "primary": "#0D00FF",
+    "primaryDark": "#0500A6",
+    "logoGreen": "#72BA1D",
+    "accent": "#F9A825",
+    "success": "#2E7D32",
+    "warning": "#EF6C00",
+    "danger": "#C62828",
+    "info": "#1565C0",
+    "background": "#F5F5F5",
+    "surface": "#FFFFFF",
+    "textPrimary": "#111111",
+    "textSecondary": "#555555"
+  },
+  "fonts": {
+    "family": "Gilroy",
+    "regular": "fonts/Gilroy-Light.otf",
+    "bold": "fonts/Gilroy-ExtraBold.otf",
+    "truetype": ["fonts/truetype/Gilroy-Light.ttf", "fonts/truetype/Gilroy-ExtraBold.ttf"]
+  },
+  "icons": "Lucide (lucide_flutter), outlined, 1.5px stroke",
+  "logo": ["branding/promo/logo.png", "branding/promo/kontaa-logo.png", "branding/promo/app_icon.png"],
+  "style": "Square corners, hairline borders, no shadows; electric-blue top bar with a green pattern strip.",
+  "screenshotSize": [1600, 1000]
+}

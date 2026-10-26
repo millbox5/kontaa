@@ -84,3 +84,6 @@ node_modules/
 /apps/
 /recovered_blobs/
 /.qoder/
+
+# Marketing renders (copied to branding/promo/screenshots)
+test/screenshots/goldens/

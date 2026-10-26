@@ -293,41 +293,41 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 24),
-            Card(
-              elevation: 0,
-              color: AppColors.surface,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Getting started',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Set up your stores, categories and items, then record '
-                      'receipts and issues. Everything is written to this '
-                      'computer first and uploaded when the school server is '
-                      'reachable.',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      data.items == 0
-                          ? 'Next: add your first item under Inventory.'
-                          : 'Inventory, movements and reports are the next '
-                                'screens to wire up.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.textSecondary,
+            // Only for a school that has not added anything yet.
+            if (data.items == 0) ...[
+              const SizedBox(height: 24),
+              Card(
+                elevation: 0,
+                color: AppColors.surface,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Getting started',
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Set up your stores, categories and items, then record '
+                        'receipts and issues. Everything is written to this '
+                        'computer first and uploaded when the school server is '
+                        'reachable.',
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Next: add your first item under Inventory.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
