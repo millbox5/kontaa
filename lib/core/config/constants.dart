@@ -16,7 +16,7 @@ class AppConstants {
   /// builds.
   static const String appVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.5.0+1500',
+    defaultValue: '1.6.0+1600',
   );
 
   /// The brand mark shown on the splash, drawer and sign-in screens.
