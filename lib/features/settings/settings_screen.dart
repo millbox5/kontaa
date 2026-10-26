@@ -12,7 +12,7 @@ import 'package:kontaa/core/errors/exceptions.dart';
 import 'package:kontaa/core/network/dio_client.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/core/utils/saved_files.dart';
-import 'package:kontaa/data/remote/update_api.dart';
+import 'package:kontaa/features/update/update_controller.dart';
 import 'package:kontaa/domain/models/school.dart';
 import 'package:kontaa/features/auth/sign_in_screen.dart';
 import 'package:kontaa/features/common/loaders.dart';
@@ -138,12 +138,14 @@ class SettingsScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Keep the app up to date by checking for a new build on the school server.',
+                  'Kontaa checks for a new version when it starts and every '
+                  'few hours. Updates are verified before they are installed.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: AppColors.textSecondary,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const _AutoUpdateSwitch(),
+                const SizedBox(height: 4),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: FilledButton.icon(
@@ -183,69 +185,36 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _checkForUpdates(BuildContext context, WidgetRef ref) async {
-    final config = ref.read(appConfigProvider);
-    final service = AppUpdateService(
-      client: DioClient(config: config, timeout: const Duration(seconds: 20)),
-      config: config,
-    );
-
-    final AppUpdateInfo info;
-    try {
-      info = await withBusyOverlay(
-        context,
-        () => service.check(),
-        message: 'Checking for updates…',
-      );
-    } on AppException catch (error) {
-      if (!context.mounted) return;
-      _showSnack(context, error.message);
-      return;
-    } catch (_) {
-      if (!context.mounted) return;
-      _showSnack(context, 'Could not check for updates. Please try again.');
-      return;
-    }
-
-    if (!context.mounted) return;
-    if (info.upToDate) {
-      final message = info.message.isNotEmpty
-          ? info.message
-          : "You're on the latest update.";
-      _showSnack(context, message);
-      return;
-    }
-
-    final hasNotes = info.notes != null && info.notes!.isNotEmpty;
-    final wants = await showConfirmSheet(
+    final controller = ref.read(updateControllerProvider.notifier);
+    final status = await withBusyOverlay(
       context,
-      title: 'Update available',
-      message: hasNotes
-          ? 'Version ${info.latestVersion ?? 'new'} is ready to download.\n\n${info.notes}'
-          : 'Version ${info.latestVersion ?? 'new'} is ready to download.',
-      confirmLabel: 'Download',
+      controller.checkNow,
+      message: 'Checking for updates…',
     );
-    if (!wants || !context.mounted) return;
-
-    try {
-      final directory = await appFilesDirectory();
-      if (!context.mounted) return;
-      final path = await withBusyOverlay(
-        context,
-        () => service.download(info, directory: directory.path),
-        message: 'Downloading update…',
-      );
-      await revealSavedFile(path);
-      if (!context.mounted) return;
-      _showSnack(
-        context,
-        'Update downloaded to $path. Run the installer to finish updating.',
-      );
-    } on AppException catch (error) {
-      if (!context.mounted) return;
-      _showSnack(context, error.message);
-    } catch (_) {
-      if (!context.mounted) return;
-      _showSnack(context, 'The download failed. Please try again.');
+    if (!context.mounted) return;
+    switch (status) {
+      case UpdateUpToDate():
+        _showSnack(context, "You're on the latest version.");
+      case UpdateError(:final message):
+        _showSnack(context, message);
+      case UpdateNeedsManual(:final reason):
+        _showSnack(context, reason);
+      case UpdateIsReady(:final version, :final notes):
+        final hasNotes = notes != null && notes.isNotEmpty;
+        final install = await showConfirmSheet(
+          context,
+          title: 'Version $version is ready',
+          message: Platform.isAndroid
+              ? 'The update is downloaded and checked. Install it now?'
+                    '${hasNotes ? '\n\n$notes' : ''}'
+              : 'The update is downloaded and checked. Kontaa will close and '
+                    'reopen on the new version. Your work is saved.'
+                    '${hasNotes ? '\n\n$notes' : ''}',
+          confirmLabel: Platform.isAndroid ? 'Install' : 'Restart now',
+        );
+        if (install && context.mounted) await controller.installNow();
+      default:
+        break;
     }
   }
 
@@ -378,5 +347,28 @@ class SettingsScreen extends ConsumerWidget {
     if (dot < 0 || dot == path.length - 1) return null;
     final extension = path.substring(dot + 1).toLowerCase();
     return const {'png', 'jpg', 'jpeg'}.contains(extension) ? extension : null;
+  }
+}
+
+/// "Update automatically" on/off, stored with the updater itself.
+class _AutoUpdateSwitch extends ConsumerWidget {
+  const _AutoUpdateSwitch();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(autoUpdateEnabledProvider).value ?? true;
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Update automatically'),
+      subtitle: const Text(
+        'Download new versions in the background and install them the next '
+        'time Kontaa starts.',
+      ),
+      value: enabled,
+      onChanged: (value) async {
+        await ref.read(updateControllerProvider.notifier).setAutoUpdate(value);
+        ref.invalidate(autoUpdateEnabledProvider);
+      },
+    );
   }
 }

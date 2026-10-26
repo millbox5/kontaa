@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +11,9 @@ import 'package:kontaa/core/config/env.dart';
 import 'package:kontaa/core/logging/app_logger.dart';
 import 'package:kontaa/core/theme/app_theme.dart';
 import 'package:kontaa/core/theme/app_typography.dart';
+import 'package:kontaa/core/network/dio_client.dart';
+import 'package:kontaa/data/remote/update_api.dart';
+import 'package:kontaa/services/update/auto_updater.dart';
 import 'package:kontaa/features/shell/app_shell.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 
@@ -40,6 +46,12 @@ void main() {
 
       await AppLogger.initFileSink();
 
+      // A verified update downloaded last time is installed before the window
+      // opens: the helper replaces the files once this process has exited.
+      if (kReleaseMode && await _installStagedUpdate(appConfig)) {
+        exit(0);
+      }
+
       binding.platformDispatcher.onError = (error, stack) {
         AppLogger.error(
           'Uncaught platform error',
@@ -55,6 +67,22 @@ void main() {
       AppLogger.error('Uncaught zone error', error: error, stackTrace: stack);
     },
   );
+}
+
+/// Never stops the app from starting: any problem just skips the install.
+Future<bool> _installStagedUpdate(AppConfig config) async {
+  try {
+    final updater = AutoUpdater(
+      service: AppUpdateService(
+        client: DioClient(config: config),
+        config: config,
+      ),
+    );
+    return await updater.applyOnLaunch();
+  } on Object catch (error, stack) {
+    AppLogger.warning('Staged update skipped: $error', stackTrace: stack);
+    return false;
+  }
 }
 
 class RssmsApp extends StatelessWidget {

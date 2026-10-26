@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:kontaa/features/update/update_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:kontaa/core/config/constants.dart';
@@ -52,6 +54,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   String? _startupError;
   String? _fatalError;
   Timer? _licenceTimer;
+  UpdateScheduler? _updates;
 
   @override
   void initState() {
@@ -62,6 +65,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void dispose() {
     _licenceTimer?.cancel();
+    _updates?.stop();
     super.dispose();
   }
 
@@ -125,6 +129,12 @@ class _AppShellState extends ConsumerState<AppShell> {
       // Realtime only speaks when a cloud session exists; start() checks that
       // itself and stays silent otherwise. The periodic sync is unaffected.
       unawaited(ref.read(realtimeCoordinatorProvider).start());
+      // Release builds look for an update in the background; tests and debug
+      // runs never replace themselves.
+      if (kReleaseMode && widget.bootstrap == null) {
+        _updates = UpdateScheduler(ref.read(updateControllerProvider.notifier))
+          ..start();
+      }
       final probe = widget.bootstrap ?? _probeBackend;
       unawaited(
         probe()
@@ -258,6 +268,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 _LicenceBanner(session: session),
               if (_startupError != null)
                 _StartupBanner(message: _startupError!, onRetry: _retry),
+              if (session.isSignedIn) const UpdateBanner(),
               Expanded(
                 child: session.isSignedIn
                     ? _destinationBody(destination)
