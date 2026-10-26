@@ -1,8 +1,13 @@
+import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
+import 'package:kontaa/core/logging/app_logger.dart';
+import 'package:kontaa/features/common/file_view_pages.dart';
+import 'package:kontaa/services/documents/requisition_form.dart';
+import 'package:kontaa/services/documents/requisition_form_pdf.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/domain/enums.dart';
 import 'package:kontaa/domain/models/inventory.dart';
@@ -551,6 +556,11 @@ class _DetailWithActions extends ConsumerWidget {
                 : 'Issue',
           ),
         ),
+      OutlinedButton.icon(
+        onPressed: () => _printForm(context, ref),
+        icon: const Icon(LucideIcons.printer, size: 16),
+        label: const Text('Print form'),
+      ),
       if (canCancel)
         TextButton.icon(
           style: TextButton.styleFrom(foregroundColor: AppColors.danger),
@@ -567,6 +577,44 @@ class _DetailWithActions extends ConsumerWidget {
       approverNames: loaded.approverNames,
       approvals: loaded.approvals,
       actions: actions,
+    );
+  }
+
+  /// Shows the request on the school's paper requisition form, with the
+  /// signatures collected so far, ready to print, save or share.
+  Future<void> _printForm(BuildContext context, WidgetRef ref) async {
+    final r = loaded.requisition;
+    final Uint8List? bytes;
+    try {
+      bytes = await withBusyOverlay(context, () async {
+        final data = await ref.read(appDataProvider.future);
+        final form = await RequisitionForm.forRequisition(data, r.id);
+        if (form == null) return null;
+        return RequisitionFormPdf().build(form);
+      }, message: 'Preparing the form…');
+    } on Object catch (error, stack) {
+      AppLogger.error(
+        'Requisition form failed',
+        error: error,
+        stackTrace: stack,
+      );
+      if (context.mounted) _say(context, 'Could not build the form: $error');
+      return;
+    }
+    if (!context.mounted) return;
+    if (bytes == null) {
+      _say(context, 'Finish the school setup before printing forms.');
+      return;
+    }
+    final safe = r.code.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '-');
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PdfViewPage(
+          title: 'Requisition ${r.code}',
+          bytes: bytes!,
+          fileName: 'requisition-$safe.pdf',
+        ),
+      ),
     );
   }
 

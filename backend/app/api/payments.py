@@ -18,6 +18,7 @@ from app.api.licence import _admin, _ip, _service as _licence_service
 from app.licensing.codes import AttemptLimiter
 from app.licensing.errors import LicenceFailure
 from app.payments import config as payment_config
+from app.payments.plans import PlanError
 from app.payments.service import PaymentError, PaymentService
 from app.settings import settings
 
@@ -41,6 +42,7 @@ def _fail(exc: PaymentError) -> HTTPException:
 class QuoteBody(BaseModel):
     months: int = 1
     couponCode: str | None = None
+    planCode: str | None = None
 
 
 class CheckoutBody(BaseModel):
@@ -55,6 +57,7 @@ class CheckoutBody(BaseModel):
     machineId: str = ""
     deviceName: str = ""
     appVersion: str = ""
+    planCode: str | None = None
 
 
 class StatusBody(BaseModel):
@@ -79,27 +82,59 @@ class MarkPaidBody(BaseModel):
     reference: str = ""
 
 
+class PlanBody(BaseModel):
+    code: str
+    name: str
+    tier: str = "standard"
+    monthlyPrice: int
+    seats: int = 1
+    maxMonths: int = 12
+    description: str = ""
+    active: bool = True
+    isDefault: bool = False
+    sortOrder: int = 0
+
+
 # ----------------------------------------------------------------- client API
 
 
 @router.get("/api/v1/payments/plan")
 def payment_plan(request: Request) -> dict[str, Any]:
+    """The default plan, in the shape every app version understands, plus the
+    full list for apps that let the school choose."""
+    store = _payments().plans
+    try:
+        plan = store.default()
+        plans = [p.to_json() for p in store.list(active_only=True)]
+    except Exception:  # database unreachable: keep quoting the configured plan
+        log.exception("Plans could not be read; using the configured plan")
+        from app.payments.plans import _settings_plan
+
+        plan = _settings_plan()
+        plans = [plan.to_json()]
     return {
-        "plan": settings.plan_code,
-        "monthlyPrice": settings.plan_monthly_price_rwf,
+        "plan": plan.code,
+        "planName": plan.name,
+        "monthlyPrice": plan.monthly_price,
         "currency": "RWF",
-        "maxMonths": settings.plan_max_months,
-        "seats": settings.plan_seats,
+        "maxMonths": plan.max_months,
+        "seats": plan.seats,
+        "plans": plans,
         "mode": payment_config.effective_mode(),
         # True only when real mobile money requests will go out.
         "ready": not payment_config.missing(request),
     }
 
 
+@router.get("/api/v1/payments/plans")
+def payment_plans() -> dict[str, Any]:
+    return {"plans": [p.to_json() for p in _payments().plans.list(active_only=True)]}
+
+
 @router.post("/api/v1/payments/quote")
 def payment_quote(body: QuoteBody) -> dict[str, Any]:
     try:
-        return _payments().quote(body.months, body.couponCode).to_json()
+        return _payments().quote(body.months, body.couponCode, body.planCode).to_json()
     except PaymentError as exc:
         raise _fail(exc) from exc
 
@@ -126,6 +161,7 @@ def payment_checkout(body: CheckoutBody, request: Request) -> dict[str, Any]:
             device_name=body.deviceName,
             app_version=body.appVersion,
             public_base_url=payment_config.public_base(request),
+            plan_code=body.planCode,
         )
     except PaymentError as exc:
         raise _fail(exc) from exc
@@ -325,3 +361,30 @@ def admin_toggle_coupon(
         return _payments().set_coupon_active(coupon_id, action == "activate")
     except PaymentError as exc:
         raise _fail(exc) from exc
+
+
+# ------------------------------------------------------------------ plans
+
+
+@router.get("/api/v1/admin/plans")
+def admin_plans(
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    _admin(x_admin_token, x_admin_actor)
+    return {"plans": [p.to_json() for p in _payments().plans.list()]}
+
+
+@router.put("/api/v1/admin/plans")
+def admin_save_plan(
+    body: PlanBody,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    actor = _admin(x_admin_token, x_admin_actor)
+    try:
+        plan = _payments().plans.save(body.model_dump())
+    except PlanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    log.info("Plan %s saved by %s", plan.code, actor)
+    return {"plan": plan.to_json()}

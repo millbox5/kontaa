@@ -2,7 +2,10 @@
 /// Used by tool/pocketbase_test/run.sh; never deployed.
 migrate((app) => {
   const schools = new Collection({ type: "base", name: "schools", fields: [
-    { name: "name", type: "text" }, { name: "code", type: "text" } ] });
+    { name: "name", type: "text" }, { name: "code", type: "text" },
+    { name: "district", type: "text" }, { name: "sector", type: "text" },
+    { name: "cell", type: "text" }, { name: "village", type: "text" },
+    { name: "phone", type: "text" }, { name: "email", type: "text" } ] });
   app.save(schools);
 
   const users = app.findCollectionByNameOrId("users");

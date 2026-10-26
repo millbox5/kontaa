@@ -38,15 +38,21 @@ export async function POST(request: Request) {
       throw new Forbidden(400, "Say why, in a few words.");
     }
 
-    let expiresAt: string | undefined;
+    // Days are added on the licensing server to what the licence has left, so
+    // renewing early never throws away the remaining time.
+    let days: number | undefined;
     if (action === "extend") {
-      const days = Number(body.days ?? 0);
-      if (!Number.isFinite(days) || days < 1 || days > 36500) {
-        throw new Forbidden(400, "Give a number of days between 1 and 36500.");
+      days = Number(body.days ?? 0);
+      if (!Number.isInteger(days) || days < 1 || days > 36500) {
+        throw new Forbidden(400, "Give a whole number of days between 1 and 36500.");
       }
-      const base = new Date();
-      base.setUTCDate(base.getUTCDate() + Math.round(days));
-      expiresAt = base.toISOString();
+    }
+    let seats: number | undefined;
+    if (action === "seats") {
+      seats = Number(body.seats ?? 0);
+      if (!Number.isInteger(seats) || seats < 1 || seats > 500) {
+        throw new Forbidden(400, "Give a whole number of seats between 1 and 500.");
+      }
     }
 
     const result = await serverLicenceAction(
@@ -56,7 +62,8 @@ export async function POST(request: Request) {
         reason,
         deviceId: body.deviceId,
         codeId: body.codeId,
-        expiresAt,
+        days,
+        seats,
       },
       email,
     );

@@ -159,7 +159,13 @@ class WpLicenceIssueBody(BaseModel):
 
 
 class WpLicenceExtendBody(BaseModel):
-    expiresAt: datetime
+    # Either add [days] to what is left, or set an exact [expiresAt].
+    expiresAt: datetime | None = None
+    days: int | None = None
+
+
+class WpLicenceSeatsBody(BaseModel):
+    seats: int
 
 
 class WpLicenceReasonBody(BaseModel):

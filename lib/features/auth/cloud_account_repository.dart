@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:kontaa/core/config/env.dart';
 import 'package:kontaa/core/errors/exceptions.dart';
@@ -806,6 +808,10 @@ class CloudAccountRepository implements EmailVerifier {
         currency: body['currency']?.toString() ?? 'RWF',
         motto: body['motto']?.toString() ?? '',
         address: body['address']?.toString() ?? '',
+        // The logo lives in a file next to the database. Signing in again
+        // must not lose it: keep this computer's copy unless the school
+        // shared one on the server.
+        logoPath: await _logoFrom(body['logo'], existing?.logoPath),
         isConfigured: body['is_configured'] == true,
         createdAt: createdAt,
         updatedAt: updatedAt,
@@ -837,6 +843,128 @@ class CloudAccountRepository implements EmailVerifier {
       );
     } on Object catch (error) {
       AppLogger.debug('Could not link the PocketBase user: $error');
+    }
+  }
+
+  /// Sets the password of the account behind [email], proven by the emailed
+  /// [code]. Used for a first sign-in (an administrator added the person) and
+  /// for a forgotten password. Returns null on success, else the reason.
+  Future<String?> choosePassword({
+    required String email,
+    required String code,
+    required String password,
+  }) async {
+    try {
+      await dio.postJson('/api/v1/auth/password', {
+        'email': email.trim().toLowerCase(),
+        'code': code.trim(),
+        'password': password,
+      });
+      // The local copy, if any, must accept the new password offline too.
+      final local = await data.users.findByEmail(email);
+      if (local != null) {
+        await data.users.setLocalPassword(
+          local.id,
+          PasswordHasher.hash(password),
+        );
+        await data.users.setMustChangePassword(local.id, false);
+      }
+      return null;
+    } on ServerException catch (error) {
+      if (error.code == 404 && error.message.contains('No account')) {
+        return error.message;
+      }
+      if (error.code == 404) {
+        return 'The school server cannot set passwords yet. Ask your '
+            'administrator to update it.';
+      }
+      return _friendlyAuthError(error);
+    } on Object catch (error) {
+      return _friendlyAuthError(error);
+    }
+  }
+
+  /// Sends the signed-in user's signature (a base64 PNG, or '' to remove it)
+  /// to the school server. Returns null on success, else the reason.
+  Future<String?> uploadSignature(String signature) async {
+    final token = await data.school.setting(AuthStorageKeys.token);
+    if (token == null || token.isEmpty) {
+      return 'Sign in with your school account to share the signature.';
+    }
+    try {
+      await dio.postJson(
+        '/api/v1/me/signature',
+        {'signature': signature},
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      return null;
+    } on Object catch (error) {
+      return _friendlyAuthError(error);
+    }
+  }
+
+  /// Sends the school's letterhead (logo and address lines) to the server so
+  /// every computer of the school prints the same page. Returns null on
+  /// success, else the reason.
+  Future<String?> uploadLetterhead(School school) async {
+    final token = await data.school.setting(AuthStorageKeys.token);
+    if (token == null || token.isEmpty) {
+      return 'Sign in with the school account to share the letterhead.';
+    }
+    String? logo;
+    final path = school.logoPath ?? '';
+    if (path.isNotEmpty) {
+      final file = File(path);
+      if (await file.exists()) {
+        logo = base64Encode(await file.readAsBytes());
+      }
+    }
+    try {
+      await dio.postJson(
+        '/api/v1/school/letterhead',
+        {
+          'name': school.name,
+          'district': school.district,
+          'sector': school.sector,
+          'cell': school.cell,
+          'village': school.village,
+          'phone': school.phone,
+          'email': school.email,
+          'logo': ?logo,
+        },
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      return null;
+    } on Object catch (error) {
+      return _friendlyAuthError(error);
+    }
+  }
+
+  Future<String?> _logoFrom(Object? remote, String? current) async {
+    final text = remote?.toString() ?? '';
+    if (text.isEmpty) return current;
+    return await _storeLogo(text) ?? current;
+  }
+
+  /// Writes a logo downloaded from the server next to the database and
+  /// returns its path.
+  Future<String?> _storeLogo(String base64Logo) async {
+    try {
+      final bytes = base64Decode(base64Logo);
+      final support = await getApplicationSupportDirectory();
+      final branding = await Directory(
+        '${support.path}${Platform.pathSeparator}branding',
+      ).create(recursive: true);
+      final jpeg = bytes.length > 2 && bytes[0] == 0xFF && bytes[1] == 0xD8;
+      final target = File(
+        '${branding.path}${Platform.pathSeparator}'
+        'school_logo_${data.workspaceId}.${jpeg ? 'jpg' : 'png'}',
+      );
+      await target.writeAsBytes(bytes, flush: true);
+      return target.path;
+    } on Object catch (error) {
+      AppLogger.debug('Could not store the school logo: $error');
+      return null;
     }
   }
 

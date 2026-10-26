@@ -44,8 +44,8 @@ export default async function PaymentsPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-[32px] font-bold leading-tight">Payments</h1>
-        <p className="mt-1 max-w-prose text-[15px] text-ink-soft">
+        <h1 className="text-[28px] font-bold leading-tight text-ink">Payments</h1>
+        <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
           Schools buy or renew their licence in the app with MTN MoMo or Airtel Money through
           InTouchPay. The licence turns on by itself once the payment is approved.
         </p>

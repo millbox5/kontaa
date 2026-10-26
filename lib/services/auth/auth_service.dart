@@ -93,7 +93,8 @@ class AuthService {
     final storedHash = user.passwordHash;
     if (storedHash == null || storedHash.isEmpty) {
       return const AuthResult.failure(
-        'This account has no password set. Ask an administrator to reset it.',
+        'This account has no password yet. Sign in with the school account '
+        '(your email) to choose one.',
       );
     }
     if (!PasswordHasher.verify(password, storedHash)) {

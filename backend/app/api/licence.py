@@ -15,6 +15,7 @@ from app.models.wire import (
     WpLicenceCodeBody,
     WpLicenceDeviceBody,
     WpLicenceExtendBody,
+    WpLicenceSeatsBody,
     WpLicenceHeartbeatBody,
     WpLicenceIssueBody,
     WpLicenceIssueResponse,
@@ -235,9 +236,25 @@ def admin_extend(
         return _service().extend_licence(
             licence_id,
             expires_at=body.expiresAt,
+            days=body.days,
             actor=actor,
             ip=_ip(request),
         )
+    except LicenceFailure as exc:
+        raise _admin_failure(exc) from exc
+
+
+@router.post("/api/v1/admin/licences/{licence_id}/seats")
+def admin_set_seats(
+    licence_id: str,
+    body: WpLicenceSeatsBody,
+    request: Request,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict:
+    actor = _admin(x_admin_token, x_admin_actor)
+    try:
+        return _service().set_seats(licence_id, body.seats, actor=actor, ip=_ip(request))
     except LicenceFailure as exc:
         raise _admin_failure(exc) from exc
 

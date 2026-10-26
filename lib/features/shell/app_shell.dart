@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:kontaa/features/settings/signature_section.dart';
 import 'package:kontaa/features/update/update_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
@@ -828,6 +829,16 @@ class _UserPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'My account and signature',
+      child: InkWell(
+        onTap: () => openMyAccountSheet(context),
+        child: _pill(context),
+      ),
+    );
+  }
+
+  Widget _pill(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -930,6 +941,15 @@ class AppShellDrawer extends ConsumerWidget {
                 ],
               ),
             ),
+            if (ref.watch(sessionProvider).isSignedIn)
+              DrawerListItem(
+                icon: LucideIcons.penLine,
+                label: 'My signature',
+                selected: false,
+                // Opened over the drawer: closing the drawer first would
+                // leave this context unmounted.
+                onTap: () => openMyAccountSheet(context),
+              ),
             if (ref.watch(sessionProvider).isSignedIn)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),

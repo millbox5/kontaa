@@ -74,7 +74,7 @@ class UserDao extends BaseDao<AppUser> {
         ? const <Map<String, Object?>>[]
         : await exec.query(
             'users',
-            columns: ['password_hash', 'password_salt'],
+            columns: ['password_hash', 'password_salt', 'signature'],
             where: 'id = ?',
             whereArgs: [id],
             limit: 1,
@@ -87,12 +87,40 @@ class UserDao extends BaseDao<AppUser> {
             row['password_hash'] ?? existing.single['password_hash'],
         'password_salt':
             row['password_salt'] ?? existing.single['password_salt'],
+        // A signature saved here but not uploaded yet must survive a pull
+        // that does not carry one.
+        if ((row['signature']?.toString() ?? '').isEmpty)
+          'signature': existing.single['signature'],
       },
     }, executor: executor);
   }
 
   Future<AppUser?> findByUsername(String username) =>
       findOneBy('username', username);
+
+  /// The account using [email] (compared without case), if any.
+  Future<AppUser?> findByEmail(String email) async {
+    final address = email.trim().toLowerCase();
+    if (address.isEmpty) return null;
+    final rows = await findAll(
+      where: 'LOWER(email) = ? OR LOWER(username) = ?',
+      whereArgs: [address, address],
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// Stores [userId]'s signature on this computer. The owner's copy reaches
+  /// the server through its own route, never through a user push, so this
+  /// does not touch the outbox.
+  Future<void> setSignature(String userId, String? signature) async {
+    final handle = await db.database;
+    await handle.update(
+      'users',
+      {'signature': signature},
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
+  }
 
   Future<List<AppUser>> activeUsers() =>
       findAll(where: 'is_active = 1', orderBy: 'full_name ASC');

@@ -53,31 +53,31 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-inkless/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby={heading}
     >
-      <div className="w-full max-w-lg border border-line bg-surface">
-        <h2 id={heading} className="border-b border-line px-4 py-3 text-[22px] font-medium">
+      <div className="w-full max-w-lg rounded-[18px] bg-dropdown shadow-pop ring-1 ring-card-bd">
+        <h2 id={heading} className="px-5 pt-5 text-[18px] font-bold">
           {title}
         </h2>
-        <div className="space-y-4 p-4">
-          <p className="text-[15px] text-ink-soft">{detail}</p>
+        <div className="space-y-4 px-5 py-4">
+          <p className="text-[14px] text-ink-soft">{detail}</p>
           {note ? (
             <label className="block">
-              <span className="mb-1 block text-[13px] font-medium uppercase tracking-wide text-ink-soft">
+              <span className="mb-1.5 block text-[12px] font-medium text-ink-soft">
                 {note.label}
               </span>
               <textarea
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
                 placeholder={note.placeholder}
-                className="min-h-[88px] w-full border border-line bg-surface p-2 text-[15px]"
+                className="min-h-[88px] w-full rounded-[10px] bg-inset p-3 text-[14px] text-ink ring-1 ring-line outline-none focus:ring-2 focus:ring-primary/70"
               />
             </label>
           ) : null}
-          <p className="text-[13px] uppercase tracking-wide text-ink-soft">
+          <p className="text-[12.5px] text-ink-soft">
             Type <span className="font-mono text-ink">{expect}</span> to confirm
           </p>
           <Input
@@ -88,7 +88,7 @@ export function ConfirmDialog({
             aria-label={`Confirmation for ${title}`}
           />
         </div>
-        <div className="flex justify-end gap-2 border-t border-line px-4 py-3">
+        <div className="flex justify-end gap-2 border-t border-divider px-5 py-4">
           <Button type="button" tone="quiet" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>

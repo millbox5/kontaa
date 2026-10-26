@@ -4,6 +4,22 @@ import json, os, sys, urllib.request, urllib.error
 B = os.environ.get("PB_URL", "http://127.0.0.1:8098")
 fails = []
 
+# Stand-in for the Kontaa account service: only the code 123456 is right.
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class _AuthStub(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+        ok = self.path == "/api/v1/auth/verify-email" and body.get("code") == "123456"
+        out = json.dumps({"verified": ok, "message": "" if ok else "That code is not correct."}).encode()
+        self.send_response(200); self.send_header("content-type", "application/json"); self.end_headers()
+        self.wfile.write(out)
+    def log_message(self, *a): pass
+
+_stub = HTTPServer(("127.0.0.1", int(os.environ.get("AUTH_PORT", "8099"))), _AuthStub)
+threading.Thread(target=_stub.serve_forever, daemon=True).start()
+
 def call(method, path, body=None, token=None, headers=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(B + path, data=data, method=method)
@@ -24,7 +40,7 @@ _, su = call("POST", "/api/collections/_superusers/auth-with-password",
 SU = su["token"]
 _, school = call("POST", "/api/collections/schools/records", {"name": "Test School", "code": "TS"}, SU)
 
-ADMIN_P = ["departments.manage", "requisitions.override", "requisitions.approve", "requisitions.fulfil", "requisitions.bypass", "users.sessions"]
+ADMIN_P = ["departments.manage", "requisitions.override", "requisitions.approve", "requisitions.fulfil", "requisitions.bypass", "users.sessions", "settings.edit", "users.manage", "users.roles", "inventory.create", "inventory.edit", "inventory.delete", "stock.create", "stock.edit", "stock.approve", "suppliers.create", "suppliers.edit"]
 people = {
   "admin": ("school_admin", ADMIN_P),
   "a": ("department_head", ["requisitions.approve"]),
@@ -196,6 +212,105 @@ st, res = call("POST", "/api/v1/sync/push", {"records": []}, tok["keeper"], {"X-
 check("a signed-out device is refused", st == 401 and "administrator" in res.get("message", ""), (st, res))
 st, other = call("GET", "/api/v1/sessions", None, tok["admin"])
 check("revoked sessions leave the list", all(x["id"] != s2["sessionId"] for x in other.get("sessions", [])), other)
+
+# 19. The requisition form: where each signer sits on the paper.
+push("admin", [rec("department_approvers", "dap_dep1_a", {**base, "department_id": "dep1", "user_id": "local-a",
+     "position": 0, "sign_label": "Verified by", "title": "Head of Department/Sector"}, "update")])
+_, page = call("GET", "/api/v1/sync/pull?schema=7&limit=500", None, tok["admin"])
+rows = {r["id"]: r for r in page["records"].get("department_approvers", [])}
+check("signer place on the form syncs", rows.get("dap_dep1_a", {}).get("title") == "Head of Department/Sector"
+      and rows["dap_dep1_a"].get("sign_label") == "Verified by", rows.get("dap_dep1_a"))
+push("admin", [rec("department_approvers", "dap_dep1_a", {**base, "department_id": "dep1", "user_id": "local-a", "position": 0}, "update")])
+_, page = call("GET", "/api/v1/sync/pull?schema=7&limit=500", None, tok["admin"])
+rows = {r["id"]: r for r in page["records"].get("department_approvers", [])}
+check("an older client keeps the place", rows.get("dap_dep1_a", {}).get("title") == "Head of Department/Sector", rows.get("dap_dep1_a"))
+
+# 20. Signatures: only the owner sets theirs, and others see it.
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+st, _ = call("POST", "/api/v1/me/signature", {"signature": PNG}, tok["a"])
+check("an approver saves their signature", st == 200, st)
+st, _ = call("POST", "/api/v1/me/signature", {"signature": "not a png"}, tok["a"])
+check("a signature must be a PNG", st == 400, st)
+st, _ = call("POST", "/api/v1/me/signature", {"signature": PNG}, None)
+check("signing out means no signature upload", st in (400, 401), st)
+_, page = call("GET", "/api/v1/sync/pull?schema=7&limit=500", None, tok["keeper"])
+users = {r["id"]: r for r in page["records"].get("users", [])}
+check("the storekeeper receives the signature", users.get("local-a", {}).get("signature") == PNG, users.get("local-a", {}).keys())
+push("admin", [rec("users", "local-a", {**base, "username": "a", "email": "a@test.local", "full_name": "A",
+     "role_id": "role_department_head", "is_active": 1, "signature": "", "job_title": "HOD"}, "update")])
+_, a_rec = call("GET", f"/api/collections/users/records/{uid['a']}", None, SU)
+check("an admin push never wipes a signature", a_rec.get("signature") == PNG, a_rec.get("signature", "")[:20])
+check("job title syncs", a_rec.get("job_title") == "HOD", a_rec.get("job_title"))
+
+# 21. Someone added by an administrator chooses a password with an emailed code.
+push("admin", [rec("users", "local-new", {**base, "username": "new@test.local", "email": "new@test.local",
+     "full_name": "New Signer", "role_id": "role_department_head", "is_active": 1, "must_change_password": 1})])
+st, probe = call("POST", "/api/rssms/account-exists", {"email": "new@test.local"})
+check("a new signer is told to choose a password", st == 200 and probe.get("exists") and probe.get("needsPassword"), probe)
+st, probe = call("POST", "/api/rssms/account-exists", {"email": "keeper@test.local"})
+check("a normal account needs no password setup", probe.get("exists") and not probe.get("needsPassword"), probe)
+st, res = call("POST", "/api/v1/auth/password", {"email": "new@test.local", "code": "000000", "password": "Brand-new-pass1"})
+check("a wrong code changes nothing", st == 400, (st, res))
+st, res = call("POST", "/api/v1/auth/password", {"email": "new@test.local", "code": "123456", "password": "short"})
+check("a short password is refused", st == 400, (st, res))
+st, res = call("POST", "/api/v1/auth/password", {"email": "new@test.local", "code": "123456", "password": "Brand-new-pass1"})
+check("the right code sets the password", st == 200 and res.get("role") == "department_head", (st, res))
+st, auth = call("POST", "/api/collections/users/auth-with-password", {"identity": "new@test.local", "password": "Brand-new-pass1"})
+check("the new signer can sign in", st == 200 and auth.get("token"), (st, auth))
+_, probe = call("POST", "/api/rssms/account-exists", {"email": "new@test.local"})
+check("after that, a normal sign-in", not probe.get("needsPassword"), probe)
+st, res = call("POST", "/api/v1/auth/password", {"email": "nobody@test.local", "code": "123456", "password": "Brand-new-pass1"})
+check("an unknown email is reported", st == 404, (st, res))
+
+# 22. The letterhead is shared by the school.
+LOGO = PNG
+st, _ = call("POST", "/api/v1/school/letterhead", {"district": "Nyanza", "sector": "Busasamana", "phone": "0788970917", "logo": LOGO}, tok["admin"])
+check("staff without settings rights cannot change the letterhead", call("POST", "/api/v1/school/letterhead", {"district": "X"}, tok["staff"])[0] == 403)
+_, sch = call("GET", f"/api/collections/schools/records/{school['id']}", None, SU)
+check("the admin shares the letterhead", st == 200 and sch.get("district") == "Nyanza" and sch.get("logo") == LOGO, (st, sch.get("district")))
+
+# 23. Nobody raises their own role, and pushes need the right permission.
+r = push("keeper", [rec("users", "local-keeper", {**base, "username": "keeper", "email": "keeper@test.local",
+     "full_name": "Keeper", "role_id": "role_school_admin", "is_active": 1, "job_title": "Storekeeper"}, "update")])
+_, k = call("GET", f"/api/collections/users/records/{uid['keeper']}", None, SU)
+check("a storekeeper cannot make themself admin", k.get("role") == "storekeeper", k.get("role"))
+check("but can set their own job title", k.get("job_title") == "Storekeeper", (r, k.get("job_title")))
+r = push("keeper", [rec("users", "local-b", {**base, "username": "b", "email": "b@test.local", "full_name": "B",
+     "role_id": "role_school_admin", "is_active": 1}, "update")])
+check("a storekeeper cannot change someone else", r["users:local-b"]["status"] == "rejected", r)
+r = push("keeper", [rec("users", "local-b", {**base}, "delete")])
+check("a storekeeper cannot remove staff", r["users:local-b"]["status"] == "rejected", r)
+r = push("staff", [rec("users", "local-staff", {**base, "username": "staff", "email": "staff@test.local",
+     "full_name": "Staff", "role_id": "role_school_admin", "is_active": 1, "job_title": "Workshop Assistant"}, "update")])
+_, st_rec = call("GET", f"/api/collections/users/records/{uid['staff']}", None, SU)
+check("staff set their job title but keep their role", st_rec.get("job_title") == "Workshop Assistant"
+      and st_rec.get("role") == "normal_staff", (r, st_rec.get("role"), st_rec.get("job_title")))
+r = push("a", [rec("items", "it9", {**base, "code": "ITM-0009", "name": "Hack", "category_id": "cat1", "unit": "piece", "is_active": 1})])
+check("a department head cannot add items", r["items:it9"]["status"] == "rejected", r)
+r = push("a", [rec("roles", "role_storekeeper", {**base, "code": "storekeeper", "name": "Storekeeper", "is_system": 1,
+     "permissions": ["users.manage"]})])
+check("a department head cannot change roles", r["roles:role_storekeeper"]["status"] == "rejected", r)
+r = push("keeper", [rec("stock_movements", "mv9", {**base, "type": "receive", "item_id": "it1", "store_id": "st1", "quantity": 3})])
+check("the storekeeper still records stock", r["stock_movements:mv9"]["status"] == "accepted", r)
+r = push("super-admin-attempt" if False else "admin", [rec("users", "local-x", {**base, "username": "x", "email": "x@test.local",
+     "full_name": "X", "role_id": "role_super_admin", "is_active": 1})])
+check("a school admin cannot grant system administrator", r["users:local-x"]["status"] == "rejected", r)
+
+# 24. An account of another school is never taken over by its email.
+_, school2 = call("POST", "/api/collections/schools/records", {"name": "Other School", "code": "OS"}, SU)
+st, other = call("POST", "/api/collections/users/records", {
+    "email": "other@test.local", "password": "Pass-123456789", "passwordConfirm": "Pass-123456789",
+    "username": "other", "role": "school_admin", "status": "active", "school": school2["id"], "verified": True}, SU)
+r = push("admin", [rec("users", "local-steal", {**base, "username": "other", "email": "other@test.local",
+     "full_name": "Stolen", "role_id": "role_normal_staff", "is_active": 1})])
+_, o = call("GET", f"/api/collections/users/records/{other['id']}", None, SU)
+check("another school's account cannot be taken", r["users:local-steal"]["status"] == "rejected" and o.get("school") == school2["id"], (r, o.get("school")))
+
+# 25. A later admin push does not send someone back to "choose a password".
+push("admin", [rec("users", "local-new", {**base, "username": "new@test.local", "email": "new@test.local",
+     "full_name": "New Signer", "role_id": "role_department_head", "is_active": 1, "must_change_password": 1}, "update")])
+_, probe = call("POST", "/api/rssms/account-exists", {"email": "new@test.local"})
+check("a stale copy does not reset the password state", not probe.get("needsPassword"), probe)
 
 print("\n%d failure(s)" % len(fails))
 sys.exit(1 if fails else 0)

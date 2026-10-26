@@ -211,6 +211,23 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
     """
+    CREATE TABLE IF NOT EXISTS plans (
+        code                VARCHAR(32)  NOT NULL,
+        name                VARCHAR(96)  NOT NULL,
+        tier                VARCHAR(16)  NOT NULL DEFAULT 'standard',
+        monthly_price       INT          NOT NULL,
+        seats               INT          NOT NULL DEFAULT 1,
+        max_months          INT          NOT NULL DEFAULT 12,
+        description         VARCHAR(255) NOT NULL DEFAULT '',
+        active              TINYINT(1)   NOT NULL DEFAULT 1,
+        is_default          TINYINT(1)   NOT NULL DEFAULT 0,
+        sort_order          INT          NOT NULL DEFAULT 0,
+        created_at          DATETIME(6)  NOT NULL,
+        updated_at          DATETIME(6)  NOT NULL,
+        PRIMARY KEY (code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
     CREATE TABLE IF NOT EXISTS payments (
         id                  CHAR(36)     NOT NULL,
         request_txn_id      VARCHAR(40)  NOT NULL,
@@ -514,6 +531,9 @@ def _ensure_licence_columns(conn: Any) -> None:
         ("features", "LONGTEXT NULL"),
         ("suspended_at", "DATETIME(6) NULL"),
         ("suspended_reason", "VARCHAR(255) NULL"),
+        # The price plan a renewal is charged at (plans.code); NULL for
+        # licences issued by hand before plans existed.
+        ("plan_code", "VARCHAR(32) NULL"),
     )
     with conn.cursor() as cur:
         for name, definition in additions:
@@ -529,6 +549,9 @@ def _ensure_payment_columns(conn: Any) -> None:
     additions = (
         ("last_checked_at", "DATETIME(6) NULL"),
         ("check_count", "INT NOT NULL DEFAULT 0"),
+        # The plan paid for, and the seats it gives a new licence.
+        ("plan_code", "VARCHAR(32) NULL"),
+        ("seats", "INT NULL"),
     )
     with conn.cursor() as cur:
         for name, definition in additions:

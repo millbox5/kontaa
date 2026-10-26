@@ -1,11 +1,10 @@
 import { cookies } from "next/headers";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { SideNav, type NavItem } from "@/components/side-nav";
+import { PanelShell, type NavGroup } from "@/components/side-nav";
 import { SignOutButton } from "@/components/sign-out-button";
-import { PanelConfigError } from "@/lib/env";
+import { PanelConfigError, isProduction } from "@/lib/env";
 import {
   StaleAdminToken,
   assertAdminTokenLive,
@@ -15,14 +14,42 @@ import {
 import { ensureCollections } from "@/lib/registry";
 import { SESSION_COOKIE, openSession } from "@/lib/session";
 
-const NAV: NavItem[] = [
-  { href: "/licences", label: "Licences", hint: "Issue and revoke keys" },
-  { href: "/payments", label: "Payments", hint: "Mobile money and coupons" },
-  { href: "/releases", label: "App releases", hint: "Publish updates to schools" },
-  { href: "/schools", label: "Schools", hint: "Tenants and their details" },
-  { href: "/accounts", label: "Accounts", hint: "Disable or delete users" },
-  { href: "/devices", label: "Devices", hint: "What has been syncing" },
-  { href: "/backups", label: "Backups", hint: "Whole instance and per school" },
+const NAV: NavGroup[] = [
+  {
+    title: "Overview",
+    items: [
+      { href: "/overview", label: "Overview", hint: "Health, numbers and recent activity", icon: "overview" },
+      { href: "/licences", label: "Licences", hint: "Issue and revoke keys", icon: "licence" },
+    ],
+  },
+  {
+    title: "Billing",
+    items: [
+      { href: "/plans", label: "Plans & seats", hint: "Prices, months and computers per licence", icon: "plans" },
+      { href: "/payments", label: "Payments", hint: "Mobile money and coupons", icon: "payments" },
+    ],
+  },
+  {
+    title: "Schools",
+    items: [
+      { href: "/schools", label: "Schools", hint: "Tenants and their details", icon: "schools" },
+      { href: "/accounts", label: "Accounts", hint: "Disable or delete users", icon: "accounts" },
+      { href: "/devices", label: "Devices", hint: "What has been syncing", icon: "devices" },
+    ],
+  },
+  {
+    title: "Infrastructure",
+    items: [
+      { href: "/releases", label: "App releases", hint: "Publish updates to schools", icon: "releases" },
+      { href: "/backups", label: "Backups", hint: "Whole instance and per school", icon: "backups" },
+    ],
+  },
+  {
+    title: "Settings",
+    items: [
+      { href: "/appearance", label: "Design tokens", hint: "Theme colours, fonts and sizes", icon: "tokens" },
+    ],
+  },
 ];
 
 /**
@@ -49,28 +76,26 @@ export default async function PanelLayout({ children }: { children: ReactNode })
   if (guard.kind === "blocked") return <CannotStart message={guard.message} />;
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-surface">
-        <Link href="/licences" className="flex items-center gap-3 border-b border-line px-4 py-4">
-          <span className="inline-block size-8 bg-brand-green" aria-hidden />
-          <span>
-            <span className="block text-[15px] font-bold leading-tight">Kontaa</span>
-            <span className="block text-[13px] text-ink-soft">Administration</span>
+    <PanelShell
+      groups={NAV}
+      production={isProduction()}
+      account={
+        <div className="flex items-center gap-2.5 rounded-control px-1 py-1">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-raised text-[12px] font-semibold text-ink ring-1 ring-line">
+            {guard.email.slice(0, 1).toUpperCase()}
           </span>
-        </Link>
-
-        <SideNav items={NAV} />
-
-        <div className="border-t border-line p-4">
-          <p className="truncate text-[13px] text-ink-soft" title={guard.email}>
-            {guard.email}
-          </p>
+          <div className="min-w-0 flex-1 leading-tight">
+            <p className="truncate text-[12.5px] font-medium text-ink">Kontaa workspace</p>
+            <p className="truncate text-[11.5px] text-ink-faint" title={guard.email}>
+              {guard.email}
+            </p>
+          </div>
           <SignOutButton />
         </div>
-      </aside>
-
-      <main className="min-w-0 flex-1 p-6">{children}</main>
-    </div>
+      }
+    >
+      {children}
+    </PanelShell>
   );
 }
 
@@ -100,17 +125,17 @@ async function inspectSession(): Promise<Guard> {
 
 function CannotStart({ message }: { message: string }) {
   return (
-    <main className="p-6">
-      <h1 className="text-[32px] font-bold leading-tight">Kontaa admin</h1>
+    <main className="canvas-glow min-h-screen p-6 sm:p-10">
+      <h1 className="text-[28px] font-bold leading-tight">Kontaa admin</h1>
       <p className="mt-2 max-w-prose text-[15px] text-ink-soft">
         The panel is running but cannot show any data yet. This is a server-side
         setting or a PocketBase problem, not something to fix from a browser.
       </p>
-      <p className="mt-4 max-w-prose border border-danger bg-danger/5 px-3 py-2 text-[15px] text-danger">
+      <p className="mt-4 max-w-prose rounded-[12px] bg-danger/10 px-4 py-3 text-[14px] text-danger ring-1 ring-danger/20">
         {message}
       </p>
       <p className="mt-4 text-[13px] text-ink-faint">
-        <a className="underline" href="/licences">
+        <a className="underline" href="/overview">
           Try again
         </a>{" "}
         after changing the setting, or see admin/README.md for what each variable is for.

@@ -115,6 +115,31 @@ class LicenceStore:
                 (db._to_naive_utc(expires_at), licence_id),
             )
 
+    def set_licence_seats(self, conn: Any, licence_id: str, seats: int) -> None:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE licences SET seats=%s WHERE licence_id=%s", (int(seats), licence_id)
+            )
+
+    def set_licence_plan(self, conn: Any, licence_id: str, plan_code: str | None) -> None:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE licences SET plan_code=%s WHERE licence_id=%s",
+                (plan_code, licence_id),
+            )
+
+    def latest_licence_for_school(
+        self, conn: Any, school_code: str
+    ) -> dict[str, Any] | None:
+        """The school's licence that is still running longest (not revoked)."""
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM licences WHERE school_code=%s AND status<>'revoked' "
+                "ORDER BY expires_at DESC LIMIT 1",
+                (school_code,),
+            )
+            return cur.fetchone()
+
     def count_licences(self, conn: Any) -> int:
         with conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) AS n FROM licences")

@@ -102,7 +102,15 @@ class DepartmentApprover extends SyncableEntity {
     super.remoteId,
     this.position = 0,
     this.assignedBy = '',
+    this.signLabel = '',
+    this.title = '',
   });
+
+  /// What the paper form prints above this signer, e.g. "Verified by".
+  final String signLabel;
+
+  /// Their position as printed on the form, e.g. "Head of Department/Sector".
+  final String title;
 
   /// The same person on the same department always gets the same id, so two
   /// admins assigning them offline produce one row, not two.
@@ -123,6 +131,8 @@ class DepartmentApprover extends SyncableEntity {
         userId: readString(map, 'user_id'),
         position: readInt(map, 'position'),
         assignedBy: readString(map, 'assigned_by'),
+        signLabel: readString(map, 'sign_label'),
+        title: readString(map, 'title'),
         createdAt: readDateTime(map, 'created_at'),
         updatedAt: readDateTime(map, 'updated_at'),
         deletedAt: readDateTimeOrNull(map, 'deleted_at'),
@@ -136,5 +146,34 @@ class DepartmentApprover extends SyncableEntity {
     'user_id': userId,
     'position': position,
     'assigned_by': assignedBy,
+    'sign_label': signLabel,
+    'title': title,
   };
+}
+
+/// Where a department's signers sit on the school's paper requisition form,
+/// in approval order. Every signer approves before the store issues, so each
+/// place is an approval ("Verified", "Approved", "Checked"), never a receipt. A signer whose position was never set takes the one for
+/// their place in the chain.
+class FormSignerPlaces {
+  FormSignerPlaces._();
+
+  static const List<({String label, String title})> defaults = [
+    (label: 'Verified by', title: 'Head of Department/Sector'),
+    (label: 'Verified by', title: 'Logistics officer'),
+    (label: 'Approved by', title: 'Head teacher'),
+    (label: 'Checked by', title: 'DHT in charge of studies'),
+    (label: 'Verified by', title: 'Bursar'),
+  ];
+
+  /// What a signer may be printed as.
+  static const List<String> labels = [
+    'Verified by',
+    'Approved by',
+    'Checked by',
+  ];
+
+  /// The default place for the signer at [index] (0 = first to approve).
+  static ({String label, String title}) forIndex(int index) =>
+      defaults[index.clamp(0, defaults.length - 1)];
 }

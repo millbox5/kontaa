@@ -8,7 +8,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:kontaa/core/config/constants.dart';
 import 'package:kontaa/core/logging/app_logger.dart';
+import 'package:kontaa/core/images/image_tools.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
+import 'package:kontaa/domain/rwanda.dart';
+import 'package:kontaa/features/settings/signature_section.dart';
+import 'package:kontaa/services/profile/profile_uploads.dart';
 import 'package:kontaa/features/update/update_controller.dart';
 import 'package:kontaa/domain/models/school.dart';
 import 'package:kontaa/features/auth/sign_in_screen.dart';
@@ -33,6 +37,12 @@ final schoolDetailsProvider = FutureProvider<Map<String, String>>((ref) async {
     'machineId': install.machineId,
     'installId': install.installId,
     'logo': school?.logoPath ?? '',
+    'district': school?.district ?? '',
+    'sector': school?.sector ?? '',
+    'cell': school?.cell ?? '',
+    'phone': school?.phone ?? '',
+    'email': school?.email ?? '',
+    'currencyValue': school?.currency ?? AppConstants.defaultCurrency,
   };
 });
 
@@ -53,7 +63,7 @@ class SettingsScreen extends ConsumerWidget {
           SectionCard(
             title: 'School',
             trailing: TextButton(
-              onPressed: () => _rename(context, ref, data['name'] ?? ''),
+              onPressed: () => _rename(context, ref, data),
               child: const Text('Edit'),
             ),
             child: Column(
@@ -65,17 +75,20 @@ class SettingsScreen extends ConsumerWidget {
                   title: 'Academic year',
                   trailing: Text(data['academicYear']!),
                 ),
+                EntryRow(title: 'Letterhead', subtitle: _letterhead(data)),
                 EntryRow(
                   title: 'School logo',
                   subtitle: (data['logo'] ?? '').isEmpty
-                      ? 'Not set — printed documents show the name only.'
-                      : data['logo']!,
+                      ? 'Not set — printed on the right of the letterhead.'
+                      : 'Printed on the requisition form and shared with '
+                            'every computer of the school.',
                   trailing: const Text('Change'),
                   onTap: () => _pickLogo(context, ref),
                 ),
               ],
             ),
           ),
+          const SignatureSection(),
           SectionCard(
             title: 'This installation',
             child: Column(
@@ -234,23 +247,84 @@ class SettingsScreen extends ConsumerWidget {
     )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  static String _letterhead(Map<String, String> data) {
+    final district = data['district'] ?? '';
+    final lines = [
+      if (district.isNotEmpty) ...[
+        '${RwandaProvinces.forDistrict(district) ?? '?'} Province',
+        '$district District',
+      ],
+      if ((data['sector'] ?? '').isNotEmpty) '${data['sector']} Sector',
+      if ((data['phone'] ?? '').isNotEmpty) 'Tel: ${data['phone']}',
+      if ((data['email'] ?? '').isNotEmpty) data['email']!,
+    ];
+    return lines.isEmpty
+        ? 'Add the district, sector, phone and email printed on forms.'
+        : lines.join(' · ');
+  }
+
   Future<void> _rename(
     BuildContext context,
     WidgetRef ref,
-    String current,
+    Map<String, String> current,
   ) async {
     if (!ensureLicenceWritable(context, ref)) return;
     final values = await showFormDialog(
       context,
       title: 'School details',
       fields: [
-        FormFieldSpec('name', 'School name', initial: current),
-        FormFieldSpec('currency', 'Currency', initial: 'RWF'),
+        FormFieldSpec('name', 'School name', initial: current['name'] ?? ''),
+        FormFieldSpec(
+          'district',
+          'District',
+          initial: current['district'] ?? '',
+          hint: 'e.g. Nyanza — the province is filled in for you',
+          required: false,
+        ),
+        FormFieldSpec(
+          'sector',
+          'Sector',
+          initial: current['sector'] ?? '',
+          required: false,
+        ),
+        FormFieldSpec(
+          'cell',
+          'Cell',
+          initial: current['cell'] ?? '',
+          required: false,
+        ),
+        FormFieldSpec(
+          'phone',
+          'Telephone',
+          initial: current['phone'] ?? '',
+          required: false,
+        ),
+        FormFieldSpec(
+          'email',
+          'School email',
+          initial: current['email'] ?? '',
+          required: false,
+        ),
+        FormFieldSpec(
+          'currency',
+          'Currency',
+          initial: current['currencyValue'] ?? 'RWF',
+        ),
       ],
       submitLabel: 'Save',
     );
     if (values == null || !context.mounted) return;
 
+    final district = values['district']!.trim();
+    if (district.isNotEmpty && RwandaProvinces.forDistrict(district) == null) {
+      _showSnack(
+        context,
+        '"$district" is not one of Rwanda\'s 30 districts. Check the spelling.',
+      );
+      return;
+    }
+
+    String? failure;
     await withBusyOverlay(context, () async {
       final data = await ref.read(appDataProvider.future);
       final School? school = await data.school.current();
@@ -258,21 +332,32 @@ class SettingsScreen extends ConsumerWidget {
 
       await data.school.save(
         school.copyWith(
-          name: values['name']!,
+          name: values['name']!.trim(),
+          district: RwandaProvinces.canonicalDistrict(district) ?? district,
+          sector: values['sector']!.trim(),
+          cell: values['cell']!.trim(),
+          phone: values['phone']!.trim(),
+          email: values['email']!.trim(),
           currency: values['currency']!.isEmpty
               ? school.currency
               : values['currency'],
           updatedAt: DateTime.now().toUtc(),
         ),
       );
+      final accounts = await ref.read(cloudAccountRepositoryProvider.future);
+      failure = await ProfileUploads.letterheadChanged(data, accounts);
 
       ref.invalidate(schoolDetailsProvider);
       ref.invalidate(dashboardProvider);
     }, message: 'Saving school details…');
     if (context.mounted) {
-      ScaffoldMessenger.maybeOf(
+      _showSnack(
         context,
-      )?.showSnackBar(const SnackBar(content: Text('School details saved.')));
+        failure == null
+            ? 'School details saved.'
+            : 'School details saved here. They reach the other computers '
+                  'once this one is online.',
+      );
     }
   }
 
@@ -300,7 +385,7 @@ class SettingsScreen extends ConsumerWidget {
     }
     if (await file.length() > _maxLogoBytes) {
       if (context.mounted) {
-        _showSnack(context, 'That image is too large. Use one under 2 MB.');
+        _showSnack(context, 'That image is too large. Use one under 10 MB.');
       }
       return;
     }
@@ -317,9 +402,16 @@ class SettingsScreen extends ConsumerWidget {
       final branding = await Directory(
         '${support.path}${Platform.pathSeparator}branding',
       ).create(recursive: true);
-      final target = await file.copy(
-        '${branding.path}${Platform.pathSeparator}school_logo.$extension',
+      // Stored as a modest PNG: crisp on paper, small enough to share.
+      final png = await ImageTools.fitPng(
+        await file.readAsBytes(),
+        maxSide: 600,
       );
+      final target = File(
+        '${branding.path}${Platform.pathSeparator}'
+        'school_logo_${data.workspaceId}.png',
+      );
+      await target.writeAsBytes(png, flush: true);
 
       await data.school.save(
         school.copyWith(
@@ -327,6 +419,8 @@ class SettingsScreen extends ConsumerWidget {
           updatedAt: DateTime.now().toUtc(),
         ),
       );
+      final accounts = await ref.read(cloudAccountRepositoryProvider.future);
+      await ProfileUploads.letterheadChanged(data, accounts);
       ref.invalidate(schoolDetailsProvider);
     }, message: 'Saving school logo…');
 
@@ -335,7 +429,7 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
-  static const int _maxLogoBytes = 2 * 1024 * 1024;
+  static const int _maxLogoBytes = 10 * 1024 * 1024;
 
   /// The image extension we are willing to embed, or null when the picked file
   /// is not one. The PDF renderer decodes PNG and JPEG only.

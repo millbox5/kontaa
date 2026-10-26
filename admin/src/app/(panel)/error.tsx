@@ -25,8 +25,8 @@ export default function PanelError({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-[32px] font-bold leading-tight">This page could not be loaded</h1>
-      <p className="max-w-prose border border-danger bg-danger/5 px-3 py-2 text-[15px] text-danger">
+      <h1 className="text-[28px] font-bold leading-tight text-ink">This page could not be loaded</h1>
+      <p className="max-w-prose rounded-[12px] bg-danger/10 ring-1 ring-danger/20 px-3 py-2 text-[15px] text-danger">
         {error.message || "The panel did not say why."}
       </p>
       {error.digest ? (

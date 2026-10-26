@@ -42,8 +42,8 @@ export default async function LicencesPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-[32px] font-bold leading-tight">Licences</h1>
-        <p className="mt-1 max-w-prose text-[15px] text-ink-soft">
+        <h1 className="text-[28px] font-bold leading-tight text-ink">Licences</h1>
+        <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
           {serverEnabled
             ? "Server-managed licences, their single-use codes, seats and devices. The app verifies each signed token locally and checks in every few hours."
             : "Every key this panel has minted, and the school it belongs to. A key is signed with your own Ed25519 secret and checked by the app at startup; nothing here needs the app to be online."}
@@ -85,8 +85,8 @@ export default async function LicencesPage() {
           ) : (
             <div className="space-y-4">
               {serverRows.map((licence) => (
-                <article key={licence.licenceId} className="border border-line">
-                  <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line bg-surface-alt px-3 py-2">
+                <article key={licence.licenceId} className="rounded-[14px] bg-surface-alt/40 ring-1 ring-line">
+                  <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3">
                     <div>
                       <h3 className="text-[18px] font-medium">{licence.schoolName}</h3>
                       <p className="font-mono text-[13px] text-ink-faint">
@@ -96,11 +96,13 @@ export default async function LicencesPage() {
                     <div className="flex flex-wrap items-center gap-3">
                       <Pill tone={pillTone(licence.status)}>{licence.status}</Pill>
                       <span className="text-[13px] text-ink-soft">
-                        {licence.seatsUsed}/{licence.seats} seats · {licence.plan}
+                        {licence.seatsUsed}/{licence.seats} seats · {licence.planCode ?? licence.plan}
                       </span>
                       <ServerLicenceActions
                         licenceId={licence.licenceId}
                         status={licence.status}
+                        seats={licence.seats}
+                        expiresAt={licence.expiresAt}
                       />
                     </div>
                   </header>

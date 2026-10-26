@@ -89,6 +89,24 @@ Future<String> _applyPaid(WidgetRef ref, PaymentStatus status) async {
   final service = await ref.read(licenceServiceProvider.future);
   final secrets = (await ref.read(workspaceSecretsProvider.future));
   if (status.isRenewal) {
+    // The school's licence was extended. A computer that had no seat on it
+    // (reinstalled, or never activated) also receives a free seat's code.
+    final seatCode = status.activationCode;
+    if (seatCode != null && seatCode.isNotEmpty) {
+      final result = await service.activateWithCode(seatCode);
+      if (!result.succeeded) {
+        throw PaymentException(
+          'Payment received and the licence was extended, but this computer '
+          'could not be activated: ${result.message}. Your activation code is '
+          '$seatCode. Enter it under "Activate".',
+        );
+      }
+      await secrets.delete(_pendingKey);
+      ref.invalidate(licenceStateProvider);
+      ref.read(sessionProvider.notifier).applyLicence(result.state!);
+      return 'Payment received. Your licence has been extended and this '
+          'computer is activated.';
+    }
     final state = await service.refreshAfterPayment();
     await secrets.delete(_pendingKey);
     ref.invalidate(licenceStateProvider);

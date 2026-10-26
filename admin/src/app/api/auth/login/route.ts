@@ -71,7 +71,7 @@ export async function POST(request: Request) {
 
   const session = newSession(token, adminEmail());
   const sealed = sealSession(session);
-  const response = NextResponse.json({ ok: true, next: "/licences" });
+  const response = NextResponse.json({ ok: true, next: "/overview" });
   // These cookies travel between the browser and the panel only, so the panel's
   // own scheme decides `secure` — the PocketBase URL has nothing to do with it.
   response.cookies.set(SESSION_COOKIE, sealed, cookieOptions(SESSION_TTL_SECONDS, true));

@@ -1,6 +1,17 @@
 import '../../../domain/models/department.dart';
 import 'base_dao.dart';
 
+/// Where a signer appears on the printed requisition form.
+class ApproverPlace {
+  const ApproverPlace({this.signLabel = '', this.title = ''});
+
+  /// "Verified by", "Approved by", "Checked by"...
+  final String signLabel;
+
+  /// "Head of Department/Sector", "Logistics officer"...
+  final String title;
+}
+
 /// Departments and the people who approve their requests.
 class DepartmentDao extends BaseDao<Department> {
   DepartmentDao(super.db, super.outbox, {DepartmentApproverDao? approverDao})
@@ -52,12 +63,14 @@ class DepartmentDao extends BaseDao<Department> {
 
   /// Replaces a department's approvers with [userIds], in that order.
   ///
-  /// People no longer on the list are soft-deleted rather than removed, so the
-  /// change syncs to every machine.
+  /// [places] says where each person signs on the paper form, keyed by user
+  /// id. People no longer on the list are soft-deleted rather than removed, so
+  /// the change syncs to every machine.
   Future<void> setApprovers(
     String departmentId,
     List<String> userIds, {
     required String assignedBy,
+    Map<String, ApproverPlace> places = const {},
   }) async {
     final department = await findById(departmentId);
     if (department == null) {
@@ -85,7 +98,19 @@ class DepartmentDao extends BaseDao<Department> {
       for (final (index, userId) in unique.indexed) {
         final existing = current.where((row) => row.userId == userId);
         final id = DepartmentApprover.idFor(departmentId, userId);
-        if (existing.isNotEmpty && existing.first.position == index) continue;
+        final place = places[userId];
+        final signLabel =
+            place?.signLabel.trim() ??
+            (existing.isEmpty ? '' : existing.first.signLabel);
+        final title =
+            place?.title.trim() ??
+            (existing.isEmpty ? '' : existing.first.title);
+        if (existing.isNotEmpty &&
+            existing.first.position == index &&
+            existing.first.signLabel == signLabel &&
+            existing.first.title == title) {
+          continue;
+        }
         await approvers.save(
           DepartmentApprover(
             id: id,
@@ -93,6 +118,8 @@ class DepartmentDao extends BaseDao<Department> {
             userId: userId,
             position: index,
             assignedBy: assignedBy,
+            signLabel: signLabel,
+            title: title,
             createdAt: existing.isEmpty ? now : existing.first.createdAt,
             updatedAt: now,
             remoteId: existing.isEmpty ? null : existing.first.remoteId,
@@ -127,7 +154,7 @@ class DepartmentApproverDao extends BaseDao<DepartmentApprover> {
   Future<List<Map<String, Object?>>> detailed(String departmentId) => raw(
     '''
     SELECT a.*, IFNULL(u.full_name, '') AS full_name,
-      IFNULL(u.username, '') AS username
+      IFNULL(u.username, '') AS username, IFNULL(u.email, '') AS email
     FROM department_approvers a
     LEFT JOIN users u ON u.id = a.user_id
     WHERE a.department_id = ? AND a.deleted_at IS NULL

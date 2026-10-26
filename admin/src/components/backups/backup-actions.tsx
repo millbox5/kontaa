@@ -40,7 +40,7 @@ export function BackupActions({ fileKey }: { fileKey: string }) {
       <span className="flex gap-2">
         <a
           href={`/api/backups/download?key=${encodeURIComponent(fileKey)}`}
-          className="inline-flex min-h-[36px] items-center border border-line px-3 text-[13px] hover:border-primary"
+          className="inline-flex min-h-[34px] items-center rounded-[8px] bg-surface-alt px-3 text-[13px] ring-1 ring-line transition-colors hover:ring-primary/60"
         >
           Download
         </a>

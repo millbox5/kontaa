@@ -113,9 +113,20 @@ class AppUser extends SyncableEntity {
     this.lastLoginAt,
     this.passwordHash,
     this.passwordSalt,
+    this.jobTitle = '',
+    this.signature,
   });
 
   final String username;
+
+  /// Printed under the name on documents, e.g. "Workshop Assistant".
+  final String jobTitle;
+
+  /// The person's signature as a base64 PNG with a transparent background,
+  /// printed on the requisition form. Null until they upload one.
+  final String? signature;
+
+  bool get hasSignature => (signature ?? '').isNotEmpty;
   final String fullName;
   final String roleId;
   final String email;
@@ -151,6 +162,8 @@ class AppUser extends SyncableEntity {
     lastLoginAt: readDateTimeOrNull(map, 'last_login_at'),
     passwordHash: readStringOrNull(map, 'password_hash'),
     passwordSalt: readStringOrNull(map, 'password_salt'),
+    jobTitle: readString(map, 'job_title'),
+    signature: readStringOrNull(map, 'signature'),
     createdAt: readDateTime(map, 'created_at'),
     updatedAt: readDateTime(map, 'updated_at'),
     deletedAt: readDateTimeOrNull(map, 'deleted_at'),
@@ -169,6 +182,8 @@ class AppUser extends SyncableEntity {
     'is_active': isActive ? 1 : 0,
     'must_change_password': mustChangePassword ? 1 : 0,
     'last_login_at': encodeDateTimeOrNull(lastLoginAt),
+    'job_title': jobTitle,
+    'signature': signature,
     if (includeSecrets) 'password_hash': passwordHash,
     if (includeSecrets) 'password_salt': passwordSalt,
   };
@@ -188,6 +203,8 @@ class AppUser extends SyncableEntity {
     DateTime? lastLoginAt,
     String? passwordHash,
     String? passwordSalt,
+    String? jobTitle,
+    String? signature,
     DateTime? updatedAt,
     DateTime? deletedAt,
     SyncState? syncState,
@@ -205,6 +222,8 @@ class AppUser extends SyncableEntity {
     lastLoginAt: lastLoginAt ?? this.lastLoginAt,
     passwordHash: passwordHash ?? this.passwordHash,
     passwordSalt: passwordSalt ?? this.passwordSalt,
+    jobTitle: jobTitle ?? this.jobTitle,
+    signature: signature ?? this.signature,
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt ?? this.deletedAt,

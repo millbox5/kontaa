@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 
-import { Button } from "./ui";
+import { Icon } from "./icons";
 
 /** Clears the sealed session and returns to the sign-in page. */
 export function SignOutButton() {
@@ -15,8 +15,14 @@ export function SignOutButton() {
   }
 
   return (
-    <Button type="button" tone="quiet" className="mt-2 w-full justify-start px-0" onClick={signOut}>
-      Sign out
-    </Button>
+    <button
+      type="button"
+      onClick={signOut}
+      title="Sign out"
+      aria-label="Sign out"
+      className="grid size-8 shrink-0 place-items-center rounded-[8px] text-ink-faint transition-colors hover:bg-danger/10 hover:text-danger"
+    >
+      <Icon name="logout" />
+    </button>
   );
 }

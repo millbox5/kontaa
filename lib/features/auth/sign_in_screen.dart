@@ -9,6 +9,7 @@ import 'package:kontaa/core/network/dio_client.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/features/auth/cloud_account_repository.dart';
 import 'package:kontaa/features/auth/email_verification_dialog.dart';
+import 'package:kontaa/features/auth/password_setup_dialog.dart';
 import 'package:kontaa/features/common/ui.dart';
 import 'package:kontaa/data/local/workspace_registry.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
@@ -155,11 +156,41 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     super.dispose();
   }
 
+  /// Lets someone choose their password with an emailed code — on their
+  /// first sign-in after an administrator added them, or when they forgot
+  /// it — then signs them in with it.
+  Future<void> _choosePassword(PasswordSetupReason reason) async {
+    final email = _email.text.trim().toLowerCase();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _error = 'Enter your email address first.');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _notice = null;
+    });
+    final repository = await ref.read(cloudAccountRepositoryProvider.future);
+    if (!mounted) return;
+    final password = await showPasswordSetupDialog(
+      context,
+      accounts: repository,
+      email: email,
+      reason: reason,
+    );
+    if (password == null || !mounted) return;
+    _password.text = password;
+    setState(() => _existing = AccountExistence.exists);
+    await _signInWithSchoolAccount();
+  }
+
   Future<void> _signInWithSchoolAccount() async {
     final email = _email.text.trim().toLowerCase();
     if (email.isEmpty || !email.contains('@')) {
       setState(() => _error = 'Enter a valid email address.');
       return;
+    }
+    if (!_setup && _existing == AccountExistence.needsPassword) {
+      return _choosePassword(PasswordSetupReason.firstSignIn);
     }
     if (_password.text.isEmpty) {
       setState(() => _error = 'Enter your password.');
@@ -283,7 +314,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _notice = 'Signed in. Your school data will sync in the background.';
+          _notice =
+              'Signed in as ${result.role!.name}. Your school data will sync '
+              'in the background.';
         });
       }
     } catch (error) {
@@ -527,7 +560,21 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       ],
                       // A returning user is offered the door they came in by,
                       // and told plainly that nothing on this machine is lost.
-                      if (cloud && _existing == AccountExistence.exists) ...[
+                      if (cloud &&
+                          !_setup &&
+                          _existing == AccountExistence.needsPassword) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          'Welcome! Your school added you to Kontaa. Choose '
+                          'your password to continue — we will email you a '
+                          'code.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.info,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ] else if (cloud &&
+                          _existing == AccountExistence.exists) ...[
                         const SizedBox(height: 12),
                         Text(
                           _setup
@@ -606,7 +653,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     // school account, or the local administrator that works offline.
     final label = _setup
         ? (cloud ? 'Create school account' : 'Create account')
-        : 'Sign in';
+        : (cloud && _existing == AccountExistence.needsPassword
+              ? 'Choose my password'
+              : 'Sign in');
 
     return FilledButton(
       onPressed: _busy
@@ -656,20 +705,32 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         onChanged: _probeExisting,
         decoration: const InputDecoration(labelText: 'Email address'),
       ),
-      const SizedBox(height: 12),
-      TextFormField(
-        controller: _password,
-        obscureText: _obscure,
-        autofillHints: const [AutofillHints.password],
-        onFieldSubmitted: (_) => _signInWithSchoolAccount(),
-        decoration: InputDecoration(
-          labelText: 'Password',
-          suffixIcon: IconButton(
-            icon: Icon(_obscure ? LucideIcons.eye : LucideIcons.eyeOff),
-            onPressed: () => setState(() => _obscure = !_obscure),
+      if (_setup || _existing != AccountExistence.needsPassword) ...[
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: _password,
+          obscureText: _obscure,
+          autofillHints: const [AutofillHints.password],
+          onFieldSubmitted: (_) => _signInWithSchoolAccount(),
+          decoration: InputDecoration(
+            labelText: 'Password',
+            suffixIcon: IconButton(
+              icon: Icon(_obscure ? LucideIcons.eye : LucideIcons.eyeOff),
+              onPressed: () => setState(() => _obscure = !_obscure),
+            ),
           ),
         ),
-      ),
+        if (!_setup)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _choosePassword(PasswordSetupReason.reset),
+              child: const Text('Forgot password?'),
+            ),
+          ),
+      ],
       const SizedBox(height: 8),
       Text(
         _setup

@@ -36,6 +36,7 @@ from app.licensing.tokens import iso, refresh_hash
 from app.payments import intouch
 from app.payments.config import effective_mode
 from app.payments.intouch import InTouchPayClient
+from app.payments.plans import Plan, PlanError, PlanStore
 from app.payments.pricing import (
     PricingError,
     Quote,
@@ -98,6 +99,7 @@ class PaymentService:
         self.gateway = gateway or InTouchPayClient()
         self._clock = clock or db.now_utc
         self.mode = (mode or effective_mode()).lower()
+        self.plans = PlanStore()
 
     def now(self) -> datetime:
         value = self._clock()
@@ -121,7 +123,31 @@ class PaymentService:
             row[key] = db._aware(row.get(key))
         return row
 
-    def quote(self, months: int, coupon_code: str | None = None) -> Quote:
+    def _plan(self, plan_code: str | None, licence_id: str | None = None) -> Plan:
+        """The plan being paid for. A renewal stays on the licence's own plan
+        (its price and seats), whatever the request names."""
+        try:
+            if licence_id:
+                with db.connection() as conn:
+                    licence = self.licences.store.get_licence(conn, licence_id)
+                own = self.plans.get((licence or {}).get("plan_code"))
+                if own is not None and own.active:
+                    return own
+                return self.plans.default()
+            return self.plans.for_purchase(plan_code)
+        except PlanError as exc:
+            raise PaymentError(str(exc)) from exc
+
+    def quote(
+        self,
+        months: int,
+        coupon_code: str | None = None,
+        plan_code: str | None = None,
+        *,
+        plan: Plan | None = None,
+    ) -> Quote:
+        if plan is None:
+            plan = self._plan(plan_code)
         code = normalize_coupon(coupon_code)
         coupon = None
         if code:
@@ -131,7 +157,7 @@ class PaymentService:
             if problem:
                 raise PaymentError(problem)
         try:
-            return quote(months, coupon)
+            return quote(months, coupon, plan)
         except PricingError as exc:
             raise PaymentError(str(exc)) from exc
 
@@ -151,6 +177,7 @@ class PaymentService:
         device_name: str = "",
         app_version: str = "",
         public_base_url: str | None = None,
+        plan_code: str | None = None,
     ) -> dict[str, Any]:
         school_code = (school_code or "").strip()
         school_name = (school_name or "").strip()
@@ -164,8 +191,9 @@ class PaymentService:
         except ValueError as exc:
             raise PaymentError(str(exc)) from exc
 
-        priced = self.quote(months, coupon_code)
         kind, licence_id = self._renewal_target(refresh_token, school_code)
+        plan = self._plan(plan_code, licence_id if kind == "renewal" else None)
+        priced = self.quote(months, coupon_code, plan=plan)
 
         callback_base = (public_base_url or settings.public_base_url or "").rstrip("/")
         if priced.amount > 0 and self.mode == "live" and not callback_base:
@@ -189,9 +217,10 @@ class PaymentService:
                         school_code, school_name, phone, months, unit_price, subtotal,
                         coupon_id, coupon_code, discount_percent, discount, amount,
                         currency, licence_id, install_id, device_fingerprint,
-                        machine_id, device_name, app_version, created_at, updated_at
+                        machine_id, device_name, app_version, created_at, updated_at,
+                        plan_code, seats
                     ) VALUES (%s,%s,%s,%s,%s,'pending',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
-                              %s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                              %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                     """,
                     (
                         payment_id,
@@ -219,6 +248,8 @@ class PaymentService:
                         (app_version or "")[:64],
                         naive,
                         naive,
+                        plan.code,
+                        plan.seats,
                     ),
                 )
 
@@ -267,19 +298,30 @@ class PaymentService:
     def _renewal_target(
         self, refresh_token: str | None, school_code: str
     ) -> tuple[str, str | None]:
-        """A renewal when this device holds a live session for the school."""
-        if not refresh_token:
-            return "new", None
+        """A renewal when the school already has a licence, so paying adds to
+        it instead of starting a second one from today.
+
+        The licence this device is signed in to wins; otherwise the school's
+        licence that runs longest (a reinstalled computer, or one whose session
+        lapsed, still renews the school's licence).
+        """
         with db.connection() as conn:
-            session = self.licences.store.find_session(conn, refresh_hash(refresh_token))
-            if not session or session.get("status") != "active":
-                return "new", None
-            licence = self.licences.store.get_licence(conn, session["licence_id"])
-        if not licence or licence.get("status") == "revoked":
-            return "new", None
-        if (licence.get("school_code") or "") != school_code:
-            return "new", None
-        return "renewal", licence["licence_id"]
+            if refresh_token:
+                session = self.licences.store.find_session(
+                    conn, refresh_hash(refresh_token)
+                )
+                if session and session.get("status") == "active":
+                    licence = self.licences.store.get_licence(conn, session["licence_id"])
+                    if (
+                        licence
+                        and licence.get("status") != "revoked"
+                        and (licence.get("school_code") or "") == school_code
+                    ):
+                        return "renewal", licence["licence_id"]
+            licence = self.licences.store.latest_licence_for_school(conn, school_code)
+        if licence:
+            return "renewal", licence["licence_id"]
+        return "new", None
 
     # ------------------------------------------------------------- callback
     def handle_callback(self, token: str, body: Any) -> dict[str, Any]:
@@ -441,7 +483,7 @@ class PaymentService:
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT p.id, p.licence_id, p.activation_code FROM payments p "
-                    "WHERE p.status='paid' AND p.kind='new' AND p.fulfilled_at IS NOT NULL "
+                    "WHERE p.status='paid' AND p.fulfilled_at IS NOT NULL "
                     "AND p.activation_code IS NOT NULL AND p.install_id=%s "
                     "AND p.device_fingerprint=%s "
                     "AND EXISTS (SELECT 1 FROM licence_codes c WHERE c.licence_id = p.licence_id "
@@ -498,7 +540,6 @@ class PaymentService:
         if (
             include_code
             and status == "paid"
-            and payment["kind"] == "new"
             and payment.get("activation_code")
         ):
             data["activationCode"] = payment["activation_code"]
@@ -530,6 +571,14 @@ class PaymentService:
                 new_expiry = add_months(base, months)
                 # Also clears a suspension, e.g. one for non-payment.
                 self.licences.store.extend_licence(conn, payment["licence_id"], new_expiry)
+                # A computer that paid without holding a seat (reinstalled, or
+                # never activated) gets a free seat's code to activate with.
+                seat_code = self.licences.code_for_device(
+                    conn,
+                    payment["licence_id"],
+                    payment.get("device_fingerprint") or "",
+                    actor=actor,
+                )
                 self.licences.store.add_event(
                     conn,
                     event="licence_extended",
@@ -540,18 +589,21 @@ class PaymentService:
                 naive = db._to_naive_utc(now)
                 with conn.cursor() as cur:
                     cur.execute(
-                        "UPDATE payments SET fulfilled_at=%s, updated_at=%s WHERE id=%s",
-                        (naive, naive, payment_id),
+                        "UPDATE payments SET fulfilled_at=%s, updated_at=%s, "
+                        "activation_code=COALESCE(%s, activation_code) WHERE id=%s",
+                        (naive, naive, seat_code, payment_id),
                     )
                 return
 
         # A new licence. LicenceService.issue runs its own transaction, so a
         # second fulfil racing this one is caught below and its licence revoked.
+        plan = self.plans.get(payment.get("plan_code")) or self.plans.default()
+        seats = int(payment.get("seats") or plan.seats or 1)
         issued = self.licences.issue(
             school_code=payment["school_code"],
             school_name=payment["school_name"],
-            plan=settings.plan_code,
-            seats=max(1, int(settings.plan_seats)),
+            plan=plan.tier,
+            seats=max(1, seats),
             issued_to=payment["phone"],
             notes=(
                 f"Paid online: {payment['amount']} RWF for {months} month(s), "
@@ -562,6 +614,8 @@ class PaymentService:
         )
         code = issued["codes"][0]["code"]
         licence_id = issued["licence"]["licenceId"]
+        with db.transaction() as conn:
+            self.licences.store.set_licence_plan(conn, licence_id, plan.code)
         with db.transaction() as conn:
             with conn.cursor() as cur:
                 cur.execute(

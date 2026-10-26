@@ -96,3 +96,26 @@ export async function markPaymentPaid(
     { body: { reference }, actor },
   );
 }
+
+export interface Plan {
+  code: string;
+  name: string;
+  tier: "basic" | "standard" | "premium";
+  features: string[];
+  monthlyPrice: number;
+  currency: string;
+  seats: number;
+  maxMonths: number;
+  description: string;
+  active: boolean;
+  isDefault: boolean;
+  sortOrder: number;
+}
+
+export async function listPlans(): Promise<Plan[]> {
+  return (await call<{ plans: Plan[] }>("/api/v1/admin/plans")).plans;
+}
+
+export async function savePlan(plan: Omit<Plan, "features" | "currency">, actor: string): Promise<Plan> {
+  return (await call<{ plan: Plan }>("/api/v1/admin/plans", { method: "PUT", body: plan, actor })).plan;
+}

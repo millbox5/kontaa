@@ -59,7 +59,7 @@ export function VerifyForm() {
           required
           spellCheck={false}
           placeholder="Paste a licence key here"
-          className="w-full border border-line bg-surface p-3 font-mono text-[13px]"
+          className="w-full rounded-[10px] bg-inset p-3 text-ink ring-1 ring-line outline-none focus:ring-2 focus:ring-primary/70 font-mono text-[13px]"
         />
         <Button type="submit" tone="default" disabled={busy}>
           {busy ? "Checking…" : "Check this key"}

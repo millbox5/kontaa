@@ -16,6 +16,7 @@ class LocalSchema {
     4: _v4,
     5: _v5,
     6: _v6,
+    7: _v7,
   };
 
   static const List<String> _v1 = [
@@ -509,5 +510,16 @@ class LocalSchema {
     "UPDATE stock_movements SET approved_at = NULL WHERE approved_at = ''",
     "UPDATE stock_takes SET completed_at = NULL WHERE completed_at = ''",
     "UPDATE users SET last_login_at = NULL WHERE last_login_at = ''",
+  ];
+
+  /// v7: the printed requisition form. Each department signer has a place on
+  /// the paper ("Verified by" + "Head of Department/Sector"), and each person
+  /// has a job title and a signature image (PNG, base64) printed above their
+  /// name.
+  static const List<String> _v7 = [
+    "ALTER TABLE department_approvers ADD COLUMN sign_label TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE department_approvers ADD COLUMN title TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN job_title TEXT NOT NULL DEFAULT ''",
+    'ALTER TABLE users ADD COLUMN signature TEXT',
   ];
 }

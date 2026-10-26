@@ -7,8 +7,10 @@ import '../../data/remote/sync_api.dart';
 import '../../data/remote/sync_mock.dart';
 import '../../domain/models/sync.dart';
 import '../../services/auth/auth_tokens.dart';
+import '../../services/profile/profile_uploads.dart';
 import '../../services/sync/sync_engine.dart';
 import 'data_changes.dart';
+import '../auth/sign_in_screen.dart' show cloudAccountRepositoryProvider;
 import '../shell/providers/shell_providers.dart' hide SyncHealth;
 
 /// Builds a sync engine bound to this installation's database and server.
@@ -208,6 +210,20 @@ class SyncCoordinator {
       );
 
       await _handleEndedSession(result.error);
+
+      // A signature or letterhead saved while offline goes up now.
+      if (result.error == null) {
+        unawaited(() async {
+          try {
+            final accounts = await _ref.read(
+              cloudAccountRepositoryProvider.future,
+            );
+            await ProfileUploads.flush(data, accounts);
+          } on Object catch (error) {
+            AppLogger.debug('Profile uploads skipped: $error');
+          }
+        }());
+      }
 
       // Remote rows landed: invalidate health details and open conflicts,
       // and fan out a refresh to every screen watching dataVersionProvider.

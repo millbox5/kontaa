@@ -1,9 +1,9 @@
 /**
  * Presentational primitives for the panel.
  *
- * These mirror `lib/features/common/ui.dart` in the Flutter app — the same
- * flat, square, hairline-ruled look — so an operator who uses both does not
- * learn two interfaces. No shadows, no rounded corners, 44px controls.
+ * One token set (app/globals.css) drives both themes: borderless cards on
+ * layered surfaces, a muted text hierarchy, and soft blue/cyan accents for
+ * the actions that matter. Pages compose these and never name raw colours.
  */
 
 import type {
@@ -16,11 +16,16 @@ import type {
 
 type ButtonTone = "primary" | "default" | "danger" | "quiet";
 
+const BUTTON_BASE =
+  "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-medium transition-all duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45";
+
 const BUTTON_TONES: Record<ButtonTone, string> = {
-  primary: "bg-primary text-white border-primary hover:bg-primary-dark",
-  default: "bg-surface text-ink border-line hover:border-primary",
-  danger: "bg-danger text-white border-danger hover:brightness-95",
-  quiet: "bg-transparent text-ink-soft border-transparent hover:text-ink",
+  primary:
+    "bg-gradient-to-b from-primary to-primary-dark text-white shadow-glow hover:brightness-110",
+  default:
+    "bg-surface-alt text-ink ring-1 ring-line hover:bg-surface-raised hover:ring-line-strong",
+  danger: "bg-danger/12 text-danger ring-1 ring-danger/25 hover:bg-danger/20",
+  quiet: "bg-transparent text-ink-soft hover:bg-surface-alt hover:text-ink",
 };
 
 export function Button({
@@ -28,12 +33,7 @@ export function Button({
   className = "",
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: ButtonTone }) {
-  return (
-    <button
-      {...rest}
-      className={`inline-flex min-h-[44px] items-center justify-center gap-2 border px-4 text-[15px] font-medium transition-colors disabled:cursor-not-allowed disabled:border-line disabled:text-ink-faint ${BUTTON_TONES[tone]} ${className}`}
-    />
-  );
+  return <button {...rest} className={`${BUTTON_BASE} ${BUTTON_TONES[tone]} ${className}`} />;
 }
 
 export function LinkButton({
@@ -48,16 +48,43 @@ export function LinkButton({
   children: ReactNode;
 }) {
   return (
-    <a
-      href={href}
-      className={`inline-flex min-h-[44px] items-center justify-center gap-2 border px-4 text-[15px] font-medium transition-colors ${BUTTON_TONES[tone]} ${className}`}
-    >
+    <a href={href} className={`${BUTTON_BASE} ${BUTTON_TONES[tone]} ${className}`}>
       {children}
     </a>
   );
 }
 
-/** A titled block with a hairline rule — the panel’s SectionCard. */
+/** The title block every page opens with. */
+export function PageHeader({
+  title,
+  description,
+  eyebrow,
+  actions,
+}: {
+  title: string;
+  description?: ReactNode;
+  eyebrow?: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        {eyebrow ? (
+          <p className="mb-1 text-[12px] font-medium uppercase tracking-[0.14em] text-primary">
+            {eyebrow}
+          </p>
+        ) : null}
+        <h1 className="text-[28px] font-bold leading-tight text-ink">{title}</h1>
+        {description ? (
+          <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">{description}</p>
+        ) : null}
+      </div>
+      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+    </header>
+  );
+}
+
+/** A titled card: the panel's main building block. */
 export function Panel({
   title,
   description,
@@ -70,18 +97,55 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="border border-line bg-surface">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <div>
-          <h2 className="text-[22px] font-medium leading-tight">{title}</h2>
+    <section className="rounded-[16px] bg-surface shadow-card ring-1 ring-card-bd">
+      <header className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3">
+        <div className="min-w-0">
+          <h2 className="text-[16px] font-bold leading-tight text-ink">{title}</h2>
           {description ? (
-            <p className="mt-1 max-w-prose text-[15px] text-ink-soft">{description}</p>
+            <p className="mt-1 max-w-prose text-[13px] text-ink-soft">{description}</p>
           ) : null}
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </header>
-      <div className="p-4">{children}</div>
+      <div className="px-5 pb-5">{children}</div>
     </section>
+  );
+}
+
+/** A headline number with a label, and an optional note under it. */
+export function StatCard({
+  label,
+  value,
+  note,
+  tone = "primary",
+  icon,
+}: {
+  label: string;
+  value: ReactNode;
+  note?: ReactNode;
+  tone?: "primary" | "success" | "warning" | "danger" | "info";
+  icon?: ReactNode;
+}) {
+  const tint: Record<string, string> = {
+    primary: "bg-primary/12 text-primary",
+    success: "bg-success/12 text-success",
+    warning: "bg-warning/12 text-warning",
+    danger: "bg-danger/12 text-danger",
+    info: "bg-primary-2/12 text-primary-2",
+  };
+  return (
+    <div className="group relative overflow-hidden rounded-[16px] bg-surface p-5 shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-[12px] font-medium uppercase tracking-[0.12em] text-ink-faint">{label}</p>
+        {icon ? (
+          <span className={`grid size-8 place-items-center rounded-[10px] ${tint[tone]}`}>{icon}</span>
+        ) : null}
+      </div>
+      <p className="mt-3 font-[family-name:var(--font-display)] text-[30px] font-bold leading-none text-ink">
+        {value}
+      </p>
+      {note ? <p className="mt-2 text-[12px] text-ink-soft">{note}</p> : null}
+    </div>
   );
 }
 
@@ -98,18 +162,16 @@ export function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[13px] font-medium uppercase tracking-wide text-ink-soft">
-        {label}
-      </span>
+      <span className="mb-1.5 block text-[12px] font-medium text-ink-soft">{label}</span>
       {children}
-      {hint && !error ? <span className="mt-1 block text-[13px] text-ink-faint">{hint}</span> : null}
-      {error ? <span className="mt-1 block text-[13px] text-danger">{error}</span> : null}
+      {hint && !error ? <span className="mt-1 block text-[12px] text-ink-faint">{hint}</span> : null}
+      {error ? <span className="mt-1 block text-[12px] text-danger">{error}</span> : null}
     </label>
   );
 }
 
 const CONTROL =
-  "w-full min-h-[44px] border border-line bg-surface px-3 text-[15px] text-ink placeholder:text-ink-faint focus:border-primary";
+  "w-full min-h-[40px] rounded-[10px] bg-inset px-3 text-[14px] text-ink ring-1 ring-line outline-none transition-shadow placeholder:text-ink-faint hover:ring-line-strong focus:ring-2 focus:ring-primary/70";
 
 export function Input({ className = "", ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...rest} className={`${CONTROL} ${className}`} />;
@@ -128,23 +190,23 @@ export function Select({
   ...rest
 }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select {...rest} className={`${CONTROL} ${className}`}>
+    <select {...rest} className={`${CONTROL} bg-dropdown ${className}`}>
       {children}
     </select>
   );
 }
 
-/** Flat, dense table. Header row carries the surface-alt band, like the app. */
+/** Compact data table with quiet separators and a hover highlight. */
 export function Table({ head, children }: { head: string[]; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left text-[15px]">
+    <div className="-mx-5 overflow-x-auto">
+      <table className="w-full border-collapse text-left text-[13.5px]">
         <thead>
-          <tr className="bg-surface-alt">
+          <tr>
             {head.map((cell) => (
               <th
                 key={cell}
-                className="border-b border-line px-3 py-2 text-[13px] font-medium uppercase tracking-wide text-ink-soft"
+                className="whitespace-nowrap border-b border-divider px-5 py-2.5 text-[11.5px] font-medium uppercase tracking-[0.1em] text-ink-faint"
               >
                 {cell}
               </th>
@@ -158,27 +220,34 @@ export function Table({ head, children }: { head: string[]; children: ReactNode 
 }
 
 export function Row({ children }: { children: ReactNode }) {
-  return <tr className="border-b border-line last:border-0 hover:bg-surface-alt">{children}</tr>;
+  return (
+    <tr className="border-b border-divider transition-colors last:border-0 hover:bg-surface-raised/60">
+      {children}
+    </tr>
+  );
 }
 
 export function Cell({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <td className={`px-3 py-2 align-middle ${className}`}>{children}</td>;
+  return <td className={`px-5 py-3 align-middle ${className}`}>{children}</td>;
 }
 
 type PillTone = "active" | "revoked" | "pending" | "neutral";
 
-const PILL_TONES: Record<PillTone, string> = {
-  active: "border-success text-success",
-  revoked: "border-danger text-danger",
-  pending: "border-warning text-warning",
-  neutral: "border-line text-ink-soft",
+const PILL_TONES: Record<PillTone, { chip: string; dot: string }> = {
+  active: { chip: "bg-success/12 text-success ring-success/25", dot: "bg-success" },
+  revoked: { chip: "bg-danger/12 text-danger ring-danger/25", dot: "bg-danger" },
+  pending: { chip: "bg-warning/12 text-warning ring-warning/25", dot: "bg-warning" },
+  neutral: { chip: "bg-surface-alt text-ink-soft ring-line", dot: "bg-ink-faint" },
 };
 
+/** A status chip with a coloured dot. */
 export function Pill({ tone, children }: { tone: PillTone; children: ReactNode }) {
+  const style = PILL_TONES[tone];
   return (
     <span
-      className={`inline-block border px-2 py-0.5 text-[13px] font-medium uppercase tracking-wide ${PILL_TONES[tone]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium capitalize ring-1 ${style.chip}`}
     >
+      <span className={`size-1.5 rounded-full ${style.dot}`} aria-hidden />
       {children}
     </span>
   );
@@ -188,10 +257,15 @@ export function Pill({ tone, children }: { tone: PillTone; children: ReactNode }
 export function pillTone(status: string): PillTone {
   switch (status) {
     case "active":
+    case "paid":
+    case "ok":
       return "active";
     case "suspended":
+    case "pending":
       return "pending";
     case "revoked":
+    case "failed":
+    case "expired":
       return "revoked";
     default:
       return "neutral";
@@ -199,25 +273,35 @@ export function pillTone(status: string): PillTone {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="px-3 py-6 text-[15px] text-ink-soft">{children}</p>;
-}
-
-/** A labelled fact, in the app’s EntryRow rhythm. */
-export function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-line py-2 last:border-0">
-      <dt className="text-[13px] uppercase tracking-wide text-ink-soft">{label}</dt>
-      <dd className="text-right text-[15px] break-words">{children}</dd>
+    <div className="rounded-[12px] border border-dashed border-line px-4 py-8 text-center text-[13.5px] text-ink-soft">
+      {children}
     </div>
   );
 }
 
-export function Notice({ tone = "neutral", children }: { tone?: "error" | "ok" | "neutral"; children: ReactNode }) {
+/** A labelled fact. */
+export function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b border-divider py-2.5 last:border-0">
+      <dt className="text-[12px] text-ink-faint">{label}</dt>
+      <dd className="text-right text-[13.5px] break-words text-ink">{children}</dd>
+    </div>
+  );
+}
+
+export function Notice({
+  tone = "neutral",
+  children,
+}: {
+  tone?: "error" | "ok" | "neutral";
+  children: ReactNode;
+}) {
   const classes =
     tone === "error"
-      ? "border-danger bg-danger/5 text-danger"
+      ? "bg-danger/10 text-danger ring-danger/20"
       : tone === "ok"
-        ? "border-success bg-success/5 text-success"
-        : "border-line bg-surface-alt text-ink-soft";
-  return <p className={`border px-3 py-2 text-[15px] ${classes}`}>{children}</p>;
+        ? "bg-success/10 text-success ring-success/20"
+        : "bg-surface-alt text-ink-soft ring-line";
+  return <p className={`rounded-[12px] px-4 py-3 text-[13.5px] ring-1 ${classes}`}>{children}</p>;
 }

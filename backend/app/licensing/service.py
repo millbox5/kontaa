@@ -245,14 +245,35 @@ class LicenceService:
             return self._licence_json(conn, row)
 
     def extend_licence(
-        self, licence_id: str, *, expires_at: datetime, actor: str, ip: str = ""
+        self,
+        licence_id: str,
+        *,
+        expires_at: datetime | None = None,
+        days: int | None = None,
+        actor: str,
+        ip: str = "",
     ) -> dict[str, Any]:
-        if expires_at.tzinfo is None:
+        """Moves the licence's end date.
+
+        With [days], the days are added to what is left: a licence that still
+        runs keeps its remaining time, one that has already ended restarts
+        from today. [expires_at] sets an exact date instead.
+        """
+        if expires_at is None and days is None:
+            raise LicenceFailure(E.SERVER_ERROR, "Say how many days to add.")
+        if days is not None and (int(days) < 1 or int(days) > 36500):
+            raise LicenceFailure(E.SERVER_ERROR, "Add between 1 and 36500 days.")
+        if expires_at is not None and expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
         with db.transaction() as conn:
             row = self._require_licence(conn, licence_id, for_update=True)
             if row["status"] == "revoked":
                 raise LicenceFailure(E.LICENCE_REVOKED, "This licence is revoked.", 409)
+            if days is not None:
+                current = _aware(row["expires_at"])
+                now = self.now()
+                base = current if current and current > now else now
+                expires_at = base + timedelta(days=int(days))
             if expires_at <= _aware(row["issued_at"]):
                 raise LicenceFailure(
                     E.SERVER_ERROR, "The new expiry must be after the start date."
@@ -269,6 +290,98 @@ class LicenceService:
             row = self.store.get_licence(conn, licence_id)
             assert row is not None
             return self._licence_json(conn, row)
+
+    def set_seats(
+        self, licence_id: str, seats: int, *, actor: str, ip: str = ""
+    ) -> dict[str, Any]:
+        """Changes how many computers the licence covers.
+
+        More seats mint new single-use codes, returned here once (they are
+        stored hashed). Fewer seats take back unused codes, never a seat a
+        computer is using: revoke a device first to go below that.
+        """
+        seats = int(seats)
+        if seats < 1 or seats > 500:
+            raise LicenceFailure(E.SERVER_ERROR, "Seats must be between 1 and 500.")
+        with db.transaction() as conn:
+            row = self._require_licence(conn, licence_id, for_update=True)
+            if row["status"] == "revoked":
+                raise LicenceFailure(E.LICENCE_REVOKED, "This licence is revoked.", 409)
+            in_use = self.store.count_active_devices(conn, licence_id)
+            if seats < in_use:
+                raise LicenceFailure(
+                    E.SERVER_ERROR,
+                    f"{in_use} computers are using this licence. Revoke devices "
+                    "before going below that.",
+                    409,
+                )
+            codes = [c for c in self.store.list_codes(conn, licence_id) if c["status"] != "revoked"]
+            new_codes: list[dict[str, Any]] = []
+            if len(codes) < seats:
+                taken = {int(c["seat_no"]) for c in codes}
+                seat_numbers = [n for n in range(1, 1000) if n not in taken][: seats - len(codes)]
+                plain = unique_codes(len(seat_numbers), existing=self._existing_code_hashes(conn))
+                rows = [(new_id(), code_hash(code), n) for code, n in zip(plain, seat_numbers)]
+                self.store.insert_codes(conn, licence_id, rows)
+                new_codes = [
+                    {"code": code, "codeId": row_id, "seatNo": n}
+                    for code, (row_id, _, n) in zip(plain, rows)
+                ]
+            elif len(codes) > seats:
+                # Take back unused codes from the highest seat down.
+                unused = sorted(
+                    (c for c in codes if c["status"] == "active" and not c["device_id"]),
+                    key=lambda c: -int(c["seat_no"]),
+                )
+                for code in unused[: len(codes) - seats]:
+                    self.store.revoke_code(conn, code["id"])
+            self.store.set_licence_seats(conn, licence_id, seats)
+            self.store.add_event(
+                conn,
+                event="licence_seats_changed",
+                licence_id=licence_id,
+                actor=actor,
+                ip=ip,
+                detail=f"{int(row['seats'])} -> {seats} seat(s)",
+            )
+            updated = self.store.get_licence(conn, licence_id)
+            assert updated is not None
+            return {"licence": self._licence_json(conn, updated), "newCodes": new_codes}
+
+    def code_for_device(
+        self, conn: Any, licence_id: str, fingerprint: str, *, actor: str
+    ) -> str | None:
+        """A fresh activation code for a computer that has no seat on the
+        licence yet, taken from an unused seat. None when the computer already
+        holds a seat, or every seat is in use."""
+        if fingerprint:
+            device = self.store.find_device_by_fingerprint(conn, licence_id, fingerprint)
+            if device and device["status"] == "active":
+                return None
+        free = [
+            c
+            for c in self.store.list_codes(conn, licence_id)
+            if c["status"] == "active" and not c["device_id"]
+        ]
+        if not free:
+            return None
+        seat = min(free, key=lambda c: int(c["seat_no"]))
+        self.store.revoke_code(conn, seat["id"])
+        plain = unique_codes(1, existing=self._existing_code_hashes(conn))[0]
+        self.store.insert_codes(
+            conn,
+            licence_id,
+            [(new_id(), code_hash(plain), int(seat["seat_no"]))],
+            replaces=seat["id"],
+        )
+        self.store.add_event(
+            conn,
+            event="code_reissued",
+            licence_id=licence_id,
+            actor=actor,
+            detail=f"seat {seat['seat_no']} for a paying computer",
+        )
+        return plain
 
     def revoke_device(
         self, licence_id: str, device_id: str, *, reason: str, actor: str, ip: str = ""
@@ -930,6 +1043,7 @@ class LicenceService:
             "schoolCode": row["school_code"],
             "schoolName": row["school_name"],
             "plan": row["plan"],
+            "planCode": row.get("plan_code") or None,
             "seats": int(row["seats"]),
             "issuedAt": iso(_aware(row["issued_at"]) or self.now()),
             "expiresAt": iso(_aware(row["expires_at"]) or self.now()),

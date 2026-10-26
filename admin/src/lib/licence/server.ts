@@ -33,6 +33,7 @@ export interface ServerLicence {
   suspendedReason: string;
   codes: ServerCode[];
   devices: ServerDevice[];
+  planCode?: string | null;
 }
 
 export interface ServerCode {
@@ -171,7 +172,13 @@ export async function serverLicenceAction(
   }
   if (action === "extend") {
     return call(`/api/v1/admin/licences/${licenceId}/extend`, {
-      body: { expiresAt: String(extra.expiresAt ?? "") },
+      body: { days: Number(extra.days ?? 0) },
+      actor,
+    });
+  }
+  if (action === "seats") {
+    return call(`/api/v1/admin/licences/${licenceId}/seats`, {
+      body: { seats: Number(extra.seats ?? 0) },
       actor,
     });
   }

@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "kontaa-logo.png"
 LOGO_CID = "kontaa-logo"
 
-# The three reasons Kontaa sends a code. The copy differs because a sign-in code
+# The reasons Kontaa sends a code. The copy differs because a sign-in code
 # is typed by its owner, while a staff invite code is read out to the
 # administrator who is creating the account.
 _PURPOSES: dict[str, dict[str, str]] = {
@@ -57,6 +57,30 @@ _PURPOSES: dict[str, dict[str, str]] = {
         "footer_note": (
             "If you were not expecting a Kontaa account, you can ignore this "
             "email."
+        ),
+    },
+    "password_setup": {
+        "subject": "Set up your Kontaa password",
+        "heading": "Welcome to Kontaa",
+        "intro": (
+            "Your school added you to Kontaa. Enter the code below in the app "
+            "to choose your password. It can only be used once."
+        ),
+        "footer_note": (
+            "If you were not expecting a Kontaa account, you can ignore this "
+            "email."
+        ),
+    },
+    "password_reset": {
+        "subject": "Reset your Kontaa password",
+        "heading": "Reset your password",
+        "intro": (
+            "Enter the code below in the app to choose a new password. "
+            "It can only be used once."
+        ),
+        "footer_note": (
+            "If you did not ask to reset your password, you can ignore this "
+            "email; your password stays the same."
         ),
     },
 }

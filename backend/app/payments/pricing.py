@@ -25,6 +25,9 @@ class Quote:
     currency: str = "RWF"
     coupon_code: str | None = None
     coupon_id: str | None = None
+    plan_code: str = ""
+    plan_name: str = ""
+    seats: int = 1
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -36,8 +39,9 @@ class Quote:
             "amount": self.amount,
             "currency": self.currency,
             "couponCode": self.coupon_code,
-            "plan": settings.plan_code,
-            "seats": settings.plan_seats,
+            "plan": self.plan_code or settings.plan_code,
+            "planName": self.plan_name,
+            "seats": self.seats,
         }
 
 
@@ -63,18 +67,26 @@ def coupon_problem(coupon: dict[str, Any] | None, now: datetime) -> str | None:
     return None
 
 
-def quote(months: int, coupon: dict[str, Any] | None = None) -> Quote:
-    """Price for [months] of the plan, with an optional (already valid) coupon."""
+def quote(
+    months: int,
+    coupon: dict[str, Any] | None = None,
+    plan: Any = None,
+) -> Quote:
+    """Price for [months] of [plan] (the configured plan when None), with an
+    optional (already valid) coupon."""
+    max_months = int(plan.max_months) if plan is not None else settings.plan_max_months
     try:
         months = int(months)
     except (TypeError, ValueError) as exc:
         raise PricingError("Choose how many months to pay for.") from exc
-    if months < 1 or months > settings.plan_max_months:
-        raise PricingError(
-            f"You can pay for 1 to {settings.plan_max_months} months at a time."
-        )
+    if months < 1 or months > max_months:
+        raise PricingError(f"You can pay for 1 to {max_months} months at a time.")
 
-    unit = int(settings.plan_monthly_price_rwf)
+    unit = (
+        int(plan.monthly_price)
+        if plan is not None
+        else int(settings.plan_monthly_price_rwf)
+    )
     subtotal = unit * months
     percent = Decimal("0")
     if coupon is not None:
@@ -95,4 +107,7 @@ def quote(months: int, coupon: dict[str, Any] | None = None) -> Quote:
         amount=max(0, subtotal - discount),
         coupon_code=coupon.get("code") if coupon else None,
         coupon_id=coupon.get("id") if coupon else None,
+        plan_code=plan.code if plan is not None else settings.plan_code,
+        plan_name=plan.name if plan is not None else "",
+        seats=int(plan.seats) if plan is not None else max(1, int(settings.plan_seats)),
     )

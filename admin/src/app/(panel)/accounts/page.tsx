@@ -37,8 +37,8 @@ export default async function AccountsPage({
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-[32px] font-bold leading-tight">Accounts</h1>
-        <p className="mt-1 max-w-prose text-[15px] text-ink-soft">
+        <h1 className="text-[28px] font-bold leading-tight text-ink">Accounts</h1>
+        <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
           The people who sign in to the app. These are not the panel&apos;s own
           accounts, which live in PocketBase&apos;s superuser list and are never
           touched from here.
@@ -48,7 +48,7 @@ export default async function AccountsPage({
       <nav className="flex flex-wrap gap-2 text-[15px]">
         <Link
           href="/accounts"
-          className={`border px-3 py-1 ${wanted ? "border-line text-ink-soft" : "border-primary bg-primary text-white"}`}
+          className={`rounded-full px-3 py-1 text-[13px] font-medium ring-1 transition-colors ${wanted ? "text-ink-soft ring-line hover:bg-surface-alt" : "bg-primary/15 text-primary ring-primary/30"}`}
         >
           All schools
         </Link>
@@ -58,7 +58,7 @@ export default async function AccountsPage({
             <Link
               key={school.id}
               href={`/accounts?school=${encodeURIComponent(school.id)}`}
-              className={`border px-3 py-1 ${active ? "border-primary bg-primary text-white" : "border-line hover:border-primary"}`}
+              className={`rounded-full px-3 py-1 text-[13px] font-medium ring-1 transition-colors ${active ? "bg-primary/15 text-primary ring-primary/30" : "text-ink-soft ring-line hover:bg-surface-alt hover:text-ink"}`}
             >
               {text(school, "name") || text(school, "code") || school.id}
             </Link>

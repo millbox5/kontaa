@@ -1,0 +1,81 @@
+/**
+ * Theme mode and token overrides, kept per browser.
+ *
+ * Mode is one of light / dim / dark / system ("dim" is the default and needs
+ * no attribute). Overrides are the values saved on the Design tokens page,
+ * written as inline custom properties on <html> so they win over the
+ * stylesheet. Both are applied by THEME_BOOT_SCRIPT before the first paint.
+ */
+
+export type ThemeMode = "light" | "dim" | "dark" | "system";
+
+export const MODE_KEY = "kontaa-admin-theme";
+export const TOKENS_KEY = "kontaa-admin-tokens";
+
+export const THEME_BOOT_SCRIPT = `try{var m=localStorage.getItem("${MODE_KEY}")||"dim";var r=m==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dim"):m;if(r!=="dim")document.documentElement.dataset.theme=r;var t=JSON.parse(localStorage.getItem("${TOKENS_KEY}")||"{}");for(var k in t){if(/^--th-[a-z0-9-]+$/.test(k))document.documentElement.style.setProperty(k,String(t[k]))}}catch(e){}`;
+
+export function readMode(): ThemeMode {
+  try {
+    const value = localStorage.getItem(MODE_KEY);
+    if (value === "light" || value === "dark" || value === "system") return value;
+  } catch {
+    // Storage blocked: the default stands.
+  }
+  return "dim";
+}
+
+export function resolveMode(mode: ThemeMode): "light" | "dim" | "dark" {
+  if (mode !== "system") return mode;
+  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dim";
+}
+
+export function applyMode(mode: ThemeMode) {
+  const resolved = resolveMode(mode);
+  if (resolved === "dim") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = resolved;
+  try {
+    if (mode === "dim") localStorage.removeItem(MODE_KEY);
+    else localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Private windows: the choice lasts for this page only.
+  }
+  window.dispatchEvent(new Event("kontaa-theme"));
+}
+
+export function readOverrides(): Record<string, string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TOKENS_KEY) ?? "{}") as Record<string, unknown>;
+    const clean: Record<string, string> = {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (/^--th-[a-z0-9-]+$/.test(key) && typeof value === "string") clean[key] = value;
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function saveOverrides(values: Record<string, string>) {
+  try {
+    if (Object.keys(values).length === 0) localStorage.removeItem(TOKENS_KEY);
+    else localStorage.setItem(TOKENS_KEY, JSON.stringify(values));
+  } catch {
+    // Storage blocked: the values stay applied for this page.
+  }
+}
+
+/** Sets (or clears, with null) one inline token on <html>. */
+export function setToken(name: string, value: string | null) {
+  if (value === null || value === "") document.documentElement.style.removeProperty(name);
+  else document.documentElement.style.setProperty(name, value);
+}
+
+/** The value the stylesheet gives a token for the current mode, ignoring overrides. */
+export function stylesheetValue(name: string): string {
+  const root = document.documentElement;
+  const inline = root.style.getPropertyValue(name);
+  if (inline) root.style.removeProperty(name);
+  const value = getComputedStyle(root).getPropertyValue(name).trim();
+  if (inline) root.style.setProperty(name, inline);
+  return value;
+}

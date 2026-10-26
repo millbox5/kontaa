@@ -212,7 +212,7 @@ function Issued({ issued, onAnother }: { issued: IssueResponse; onAnother: () =>
             {codes.map((code, index) => (
               <li
                 key={code}
-                className="flex items-center justify-between gap-3 border border-line bg-surface-alt px-3 py-2"
+                className="flex items-center justify-between gap-3 rounded-[10px] bg-surface-alt ring-1 ring-line px-3 py-2"
               >
                 <span className="text-[13px] text-ink-faint">
                   {codes.length === 1 ? "Code" : `Computer ${index + 1}`}
@@ -233,7 +233,7 @@ function Issued({ issued, onAnother }: { issued: IssueResponse; onAnother: () =>
         </div>
       ) : (
         <div>
-          <p className="mb-2 font-mono text-[13px] break-all border border-line bg-surface-alt p-3">
+          <p className="mb-2 font-mono text-[13px] break-all rounded-[10px] bg-surface-alt ring-1 ring-line p-3">
             {issued.key}
           </p>
           <div className="flex flex-wrap gap-2">

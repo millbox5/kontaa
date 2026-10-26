@@ -633,3 +633,127 @@ def test_status_query_posts_the_documented_fields_and_falls_back_to_json():
     result = client.transaction_status(request_txn_id="123")
     assert result.state == "paid" and result.provider_txn_id == "T9"
     assert "form" in seen[0] and "json" in seen[1]
+
+
+# ------------------------------------------------------------ plans & seats
+
+
+@pytest.fixture
+def plans_table():
+    db.ensure_schema()
+    with db.transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM plans")
+            saved = list(cur.fetchall())
+            cur.execute("DELETE FROM plans")
+    yield
+    with db.transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM plans")
+            for row in saved:
+                cols = ", ".join(row)
+                marks = ", ".join(["%s"] * len(row))
+                cur.execute(f"INSERT INTO plans ({cols}) VALUES ({marks})", tuple(row.values()))
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_plans_seed_from_settings_and_keep_one_default(plans_table):
+    from app.payments.plans import PlanError, PlanStore
+
+    store = PlanStore()
+    first = store.default()
+    assert first.monthly_price == settings.plan_monthly_price_rwf and first.is_default
+
+    store.save({"code": "pytest-pro", "name": "Pro", "tier": "premium",
+                "monthlyPrice": 90000, "seats": 3, "maxMonths": 24, "isDefault": True})
+    assert store.default().code == "pytest-pro"
+    assert [p.code for p in store.list() if p.is_default] == ["pytest-pro"]
+
+    with pytest.raises(PlanError):
+        store.save({"code": "pytest-pro", "name": "Pro", "tier": "premium",
+                    "monthlyPrice": 90000, "seats": 3, "maxMonths": 24, "active": False})
+    with pytest.raises(PlanError):
+        store.save({"code": "BAD CODE", "name": "x", "monthlyPrice": 1, "seats": 1, "maxMonths": 1})
+    with pytest.raises(PlanError):
+        store.save({"code": "pytest-big", "name": "x", "monthlyPrice": 1, "seats": 0, "maxMonths": 1})
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_a_plan_sets_the_price_and_the_seats_of_a_new_licence(services, plans_table):
+    licences, payments = services
+    payments.plans.save({"code": "pytest-lab", "name": "Computer lab", "tier": "standard",
+                         "monthlyPrice": 100000, "seats": 4, "maxMonths": 6})
+    started = _checkout(payments, months=2, plan_code="pytest-lab")
+    assert started["amount"] == 200000
+    assert started["quote"]["seats"] == 4
+    payments.mock_approve(started["paymentId"])
+    state = payments.status(started["paymentId"], started["pollToken"])
+    with db.connection() as conn:
+        licence = licences.store.get_licence(conn, state["licenceId"])
+    assert int(licence["seats"]) == 4 and licence["plan_code"] == "pytest-lab"
+
+    with pytest.raises(PaymentError):
+        _checkout(payments, months=7, plan_code="pytest-lab", school_code="__PYTEST_PAY_OTHER__")
+    with pytest.raises(PaymentError):
+        _checkout(payments, plan_code="no-such-plan", school_code="__PYTEST_PAY_OTHER__")
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_paying_again_without_a_session_still_adds_to_the_school_licence(services):
+    licences, payments = services
+    first = _checkout(payments)
+    payments.mock_approve(first["paymentId"])
+    licence_id = payments.status(first["paymentId"], first["pollToken"])["licenceId"]
+    with db.connection() as conn:
+        before = db._aware(licences.store.get_licence(conn, licence_id)["expires_at"])
+
+    # A reinstalled computer: no refresh token, a new fingerprint.
+    again = _checkout(payments, months=3, install_id="install-2", device_fingerprint="fp-2",
+                      machine_id="fp-2")
+    assert again["kind"] == "renewal"
+    payments.mock_approve(again["paymentId"])
+    state = payments.status(again["paymentId"], again["pollToken"])
+    assert state["licenceId"] == licence_id
+    with db.connection() as conn:
+        after = db._aware(licences.store.get_licence(conn, licence_id)["expires_at"])
+    assert after == add_months(before, 3)
+    # The new computer gets the licence's free seat to activate with.
+    session = licences.activate(code=state["activationCode"], fingerprint="fp-2",
+                                machine_id="fp-2", install_id="install-2",
+                                app_version="test", ip="127.0.0.1")
+    assert session["accepted"] is True
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_extending_by_days_adds_to_the_time_left(services):
+    licences, _ = services
+    now = datetime.now(timezone.utc)
+    issued = licences.issue(school_code=SCHOOL, school_name="Pytest School", plan="standard",
+                            seats=1, valid_until=now + timedelta(days=40), actor="pytest")
+    licence_id = issued["licence"]["licenceId"]
+    extended = licences.extend_licence(licence_id, days=365, actor="pytest")
+    expires = datetime.fromisoformat(extended["expiresAt"].replace("Z", "+00:00"))
+    assert abs((expires - now) - timedelta(days=405)) < timedelta(minutes=5)
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_seats_grow_with_new_codes_and_shrink_only_to_what_is_used(services):
+    licences, _ = services
+    issued = licences.issue(school_code=SCHOOL, school_name="Pytest School", plan="standard",
+                            seats=2, actor="pytest")
+    licence_id = issued["licence"]["licenceId"]
+    licences.activate(code=issued["codes"][0]["code"], fingerprint="fp-a", machine_id="fp-a",
+                      install_id="i-a", app_version="test", ip="127.0.0.1")
+
+    grown = licences.set_seats(licence_id, 4, actor="pytest")
+    assert grown["licence"]["seats"] == 4 and len(grown["newCodes"]) == 2
+    extra = licences.activate(code=grown["newCodes"][0]["code"], fingerprint="fp-b",
+                              machine_id="fp-b", install_id="i-b", app_version="test",
+                              ip="127.0.0.1")
+    assert extra["accepted"] is True
+
+    shrunk = licences.set_seats(licence_id, 2, actor="pytest")
+    assert shrunk["licence"]["seats"] == 2
+    from app.licensing.errors import LicenceFailure
+    with pytest.raises(LicenceFailure):
+        licences.set_seats(licence_id, 1, actor="pytest")

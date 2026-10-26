@@ -21,15 +21,20 @@ export default async function LoginPage({
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-md border border-line bg-surface">
-        <header className="border-b border-line px-6 py-5">
+    <main className="canvas-glow flex min-h-screen items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-[20px] bg-surface shadow-pop ring-1 ring-card-bd">
+        <header className="px-6 pt-7 pb-2">
           <div className="flex items-center gap-3">
-            <span className="inline-block size-8 bg-brand-green" aria-hidden />
+            <span
+              className="grid size-10 place-items-center rounded-[12px] bg-gradient-to-br from-brand-green to-[#4c8a0e] font-[family-name:var(--font-display)] text-[18px] font-bold text-white"
+              aria-hidden
+            >
+              K
+            </span>
             <div>
-              <h1 className="text-[22px] font-bold leading-tight">Kontaa admin</h1>
+              <h1 className="text-[22px] font-bold leading-tight">Kontaa control panel</h1>
               <p className="text-[13px] text-ink-soft">
-                Licences, accounts and backups
+                Licences, plans, payments and releases
               </p>
             </div>
           </div>
@@ -37,7 +42,7 @@ export default async function LoginPage({
 
         {configError ? (
           <div className="p-6">
-            <p className="border border-danger bg-danger/5 px-3 py-2 text-[15px] text-danger">
+            <p className="rounded-[12px] bg-danger/10 px-4 py-3 text-[14px] text-danger ring-1 ring-danger/20">
               {configError}
             </p>
           </div>
@@ -60,6 +65,6 @@ export default async function LoginPage({
 
 /** Only ever bounce back to a path on this panel, never to another site. */
 function safeTarget(value?: string): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/licences";
+  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/overview";
   return value;
 }

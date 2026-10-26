@@ -97,7 +97,15 @@ class CloudAccount {
 /// `unknown` is deliberately separate from `absent`: a probe that timed out or
 /// was refused must not talk the user out of signing in, so the UI only ever
 /// acts on a definite answer.
-enum AccountExistence { exists, absent, unknown }
+enum AccountExistence {
+  exists,
+  absent,
+  unknown,
+
+  /// The account exists but its owner has not chosen a password yet: an
+  /// administrator added them (for example as a department signer).
+  needsPassword,
+}
 
 /// Talks to PocketBase about school sign-in.
 ///
@@ -175,7 +183,10 @@ class CloudAuthService {
           .timeout(const Duration(seconds: 3));
       final exists = body['exists'];
       if (exists is bool) {
-        return exists ? AccountExistence.exists : AccountExistence.absent;
+        if (!exists) return AccountExistence.absent;
+        return body['needsPassword'] == true
+            ? AccountExistence.needsPassword
+            : AccountExistence.exists;
       }
       return AccountExistence.unknown;
     } on Object {

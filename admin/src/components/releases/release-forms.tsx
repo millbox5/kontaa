@@ -126,8 +126,8 @@ export function UploadReleaseForm({ suggestedVersion }: { suggestedVersion: stri
       </div>
       {busy ? (
         <div className="space-y-1">
-          <div className="h-2 w-full bg-surface-alt">
-            <div className="h-2 bg-primary" style={{ width: `${progress}%` }} />
+          <div className="h-2 w-full overflow-hidden rounded-full bg-surface-alt">
+            <div className="h-2 rounded-full bg-gradient-to-r from-primary to-primary-2 transition-[width]" style={{ width: `${progress}%` }} />
           </div>
           <p className="text-[13px] text-ink-soft">Uploading… {progress}%</p>
         </div>

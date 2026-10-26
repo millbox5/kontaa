@@ -14,7 +14,8 @@ import 'package:kontaa/features/needs/need_list_providers.dart';
 import 'package:kontaa/features/requisitions/requisitions_screen.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:kontaa/services/documents/need_list_document.dart';
-import 'package:kontaa/services/documents/need_list_pdf.dart';
+import 'package:kontaa/services/documents/requisition_form.dart';
+import 'package:kontaa/services/documents/requisition_form_pdf.dart';
 import 'package:printing/printing.dart';
 
 /// Opens the need-list builder.
@@ -88,7 +89,24 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
   bool _busy = false;
 
   /// One builder for the whole session so the fonts load once, not per print.
-  final NeedListPdfBuilder _pdf = NeedListPdfBuilder();
+  final RequisitionFormPdf _pdf = RequisitionFormPdf();
+
+  /// The list printed on the school's requisition form. The preparer's own
+  /// signature goes on it when the signed-in person is the one preparing it.
+  Future<Uint8List> _build(NeedListDocument document) async {
+    final data = await ref.read(appDataProvider.future);
+    final me = ref.read(sessionProvider).user;
+    final user = me == null ? null : await data.users.findById(me.id);
+    final preparer =
+        user != null &&
+            user.fullName.trim().toLowerCase() ==
+                document.preparedBy.trim().toLowerCase()
+        ? user
+        : null;
+    return _pdf.build(
+      RequisitionForm.fromNeedList(document, preparer: preparer),
+    );
+  }
 
   @override
   void dispose() {
@@ -288,7 +306,7 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
 
     final Uint8List bytes;
     try {
-      bytes = await _pdf.build(document);
+      bytes = await _build(document);
     } on Object catch (error, stack) {
       AppLogger.error(
         'Need list PDF preview failed',
@@ -328,7 +346,7 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
     if (document == null || !mounted) return;
 
     final path = await withBusyOverlay(context, () async {
-      final bytes = await _pdf.build(document);
+      final bytes = await _build(document);
       final directory = await appFilesDirectory();
       final file = File(
         '${directory.path}${Platform.pathSeparator}${_fileName(document)}',
@@ -351,7 +369,7 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
 
     final bytes = await withBusyOverlay(
       context,
-      () => _pdf.build(document),
+      () => _build(document),
       message: 'Building PDF…',
     );
     if (!mounted) return;

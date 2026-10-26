@@ -45,7 +45,8 @@ class OtpVerifyBody(BaseModel):
 class VerificationRequestBody(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     # `verify_email` for an account holder, `staff_invite` when an
-    # administrator is creating the account for someone else.
+    # administrator is creating the account for someone else, and
+    # `password_setup` / `password_reset` before choosing a password.
     purpose: str = "verify_email"
     name: str = ""
 
@@ -114,7 +115,8 @@ def request_verification(body: VerificationRequestBody) -> OtpRequestResponse:
     address = _require_email(body.email)
     purpose = (
         body.purpose
-        if body.purpose in {"verify_email", "staff_invite"}
+        if body.purpose
+        in {"verify_email", "staff_invite", "password_setup", "password_reset"}
         else "verify_email"
     )
     return _issue_code(

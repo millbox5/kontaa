@@ -131,10 +131,9 @@ routerAdd("GET", "/api/v1/sync/pull", (e) => {
 
 // Tells a returning user whether this installation already has their account.
 //
-// The answer is one bit. No name, school, or record id is ever returned, so the
-// route cannot be used to look people up: knowing an email is enough to learn
-// only that an account exists for it, which a failed sign-up would reveal
-// anyway. The client treats any non-200 as "unknown" and hides the hint.
+// The answer is two bits: whether an account exists, and whether its owner
+// still has to choose a password. No name, school, or record id is ever
+// returned, so the route cannot be used to look people up. The client treats any non-200 as "unknown" and hides the hint.
 routerAdd("POST", "/api/rssms/account-exists", (e) => {
   const body = e.requestInfo().body || {};
   const email = String(body.email || "").trim().toLowerCase();
@@ -144,13 +143,17 @@ routerAdd("POST", "/api/rssms/account-exists", (e) => {
   }
 
   let exists = false;
+  let needsPassword = false;
   try {
     const record = $app.findAuthRecordByEmail("users", email);
     exists = !!record;
+    // An account an administrator added (a department signer, for example)
+    // has a random password until its owner chooses one with an emailed code.
+    needsPassword = exists && record.getBool("must_change_password");
   } catch (_) {
     // PocketBase raises a 404 for an unknown email: that is the absent case.
     exists = false;
   }
 
-  return e.json(200, { exists: exists });
+  return e.json(200, { exists: exists, needsPassword: needsPassword });
 });

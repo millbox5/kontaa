@@ -29,9 +29,13 @@ cp "$ROOT"/pb_migrations/*.js "$WORK/migrations/"
 PB="$WORK/bin/pocketbase"
 "$PB" migrate up --dir "$WORK/data" --migrationsDir "$WORK/migrations"
 "$PB" superuser upsert admin@test.local 'Test-pass-123456' --dir "$WORK/data" >/dev/null
+# The password route checks emailed codes with the account service; the
+# scenario runs a stand-in for it on AUTH_PORT.
+AUTH_PORT="${AUTH_PORT:-8099}"
+export KONTAA_AUTH_URL="http://127.0.0.1:$AUTH_PORT"
 "$PB" serve --http "127.0.0.1:$PORT" --dir "$WORK/data" \
   --migrationsDir "$WORK/migrations" --hooksDir "$ROOT/pb_hooks" >"$WORK/serve.log" 2>&1 &
 PB_PID=$!
 for _ in $(seq 1 40); do curl -fs "127.0.0.1:$PORT/api/health" >/dev/null && break; sleep 0.25; done
 
-PB_URL="http://127.0.0.1:$PORT" python3 "$HERE/scenario.py"
+AUTH_PORT="$AUTH_PORT" PB_URL="http://127.0.0.1:$PORT" python3 "$HERE/scenario.py"

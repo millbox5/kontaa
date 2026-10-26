@@ -1,104 +1,297 @@
 /*
   Kontaa admin panel theme.
 
-  Every value here is a direct port of the Flutter app's theme so the panel and
-  the product it administers look like one system:
-    lib/core/theme/app_colors.dart   — the color tokens below
-    lib/core/theme/app_typography.dart — Gilroy, 15 / 22 / 32 / 57
-    lib/core/theme/app_spacing.dart  — 4 / 8 / 12 / 16 / 24 / 32 / 48
-    lib/core/theme/app_radii.dart    — "All UI elements MUST use none"
-  Change a color in the app and change it here too; the app is the source.
+  The --th-* variables are the theme. "Dim" (#141414) is the default; "Dark",
+  "Light" and "System" are chosen in the top bar and stored per browser
+  (components/theme.ts). Any variable can also be overridden on the Design
+  tokens page, which writes inline values on <html> before first paint.
+
+  Components never use these directly: the @theme block maps them onto the
+  Tailwind names they use (bg-canvas, bg-surface, border-line, text-ink,
+  bg-primary...), so a theme is this file and nothing else.
+
+  Fonts: Gellix for the interface, JetBrains Mono for codes and values. WOFF2
+  files live in public/fonts (up to 256 KiB each). JetBrains Mono ships with
+  the panel (SIL OFL). Gellix is licensed: drop Gellix-Regular/Medium/Bold
+  .woff2 into public/fonts and it is used; until then Inter or the platform
+  UI font stands in.
 */
 
 @import "tailwindcss";
 
-/* Gilroy ships as OpenType/CFF, which browsers read directly — no conversion
-   needed, unlike the PDF path in the app. The weight split mirrors pubspec.yaml:
-   300-500 map to Light, 700 maps to ExtraBold. */
 @font-face {
-  font-family: "Gilroy";
-  src: url("/fonts/Gilroy-Light.otf") format("opentype");
-  font-weight: 300 500;
+  font-family: "Gellix";
+  src: local("Gellix"), local("Gellix-Regular"), url("/fonts/Gellix-Regular.woff2") format("woff2");
+  font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Gilroy";
-  src: url("/fonts/Gilroy-ExtraBold.otf") format("opentype");
-  font-weight: 600 900;
+  font-family: "Gellix";
+  src: local("Gellix Medium"), local("Gellix-Medium"), url("/fonts/Gellix-Medium.woff2") format("woff2");
+  font-weight: 500 600;
   font-style: normal;
   font-display: swap;
 }
 
-@theme {
-  --font-sans: "Gilroy", ui-sans-serif, system-ui, sans-serif;
+@font-face {
+  font-family: "Gellix";
+  src: local("Gellix Bold"), local("Gellix-Bold"), url("/fonts/Gellix-Bold.woff2") format("woff2");
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
 
-  /* Brand — AppColors */
-  --color-primary: #0d00ff;
-  --color-primary-dark: #0500a6;
-  --color-brand-green: #72ba1d;
-  --color-accent: #f9a825;
-  --color-danger: #c62828;
-  --color-warning: #ef6c00;
-  --color-success: #2e7d32;
-  --color-info: #1565c0;
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
 
-  /* Neutrals */
-  --color-canvas: #f5f5f5;
-  --color-surface: #ffffff;
-  --color-surface-alt: #eeeeee;
-  --color-line: #bdbdbd;
-  --color-ink: #111111;
-  --color-ink-soft: #555555;
-  --color-ink-faint: #9e9e9e;
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/JetBrainsMono-Medium.woff2") format("woff2");
+  font-weight: 500 600;
+  font-style: normal;
+  font-display: swap;
+}
 
-  /* Dark ramp, for the panel's own dark surfaces */
-  --color-inkless: #121212;
-  --color-inkless-surface: #1e1e1e;
-  --color-inkless-alt: #2a2a2a;
-  --color-inkless-line: #3d3d3d;
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/JetBrainsMono-Bold.woff2") format("woff2");
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
 
-  /* Tailwind's default 0.25rem step is exactly AppSpacing.s4, so the usual
-     p-3 / p-4 / p-6 utilities land on 12 / 16 / 24. */
-  --spacing: 0.25rem;
+/* ---------------------------------------------------------------------------
+   Dim (default)
+   --------------------------------------------------------------------------- */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --th-bg-page: #141414;
+  --th-bg-card: #1e1e1e;
+  --th-bg-subtle: rgba(255, 255, 255, 0.03);
+  --th-bg-hover: rgba(255, 255, 255, 0.05);
+  --th-bg-inset: rgba(255, 255, 255, 0.02);
+  --th-bd-default: rgba(255, 255, 255, 0.08);
+  --th-bd-subtle: rgba(255, 255, 255, 0.05);
+  --th-bd-strong: rgba(255, 255, 255, 0.14);
+  --th-bd-card: rgba(255, 255, 255, 0.08);
+  --th-card-bg: #1e1e1e;
+  --th-card-on-page: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --th-card-bg-solid: #1e1e1e;
+  --th-card-bd: rgba(255, 255, 255, 0.08);
+  --th-card-bd-hover: rgba(255, 255, 255, 0.14);
+  --th-divider: rgba(255, 255, 255, 0.06);
+  --th-dropdown-bg: #1e1e1e;
+  --th-dropdown-bd: rgba(255, 255, 255, 0.1);
+
+  /* Text */
+  --th-text-strong: #ededed;
+  --th-text-muted: #a1a1a1;
+  --th-text-faint: #6b6b6b;
+
+  /* Controls */
+  --th-accent: #c5f74f;
+  --th-accent-strong: #b2e63a;
+  --th-on-accent: #0b0b0b;
+  --th-accent-2: #3b82f6;
+  --th-control-bg: rgba(255, 255, 255, 0.04);
+  --th-pill-active: rgba(255, 255, 255, 0.09);
+  --th-focus: rgba(197, 247, 79, 0.55);
+
+  /* Status */
+  --th-success: #22c55e;
+  --th-warning: #eab308;
+  --th-danger: #ef4444;
+  --th-info: #3b82f6;
+  --th-toast-bg: #1d2a14;
+  --th-toast-text: #9ad36a;
+
+  /* Effects */
+  --th-shadow-pop: 0 20px 50px -12px rgba(0, 0, 0, 0.7);
+  --th-glow: 0 0 0 1px rgba(197, 247, 79, 0.25);
+
+  /* Scales */
+  --th-font-ui: "Gellix", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    Arial, sans-serif;
+  --th-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --th-font-size-ui: 13px;
+  --th-font-size-mono: 12px;
+  --th-line-height: 1.5;
+  --th-font-weight: 400;
+  --th-radius-card: 12px;
+  --th-radius-control: 8px;
+  --th-brand: #72ba1d;
+}
+
+/* Dark: deeper than Dim, same structure. */
+:root[data-theme="dark"] {
+  --th-bg-page: #0a0a0a;
+  --th-bg-card: #141414;
+  --th-card-bg: #141414;
+  --th-card-bg-solid: #141414;
+  --th-dropdown-bg: #161616;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --th-bg-page: #f6f6f5;
+  --th-bg-card: #ffffff;
+  --th-bg-subtle: rgba(0, 0, 0, 0.03);
+  --th-bg-hover: rgba(0, 0, 0, 0.05);
+  --th-bg-inset: rgba(0, 0, 0, 0.025);
+  --th-bd-default: rgba(0, 0, 0, 0.09);
+  --th-bd-subtle: rgba(0, 0, 0, 0.05);
+  --th-bd-strong: rgba(0, 0, 0, 0.16);
+  --th-bd-card: rgba(0, 0, 0, 0.08);
+  --th-card-bg: #ffffff;
+  --th-card-on-page: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --th-card-bg-solid: #ffffff;
+  --th-card-bd: rgba(0, 0, 0, 0.08);
+  --th-card-bd-hover: rgba(0, 0, 0, 0.16);
+  --th-divider: rgba(0, 0, 0, 0.07);
+  --th-dropdown-bg: #ffffff;
+  --th-dropdown-bd: rgba(0, 0, 0, 0.12);
+
+  --th-text-strong: #111111;
+  --th-text-muted: #555555;
+  --th-text-faint: #8d8d8d;
+
+  /* Lime on white needs a deeper shade to stay readable as text. */
+  --th-accent: #a3e635;
+  --th-accent-strong: #84cc16;
+  --th-control-bg: rgba(0, 0, 0, 0.04);
+  --th-pill-active: rgba(0, 0, 0, 0.07);
+  --th-focus: rgba(132, 204, 22, 0.6);
+  --th-toast-bg: #ecfccb;
+  --th-toast-text: #3f6212;
+
+  --th-shadow-pop: 0 20px 50px -12px rgba(0, 0, 0, 0.25);
+}
+
+/* The theme variables, as the Tailwind names components use. */
+@theme inline {
+  --font-sans: var(--th-font-ui);
+  --font-display: var(--th-font-ui);
+  --font-mono: var(--th-font-mono);
+
+  --color-canvas: var(--th-bg-page);
+  --color-surface: var(--th-card-bg);
+  --color-surface-solid: var(--th-card-bg-solid);
+  --color-surface-alt: var(--th-bg-subtle);
+  --color-surface-raised: var(--th-bg-hover);
+  --color-inset: var(--th-bg-inset);
+  --color-control: var(--th-control-bg);
+  --color-pill: var(--th-pill-active);
+  --color-line: var(--th-bd-default);
+  --color-line-subtle: var(--th-bd-subtle);
+  --color-line-strong: var(--th-bd-strong);
+  --color-card-bd: var(--th-card-bd);
+  --color-card-bd-hover: var(--th-card-bd-hover);
+  --color-divider: var(--th-divider);
+  --color-dropdown: var(--th-dropdown-bg);
+  --color-dropdown-bd: var(--th-dropdown-bd);
+
+  --color-ink: var(--th-text-strong);
+  --color-ink-soft: var(--th-text-muted);
+  --color-ink-faint: var(--th-text-faint);
+
+  --color-primary: var(--th-accent);
+  --color-primary-dark: var(--th-accent-strong);
+  --color-on-primary: var(--th-on-accent);
+  --color-primary-2: var(--th-accent-2);
+  --color-brand-green: var(--th-brand);
+  --color-success: var(--th-success);
+  --color-warning: var(--th-warning);
+  --color-danger: var(--th-danger);
+  --color-info: var(--th-info);
+  --color-accent: var(--th-warning);
+  --color-toast: var(--th-toast-bg);
+  --color-toast-ink: var(--th-toast-text);
+  --color-focus: var(--th-focus);
+  --color-inkless: #000000;
+
+  --shadow-card: var(--th-card-on-page);
+  --shadow-pop: var(--th-shadow-pop);
+  --shadow-glow: var(--th-glow);
+
+  --radius-card: var(--th-radius-card);
+  --radius-control: var(--th-radius-control);
 }
 
 @layer base {
-  /* AppRadii allows one value and it is zero. Enforcing it globally is cheaper
-     than remembering it in every component, and it cannot be forgotten. */
-  *,
-  ::before,
-  ::after {
-    border-radius: 0;
+  html,
+  body {
+    height: 100%;
   }
 
-  /* The app sets elevation to 0 everywhere; nothing here should float. */
   html {
     -webkit-text-size-adjust: 100%;
   }
 
   body {
-    background: var(--color-canvas);
-    color: var(--color-ink);
-    font-family: var(--font-sans);
-    font-size: 15px;
-    line-height: 1.4;
+    background: var(--th-bg-page);
+    color: var(--th-text-strong);
+    font-family: var(--th-font-ui);
+    font-size: var(--th-font-size-ui);
+    font-weight: var(--th-font-weight);
+    line-height: var(--th-line-height);
+    -webkit-font-smoothing: antialiased;
   }
 
-  /* Square focus ring, same electric blue as the app. */
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.01em;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--th-font-mono);
+    font-size: var(--th-font-size-mono);
+  }
+
+  select,
+  option {
+    background-color: var(--th-dropdown-bg);
+    color: var(--th-text-strong);
+  }
+
+  ::selection {
+    background: rgba(197, 247, 79, 0.3);
+  }
+
   :focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 1px;
+    outline: 2px solid var(--th-focus);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--th-bd-strong) transparent;
   }
 }
 
+/* Kept for pages that set it; the canvas is flat in this design. */
+@utility canvas-glow {
+  background: var(--th-bg-page);
+}
+
 @utility control {
-  /* Every clickable thing in the app is at least 44px tall. */
-  min-height: 44px;
-  padding-inline: 16px;
-  border: 1px solid var(--color-line);
-  background: var(--color-surface);
-  color: var(--color-ink);
+  min-height: 34px;
+  padding-inline: 12px;
+  border-radius: var(--th-radius-control);
+  background: var(--th-control-bg);
+  color: var(--th-text-strong);
   font-weight: 500;
 }

@@ -119,3 +119,22 @@ def test_development_returns_the_code_when_mail_is_unconfigured(monkeypatch):
 
     assert response.devCode is not None
     assert len(response.devCode) == 6
+
+
+@pytest.mark.parametrize(
+    ("purpose", "subject"),
+    [
+        ("password_setup", "Set up your Kontaa password"),
+        ("password_reset", "Reset your Kontaa password"),
+    ],
+)
+def test_password_codes_have_their_own_copy(purpose, subject):
+    rendered_subject, html, text = email_sender.render_code_email(
+        purpose=purpose,
+        code="654321",
+        minutes=5,
+    )
+
+    assert rendered_subject == subject
+    assert "654321" in html
+    assert "password" in text.lower()

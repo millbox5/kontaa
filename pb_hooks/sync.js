@@ -396,6 +396,18 @@ function pushItem(app, auth, payload, existing) {
 
 function pushRole(app, auth, payload, existing) {
   const school = auth ? auth.getString("school") : "";
+  if (auth && !hasPermission(auth, "users.roles")) {
+    throw new ForbiddenError("Only an administrator can change roles.");
+  }
+  // Built-in roles are shared by every school: a school account may create
+  // the shared row the first time, but never rewrite it for everyone else.
+  if (auth && existing && existing.getString("school") === "" && existing.getBool("is_system")) {
+    return existing;
+  }
+  // A custom role belongs to the school that made it.
+  if (auth && existing && existing.getString("school") && existing.getString("school") !== school) {
+    throw new ForbiddenError("That role belongs to another school.");
+  }
   const record = existing || new Record(app.findCollectionByNameOrId("roles"));
   applyCommon(record, payload);
   record.set("code", text(payload.code, 64));
@@ -409,6 +421,18 @@ function pushRole(app, auth, payload, existing) {
   return saveRecord(app, record);
 }
 
+// Fields a person may change on their own account without users.manage.
+function pushOwnProfile(app, auth, payload) {
+  const record = app.findRecordById("users", auth.id);
+  if (payload.full_name !== undefined && text(payload.full_name, 191)) {
+    record.set("full_name", text(payload.full_name, 191));
+    record.set("name", text(payload.full_name, 191));
+  }
+  if (payload.phone !== undefined) record.set("phone", text(payload.phone, 32));
+  if (payload.job_title !== undefined) record.set("job_title", text(payload.job_title, 96));
+  return saveRecord(app, record);
+}
+
 function pushUser(app, auth, payload, existing) {
   const school = auth.getString("school");
   const email = text(payload.email, 191).toLowerCase();
@@ -417,6 +441,21 @@ function pushUser(app, auth, payload, existing) {
   const active = asBool(payload.is_active);
   const status = active ? "active" : "suspended";
 
+  // Without users.manage a person can only update their own profile: never
+  // their role, status or anyone else.
+  if (!hasPermission(auth, "users.manage")) {
+    const ownId = text(payload.id, 64);
+    const own =
+      (existing && existing.id === auth.id) ||
+      ownId === auth.id ||
+      ownId === auth.getString("client_id");
+    if (!own) throw new ForbiddenError("Only an administrator can change staff accounts.");
+    return pushOwnProfile(app, auth, payload);
+  }
+  if (roleCode === "super_admin" && auth.getString("role") !== "super_admin") {
+    throw new ForbiddenError("Only a system administrator can grant that role.");
+  }
+
   let record = existing;
   if (!record && email) {
     record = findFirst(app, "users", "email = {:email}", { email: email });
@@ -424,6 +463,13 @@ function pushUser(app, auth, payload, existing) {
   if (!record && username) {
     record = findFirst(app, "users", "username = {:username}", { username: username });
   }
+  // An account of another school is never taken over by matching its email.
+  if (record && record.getString("school") && record.getString("school") !== school) {
+    throw new BadRequestError(
+      "This email already has an account at another school. Use a different email.",
+    );
+  }
+  const created = !record;
 
   if (!record) {
     if (!email) {
@@ -456,9 +502,16 @@ function pushUser(app, auth, payload, existing) {
   record.set("school", school);
   record.set("status", status);
   record.set("is_active", active);
-  record.set("must_change_password", asBool(payload.must_change_password));
+  // Whether the owner still has to choose a password is decided by the server
+  // (set for a new account above, cleared by /api/v1/auth/password). A push
+  // carries an older copy and must not send someone back to "choose a
+  // password" after they did.
+  if (created) record.set("must_change_password", true);
   const lastLogin = dateText(payload.last_login_at);
   if (lastLogin) record.set("last_login_at", lastLogin);
+  if (payload.job_title !== undefined) record.set("job_title", text(payload.job_title, 96));
+  // The signature is never taken from a user push: an administrator's copy may
+  // be older than the owner's. Only /api/v1/me/signature writes it.
 
   const role = roleRecordFor(app, roleCode, school);
   if (role) {
@@ -736,6 +789,9 @@ function pushDepartmentApprover(app, auth, payload, existing) {
   record.set("user", userId);
   record.set("user_local", text(payload.user_id, 64));
   record.set("position", Math.max(0, asInt(payload.position)));
+  // Older clients do not send the place on the form: keep what is stored.
+  if (payload.sign_label !== undefined) record.set("sign_label", text(payload.sign_label, 64));
+  if (payload.title !== undefined) record.set("title", text(payload.title, 96));
   record.set("assigned_by", auth.id);
   return saveRecord(app, record);
 }
@@ -875,15 +931,43 @@ const PUSHERS = {
   requisition_approvals: pushRequisitionApproval,
 };
 
+// What a push needs, beyond the staff rule above. Requisitions, their lines,
+// approvals and stores are checked by their own pushers; users by pushUser.
+const WRITE_PERMISSIONS = {
+  categories: ["inventory.create", "inventory.edit"],
+  items: ["inventory.create", "inventory.edit"],
+  suppliers: ["suppliers.create", "suppliers.edit"],
+  stock_movements: ["stock.create", "stock.edit", "stock.approve", "requisitions.fulfil"],
+  stock_takes: ["stock.create", "stock.edit", "stock.approve"],
+  stock_take_lines: ["stock.create", "stock.edit", "stock.approve"],
+  roles: ["users.roles"],
+};
+const DELETE_PERMISSIONS = {
+  categories: ["inventory.delete"],
+  items: ["inventory.delete"],
+  suppliers: ["suppliers.delete"],
+  stock_movements: ["stock.edit", "stock.approve"],
+  stock_takes: ["stock.edit", "stock.approve"],
+  stock_take_lines: ["stock.create", "stock.edit", "stock.approve"],
+  roles: ["users.roles"],
+  users: ["users.manage"],
+};
+
 function pushOne(app, auth, entity, payload, operation) {
   const collection = app.findCollectionByNameOrId(entity);
   if (!collection) throw new BadRequestError("Unknown entity: " + entity);
-  if (isStaff(auth) && !STAFF_PUSH[entity]) {
+  // Staff may also update their own profile (job title); pushUser checks it
+  // is their own.
+  if (isStaff(auth) && !STAFF_PUSH[entity] && !(entity === "users" && operation !== "delete")) {
     throw new ForbiddenError("Your account can only send requests.");
   }
   if (operation === "delete" && (entity === "departments" || entity === "department_approvers") &&
       !hasPermission(auth, "departments.manage")) {
     throw new ForbiddenError("Only an administrator can change departments.");
+  }
+  const needs = operation === "delete" ? DELETE_PERMISSIONS[entity] : WRITE_PERMISSIONS[entity];
+  if (needs && !needs.some((code) => hasPermission(auth, code))) {
+    throw new ForbiddenError("Your role does not allow changing " + entity.replace(/_/g, " ") + ".");
   }
 
   const clientId = text(payload.id, 64);
@@ -1020,6 +1104,8 @@ function pullUser(app, record) {
     is_active: asBool(record.get("is_active")) && record.getString("status") === "active",
     must_change_password: asBool(record.get("must_change_password")),
     last_login_at: record.getString("last_login_at"),
+    job_title: record.getString("job_title"),
+    signature: record.getString("signature") || null,
   });
 }
 
@@ -1125,6 +1211,8 @@ function pullDepartmentApprover(app, record) {
     user_id: record.getString("user_local") || localIdOf(app, "users", record.getString("user")),
     position: asInt(record.get("position")),
     assigned_by: localIdOf(app, "users", record.getString("assigned_by")),
+    sign_label: record.getString("sign_label"),
+    title: record.getString("title"),
   });
 }
 
