@@ -74,6 +74,7 @@ dependencies:
   csv: ^8.0.0
   archive: ^4.5.2
   xml: ^7.0.1
+  open_filex: ^4.7.0
 
 dev_dependencies:
   flutter_test:
