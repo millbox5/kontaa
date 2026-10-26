@@ -934,7 +934,8 @@ function pullCommon(record) {
     id: record.getString("client_id") || record.id,
     created_at: record.getString("created_at") || record.getString("created"),
     updated_at: record.getString("updated_at") || record.getString("updated"),
-    deleted_at: record.getString("deleted_at") || "",
+    // null, not "": a blank string reads as "deleted" on the device.
+    deleted_at: record.getString("deleted_at") || null,
   };
 }
 

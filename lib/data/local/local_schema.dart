@@ -15,6 +15,7 @@ class LocalSchema {
     3: _v3,
     4: _v4,
     5: _v5,
+    6: _v6,
   };
 
   static const List<String> _v1 = [
@@ -481,5 +482,32 @@ class LocalSchema {
     )
     ''',
     'CREATE INDEX idx_notifications_created ON notifications (created_at DESC)',
+  ];
+
+  /// v6: rows pulled from the server stored a blank `deleted_at` (the server
+  /// sent "" for "not deleted"), which every list read as deleted, so synced
+  /// departments, requisitions and others disappeared. Blank timestamps are
+  /// cleared here; the sync layer no longer stores them.
+  static const List<String> _v6 = [
+    "UPDATE categories SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE stores SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE items SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE suppliers SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE roles SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE users SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE requisitions SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE requisition_lines SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE stock_takes SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE stock_take_lines SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE stock_movements SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE departments SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE department_approvers SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE requisition_approvals SET deleted_at = NULL WHERE deleted_at = ''",
+    "UPDATE requisitions SET approved_at = NULL WHERE approved_at = ''",
+    "UPDATE requisitions SET fulfilled_at = NULL WHERE fulfilled_at = ''",
+    "UPDATE requisitions SET ready_at = NULL WHERE ready_at = ''",
+    "UPDATE stock_movements SET approved_at = NULL WHERE approved_at = ''",
+    "UPDATE stock_takes SET completed_at = NULL WHERE completed_at = ''",
+    "UPDATE users SET last_login_at = NULL WHERE last_login_at = ''",
   ];
 }

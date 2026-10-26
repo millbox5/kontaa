@@ -297,7 +297,7 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     final payload = <String, Object?>{
       for (final entry in row.entries)
         if (columns.isEmpty || columns.contains(entry.key))
-          entry.key: entry.value,
+          entry.key: _blankTimestampAsNull(entry.key, entry.value),
       'sync_state':
           (row['sync_state'] as String?) ?? SyncState.synced.storageKey,
     };
@@ -358,6 +358,20 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
   }
 
   Set<String>? _columns;
+
+  /// The server sends an empty string for a timestamp that is not set.
+  /// Stored as-is it reads as "set": a blank `deleted_at` hides the row from
+  /// every list, since they all filter on `deleted_at IS NULL`.
+  static Object? _blankTimestampAsNull(String column, Object? value) {
+    if (value is String &&
+        value.trim().isEmpty &&
+        column.endsWith('_at') &&
+        column != 'created_at' &&
+        column != 'updated_at') {
+      return null;
+    }
+    return value;
+  }
 
   Future<Set<String>> _columnsOf(DatabaseExecutor exec) async {
     final cached = _columns;

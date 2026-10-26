@@ -24,17 +24,22 @@ class LocalDatabase {
   final String path;
   final bool logStatements;
 
-  static const int schemaVersion = 5;
+  static const int schemaVersion = 6;
 
   Database? _db;
   Future<Database>? _opening;
 
   /// Resolves the production database location under the app support folder.
-  static Future<LocalDatabase> forApplication() async {
+  ///
+  /// Each school on this computer has its own file (see `WorkspaceRegistry`);
+  /// `rssms.db` is the original one.
+  static Future<LocalDatabase> forApplication({
+    String fileName = 'rssms.db',
+  }) async {
     _preparePlatform();
     final directory = await getApplicationSupportDirectory();
     await directory.create(recursive: true);
-    final database = LocalDatabase(path: p.join(directory.path, 'rssms.db'));
+    final database = LocalDatabase(path: p.join(directory.path, fileName));
     _applyFactory();
     return database;
   }
