@@ -9,7 +9,7 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -99,12 +99,19 @@ class PlanBody(BaseModel):
 
 
 @router.get("/api/v1/payments/plan")
-def payment_plan(request: Request) -> dict[str, Any]:
-    """The default plan, in the shape every app version understands, plus the
-    full list for apps that let the school choose."""
+def payment_plan(
+    request: Request,
+    schoolCode: str | None = Query(default=None, max_length=64),
+) -> dict[str, Any]:
+    """The plan the app should show, plus the full list for apps that let the
+    school choose.
+
+    With [schoolCode], a school that already has a licence gets its own plan
+    (so a renewal is priced at the plan it is on), otherwise the default.
+    """
     store = _payments().plans
     try:
-        plan = store.default()
+        plan = _payments().plan_for_school(schoolCode)
         plans = [p.to_json() for p in store.list(active_only=True)]
     except Exception:  # database unreachable: keep quoting the configured plan
         log.exception("Plans could not be read; using the configured plan")

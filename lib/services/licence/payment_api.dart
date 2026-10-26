@@ -234,8 +234,17 @@ class PaymentApi {
 
   final DioClient client;
 
-  Future<PaymentPlans> plan() async =>
-      PaymentPlans.fromJson(await _call(() => client.getJson(_plan)));
+  Future<PaymentPlans> plan({String? schoolCode}) async =>
+      PaymentPlans.fromJson(
+        await _call(
+          () => client.getJson(
+            _plan,
+            query: schoolCode == null || schoolCode.isEmpty
+                ? null
+                : {'schoolCode': schoolCode},
+          ),
+        ),
+      );
 
   Future<PaymentQuote> quote({
     required int months,

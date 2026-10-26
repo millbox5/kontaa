@@ -123,10 +123,33 @@ class PaymentService:
             row[key] = db._aware(row.get(key))
         return row
 
+    def plan_for_school(self, school_code: str | None) -> Plan:
+        """The plan a school is on, for pricing its renewal in the app.
+
+        A school with no licence yet sees the default plan. The caller falls
+        back to the default if the database cannot be read.
+        """
+        code = (school_code or "").strip()
+        if not code:
+            return self.plans.default()
+        with db.connection() as conn:
+            licence = self.licences.store.latest_licence_for_school(conn, code)
+        own = self.plans.get((licence or {}).get("plan_code"))
+        if own is not None and own.active:
+            return own
+        return self.plans.default()
+
     def _plan(self, plan_code: str | None, licence_id: str | None = None) -> Plan:
-        """The plan being paid for. A renewal stays on the licence's own plan
-        (its price and seats), whatever the request names."""
+        """The plan being paid for.
+
+        An explicitly chosen plan always wins, including when the school is
+        renewing: the app shows that plan's price and must charge the same. A
+        renewal that names no plan stays on the licence's own plan, so older
+        app builds keep their existing terms.
+        """
         try:
+            if (plan_code or "").strip():
+                return self.plans.for_purchase(plan_code)
             if licence_id:
                 with db.connection() as conn:
                     licence = self.licences.store.get_licence(conn, licence_id)
@@ -134,7 +157,7 @@ class PaymentService:
                 if own is not None and own.active:
                     return own
                 return self.plans.default()
-            return self.plans.for_purchase(plan_code)
+            return self.plans.for_purchase(None)
         except PlanError as exc:
             raise PaymentError(str(exc)) from exc
 
@@ -571,6 +594,17 @@ class PaymentService:
                 new_expiry = add_months(base, months)
                 # Also clears a suspension, e.g. one for non-payment.
                 self.licences.store.extend_licence(conn, payment["licence_id"], new_expiry)
+                # A renewal that named a plan switches to it, so the school gets
+                # the price and seats it just paid for.
+                purchased_plan = self.plans.get(payment.get("plan_code"), conn=conn)
+                if purchased_plan is not None:
+                    self.licences.store.set_licence_plan(
+                        conn, payment["licence_id"], purchased_plan.code
+                    )
+                    seats = int(payment.get("seats") or purchased_plan.seats or 1)
+                    self.licences.store.set_licence_seats(
+                        conn, payment["licence_id"], max(1, seats)
+                    )
                 # A computer that paid without holding a seat (reinstalled, or
                 # never activated) gets a free seat's code to activate with.
                 seat_code = self.licences.code_for_device(

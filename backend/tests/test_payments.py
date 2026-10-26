@@ -703,6 +703,29 @@ def test_a_plan_sets_the_price_and_the_seats_of_a_new_licence(services, plans_ta
 
 
 @pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_a_chosen_plan_prices_a_renewal_and_switches_the_licence(services, plans_table):
+    licences, payments = services
+    payments.plans.save({"code": "pytest-cheap", "name": "Cheap", "tier": "basic",
+                         "monthlyPrice": 100, "seats": 2, "maxMonths": 6})
+    first = _checkout(payments)
+    payments.mock_approve(first["paymentId"])
+
+    renewed = _checkout(payments, plan_code="pytest-cheap")
+    assert renewed["kind"] == "renewal"
+    assert renewed["amount"] == 100
+    assert renewed["quote"]["plan"] == "pytest-cheap"
+
+    payments.mock_approve(renewed["paymentId"])
+    state = payments.status(renewed["paymentId"], renewed["pollToken"])
+    with db.connection() as conn:
+        licence = licences.store.get_licence(conn, state["licenceId"])
+    assert licence["plan_code"] == "pytest-cheap"
+    assert int(licence["seats"]) == 2
+    assert payments.plan_for_school(SCHOOL).code == "pytest-cheap"
+    assert payments.plan_for_school("__PYTEST_NO_SCHOOL__").code == payments.plans.default().code
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
 def test_paying_again_without_a_session_still_adds_to_the_school_licence(services):
     licences, payments = services
     first = _checkout(payments)

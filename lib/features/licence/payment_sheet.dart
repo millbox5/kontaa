@@ -28,6 +28,7 @@ Future<bool> openPaymentSheet(
   BuildContext context,
   WidgetRef ref, {
   bool renewal = false,
+  String? schoolCode,
 }) async {
   final applied = await showModalBottomSheet<bool>(
     context: context,
@@ -35,7 +36,7 @@ Future<bool> openPaymentSheet(
     useSafeArea: true,
     showDragHandle: true,
     isDismissible: false,
-    builder: (_) => _PaymentSheet(renewal: renewal),
+    builder: (_) => _PaymentSheet(renewal: renewal, schoolCode: schoolCode),
   );
   return applied ?? false;
 }
@@ -143,9 +144,12 @@ Future<String> _applyPaid(WidgetRef ref, PaymentStatus status) async {
 enum _Step { form, waiting, done }
 
 class _PaymentSheet extends ConsumerStatefulWidget {
-  const _PaymentSheet({this.renewal = false});
+  const _PaymentSheet({this.renewal = false, this.schoolCode});
 
   final bool renewal;
+
+  /// The school whose current plan a renewal should be priced at.
+  final String? schoolCode;
 
   @override
   ConsumerState<_PaymentSheet> createState() => _PaymentSheetState();
@@ -191,7 +195,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
   Future<void> _load() async {
     setState(() => _busy = true);
     try {
-      final plans = await _api.plan();
+      final plans = await _api.plan(schoolCode: widget.schoolCode);
       final plan = plans.selected;
       final quote = await _api.quote(months: 1, planCode: plan.code);
       if (!mounted) return;
@@ -284,7 +288,9 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
       return;
     }
     if (!quote.matches(planCode: plan.code, months: _months)) {
-      setState(() => _error = 'The price is for another plan. Choose the plan again.');
+      setState(
+        () => _error = 'The price is for another plan. Choose the plan again.',
+      );
       await _requote(coupon: _appliedCoupon);
       return;
     }
