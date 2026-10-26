@@ -1,20 +1,32 @@
+import 'dart:convert';
+
 import '../../data/local/app_data.dart';
 import '../../domain/enums.dart';
 import '../../domain/models/school.dart';
 import '../../domain/models/user.dart';
 import '../../core/security/password_hasher.dart';
+import 'auth_tokens.dart';
 
 /// The result of a sign-in attempt.
 class AuthResult {
-  const AuthResult._(this.user, this.role, this.message);
+  const AuthResult._(this.user, this.role, this.message, {this.activeDevice});
 
   const AuthResult.success(AppUser user, Role role) : this._(user, role, null);
 
   const AuthResult.failure(String message) : this._(null, null, message);
 
+  /// The account is live on another computer; the user may take over.
+  const AuthResult.sessionConflict(String message, {required String device})
+    : this._(null, null, message, activeDevice: device);
+
   final AppUser? user;
   final Role? role;
   final String? message;
+
+  /// Set when sign-in stopped because the account is in use elsewhere.
+  final String? activeDevice;
+
+  bool get isSessionConflict => activeDevice != null;
 
   bool get isSuccess => user != null && role != null;
 }
@@ -44,9 +56,12 @@ class AuthService {
       return const AuthResult.failure('Enter your username and password.');
     }
 
+    final locked = await _lockedFor(handle);
+    if (locked != null) return AuthResult.failure(locked);
+
     final user = await data.users.findByUsername(handle);
     if (user == null || user.deletedAt != null) {
-      return const AuthResult.failure('Unknown username or wrong password.');
+      return AuthResult.failure(await _recordFailure(handle));
     }
     if (!user.isActive) {
       return const AuthResult.failure(
@@ -61,8 +76,9 @@ class AuthService {
       );
     }
     if (!PasswordHasher.verify(password, storedHash)) {
-      return const AuthResult.failure('Unknown username or wrong password.');
+      return AuthResult.failure(await _recordFailure(handle));
     }
+    await data.school.removeSetting(_failureKey(handle));
 
     // A hash written by an older cost factor is upgraded on the way in, so the
     // stored format never drifts from the current one.
@@ -84,6 +100,65 @@ class AuthService {
 
     await data.users.recordLogin(user.id);
     return AuthResult.success(user, role);
+  }
+
+  // ------------------------------------------------------- password guessing
+
+  /// Wrong passwords allowed before the account is paused.
+  static const int freeAttempts = 5;
+
+  static String _failureKey(String handle) =>
+      '${AuthStorageKeys.failedLoginPrefix}$handle';
+
+  /// After [freeAttempts] wrong passwords, sign-in for that username pauses:
+  /// one minute, then doubling with each further mistake, up to 30 minutes.
+  /// Kept in the local database, so it works offline and survives restarts.
+  Future<String?> _lockedFor(String handle) async {
+    final state = await _failures(handle);
+    final until = state.$2;
+    if (until == null || !DateTime.now().toUtc().isBefore(until)) return null;
+    final minutes = until.difference(DateTime.now().toUtc()).inSeconds / 60;
+    final wait = minutes < 1 ? 'a minute' : '${minutes.ceil()} minutes';
+    return 'Too many wrong passwords. Try again in $wait.';
+  }
+
+  Future<String> _recordFailure(String handle) async {
+    final (count, _) = await _failures(handle);
+    final next = count + 1;
+    DateTime? until;
+    if (next >= freeAttempts) {
+      final minutes = 1 << (next - freeAttempts).clamp(0, 5);
+      until = DateTime.now().toUtc().add(
+        Duration(minutes: minutes > 30 ? 30 : minutes),
+      );
+    }
+    await data.school.putSetting(
+      _failureKey(handle),
+      jsonEncode({'count': next, 'until': until?.toIso8601String()}),
+    );
+    if (until != null) {
+      return 'Too many wrong passwords. Sign-in for this account is paused '
+          'for a while; try again later.';
+    }
+    final left = freeAttempts - next;
+    return left <= 2
+        ? 'Unknown username or wrong password. $left '
+              'attempt${left == 1 ? '' : 's'} left before sign-in pauses.'
+        : 'Unknown username or wrong password.';
+  }
+
+  Future<(int, DateTime?)> _failures(String handle) async {
+    try {
+      final raw = await data.school.setting(_failureKey(handle));
+      if (raw == null) return (0, null);
+      final json = jsonDecode(raw) as Map<String, Object?>;
+      return (
+        (json['count'] as num?)?.toInt() ?? 0,
+        DateTime.tryParse(json['until']?.toString() ?? ''),
+      );
+    } on Object {
+      return (0, null);
+    }
   }
 
   /// Creates the school row and its first administrator.

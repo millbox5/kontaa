@@ -9,6 +9,7 @@ import 'package:kontaa/core/network/dio_client.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/features/auth/cloud_account_repository.dart';
 import 'package:kontaa/features/auth/email_verification_dialog.dart';
+import 'package:kontaa/features/common/ui.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:kontaa/features/sync/realtime_controller.dart';
 import 'package:kontaa/features/sync/sync_controller.dart';
@@ -112,6 +113,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   void initState() {
     super.initState();
     _showSetup = widget.setupMode;
+    // Say why the user is here, e.g. "signed in on another computer".
+    final notice = ref.read(signedOutNoticeProvider);
+    if (notice != null && notice.isNotEmpty) {
+      _notice = notice;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => ref.read(signedOutNoticeProvider.notifier).state = null,
+      );
+    }
   }
 
   @override
@@ -165,7 +174,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
     try {
       final repository = await ref.read(cloudAccountRepositoryProvider.future);
-      final result = _setup
+      var result = _setup
           ? await repository.signUp(
               schoolName: _schoolName.text,
               fullName: _fullName.text,
@@ -175,6 +184,31 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           : await repository.signIn(email: email, password: _password.text);
 
       if (!mounted) return;
+      if (result.isSessionConflict) {
+        final takeOver = await showConfirmSheet(
+          context,
+          title: 'Already signed in on ${result.activeDevice}',
+          message:
+              'One person can be signed in on one computer at a time. Sign in '
+              'here instead? ${result.activeDevice} will be signed out and '
+              'stop syncing; nothing it saved is lost.',
+          confirmLabel: 'Sign in here',
+        );
+        if (!mounted) return;
+        if (!takeOver) {
+          setState(() {
+            _busy = false;
+            _error = result.message;
+          });
+          return;
+        }
+        result = await repository.signIn(
+          email: email,
+          password: _password.text,
+          takeOver: true,
+        );
+        if (!mounted) return;
+      }
       if (!result.isSuccess) {
         setState(() {
           _busy = false;

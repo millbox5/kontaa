@@ -4,11 +4,12 @@ import json, os, sys, urllib.request, urllib.error
 B = os.environ.get("PB_URL", "http://127.0.0.1:8098")
 fails = []
 
-def call(method, path, body=None, token=None):
+def call(method, path, body=None, token=None, headers=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(B + path, data=data, method=method)
     req.add_header("content-type", "application/json")
     if token: req.add_header("Authorization", token)
+    for k, v in (headers or {}).items(): req.add_header(k, v)
     try:
         with urllib.request.urlopen(req) as r: return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
@@ -23,7 +24,7 @@ _, su = call("POST", "/api/collections/_superusers/auth-with-password",
 SU = su["token"]
 _, school = call("POST", "/api/collections/schools/records", {"name": "Test School", "code": "TS"}, SU)
 
-ADMIN_P = ["departments.manage", "requisitions.override", "requisitions.approve", "requisitions.fulfil", "requisitions.bypass"]
+ADMIN_P = ["departments.manage", "requisitions.override", "requisitions.approve", "requisitions.fulfil", "requisitions.bypass", "users.sessions"]
 people = {
   "admin": ("school_admin", ADMIN_P),
   "a": ("department_head", ["requisitions.approve"]),
@@ -170,6 +171,31 @@ check("approver limit enforced", r["department_approvers:dap_dep3_b"]["status"] 
 # 17. Realtime/list rules: staff cannot list approvals of others' requests.
 st, lst = call("GET", "/api/collections/requisition_approvals/records", None, tok["keeper"])
 check("keeper can list approvals in school", st == 200 and lst["totalItems"] >= 2, (st, lst))
+
+# 18. Seat management: one live session per account.
+st, s1 = call("POST", "/api/v1/session/start", {"installId": "pc-A", "deviceLabel": "Office PC"}, tok["keeper"])
+check("first session starts", st == 200 and s1.get("sessionId"), (st, s1))
+st, conflict = call("POST", "/api/v1/session/start", {"installId": "pc-B", "deviceLabel": "Laptop"}, tok["keeper"])
+check("a second live session is refused", st == 409 and conflict.get("device") == "Office PC", (st, conflict))
+st, s2 = call("POST", "/api/v1/session/start", {"installId": "pc-B", "deviceLabel": "Laptop", "force": True}, tok["keeper"])
+check("taking over is allowed", st == 200, (st, s2))
+st, res = call("POST", "/api/v1/sync/push", {"records": []}, tok["keeper"], {"X-Kontaa-Session": s1["sessionId"]})
+check("the displaced computer is refused", st == 401 and "SESSION_ENDED" in res.get("message", ""), (st, res))
+check("the reason names the new computer", "Laptop" in res.get("message", ""), res)
+st, _ = call("GET", "/api/v1/sync/pull?schema=5", None, tok["keeper"], {"X-Kontaa-Session": s2["sessionId"]})
+check("the new session syncs", st == 200, st)
+st, _ = call("POST", "/api/v1/sync/push", {"records": []}, tok["keeper"])
+check("clients without sessions still sync", st == 200, st)
+st, lst = call("GET", "/api/v1/sessions", None, tok["admin"])
+check("admins see live sessions", st == 200 and any(x["device"] == "Laptop" for x in lst.get("sessions", [])), (st, lst))
+st, _ = call("GET", "/api/v1/sessions", None, tok["staff"])
+check("staff cannot see sessions", st == 403, st)
+st, _ = call("POST", f"/api/v1/sessions/{s2['sessionId']}/revoke", {}, tok["admin"])
+check("admin can sign a device out", st == 200, st)
+st, res = call("POST", "/api/v1/sync/push", {"records": []}, tok["keeper"], {"X-Kontaa-Session": s2["sessionId"]})
+check("a signed-out device is refused", st == 401 and "administrator" in res.get("message", ""), (st, res))
+st, other = call("GET", "/api/v1/sessions", None, tok["admin"])
+check("revoked sessions leave the list", all(x["id"] != s2["sessionId"] for x in other.get("sessions", [])), other)
 
 print("\n%d failure(s)" % len(fails))
 sys.exit(1 if fails else 0)

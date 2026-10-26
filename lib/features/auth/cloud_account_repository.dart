@@ -11,6 +11,7 @@ import 'package:kontaa/data/local/app_data.dart';
 import 'package:kontaa/data/local/dao/school_dao.dart';
 import 'package:kontaa/domain/enums.dart';
 import 'package:kontaa/domain/models/school.dart';
+import 'package:kontaa/core/config/constants.dart';
 import 'package:kontaa/domain/models/user.dart';
 import 'package:kontaa/services/auth/auth_service.dart';
 import 'package:kontaa/services/auth/auth_tokens.dart';
@@ -92,9 +93,14 @@ class CloudAccountRepository implements EmailVerifier {
       auth.probeExistingAccount(email);
 
   /// Signs in against PocketBase and adopts the account locally.
+  ///
+  /// When the account is live on another computer the result is a
+  /// [AuthResult.sessionConflict]; calling again with [takeOver] ends that
+  /// other session and signs in here.
   Future<AuthResult> signIn({
     required String email,
     required String password,
+    bool takeOver = false,
   }) async {
     final install = await identity();
     try {
@@ -103,7 +109,18 @@ class CloudAccountRepository implements EmailVerifier {
         password: password,
         installId: install.installId,
       );
+      final otherSchool = await _otherSchoolProblem(account);
+      if (otherSchool != null) return AuthResult.failure(otherSchool);
+
+      final seat = await _startSeat(account.token, install, force: takeOver);
+      if (seat.conflictMessage != null) {
+        return AuthResult.sessionConflict(
+          seat.conflictMessage!,
+          device: seat.device ?? 'another computer',
+        );
+      }
       final result = await _adopt(account, password: password);
+      if (result.isSuccess) await _storeSeat(seat.sessionId);
       return result;
     } on Object catch (error) {
       final message = _friendlyAuthError(error);
@@ -130,7 +147,11 @@ class CloudAccountRepository implements EmailVerifier {
         installId: install.installId,
         clientId: clientId,
       );
+      final otherSchool = await _otherSchoolProblem(account);
+      if (otherSchool != null) return AuthResult.failure(otherSchool);
+      final seat = await _startSeat(account.token, install, force: true);
       final result = await _adopt(account, password: password);
+      if (result.isSuccess) await _storeSeat(seat.sessionId);
       return result;
     } on Object catch (error) {
       return AuthResult.failure(_friendlyAuthError(error));
@@ -207,11 +228,100 @@ class CloudAccountRepository implements EmailVerifier {
     final token = await data.school.setting(AuthStorageKeys.token);
     if (token != null && token.isNotEmpty) {
       await auth.signOut(token);
+      await _endSeat(token);
     }
+    await data.school.removeSetting(AuthStorageKeys.sessionId);
     await data.school.removeSetting(AuthStorageKeys.token);
     await data.school.removeSetting(AuthStorageKeys.email);
     await data.school.removeSetting(AuthStorageKeys.userId);
     await data.school.removeSetting(AuthStorageKeys.schoolId);
+  }
+
+  // ------------------------------------------------------------------ seats
+
+  /// Refuses a sign-in from a different school than the one whose records
+  /// this computer already holds.
+  Future<String?> _otherSchoolProblem(CloudAccount account) async {
+    if (account.schoolId.isEmpty) return null;
+    final bound = await data.school.setting(AuthStorageKeys.tenantSchoolId);
+    if (bound == null || bound.isEmpty) {
+      await data.school.putSetting(
+        AuthStorageKeys.tenantSchoolId,
+        account.schoolId,
+      );
+      return null;
+    }
+    if (bound == account.schoolId) return null;
+    return 'This computer holds another school\'s records, so it cannot be '
+        'used with this account. Use the school\'s own computer, or reset '
+        'this installation in Settings first.';
+  }
+
+  /// Claims this device's seat. Never blocks sign-in on a server that does
+  /// not know about seats yet, or on a network hiccup.
+  Future<_Seat> _startSeat(
+    String token,
+    InstallIdentity install, {
+    required bool force,
+  }) async {
+    try {
+      final body = await dio.postJson(
+        '/api/v1/session/start',
+        {
+          'installId': install.installId,
+          'deviceLabel': _deviceLabel(),
+          'appVersion': AppConstants.appVersion,
+          'force': force,
+        },
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      return _Seat(sessionId: body['sessionId']?.toString());
+    } on ServerException catch (error) {
+      if (error.code == 409) {
+        final device = RegExp(
+          r'signed in on (.+)\.$',
+        ).firstMatch(error.message)?.group(1);
+        return _Seat(conflictMessage: error.message, device: device);
+      }
+      AppLogger.info('Seat not claimed (${error.code}): ${error.message}');
+      return const _Seat();
+    } on Object catch (error) {
+      AppLogger.info('Seat not claimed: $error');
+      return const _Seat();
+    }
+  }
+
+  Future<void> _storeSeat(String? sessionId) async {
+    if (sessionId == null || sessionId.isEmpty) {
+      await data.school.removeSetting(AuthStorageKeys.sessionId);
+    } else {
+      await data.school.putSetting(AuthStorageKeys.sessionId, sessionId);
+    }
+  }
+
+  Future<void> _endSeat(String token) async {
+    final sessionId = await data.school.setting(AuthStorageKeys.sessionId);
+    if (sessionId == null || sessionId.isEmpty) return;
+    try {
+      await dio.postJson(
+        '/api/v1/session/end',
+        const {},
+        headers: {
+          'Authorization': 'Bearer $token',
+          'X-Kontaa-Session': sessionId,
+        },
+      );
+    } on Object {
+      // Offline sign-out still works; the seat goes stale on the server.
+    }
+  }
+
+  static String _deviceLabel() {
+    try {
+      return Platform.localHostname;
+    } on Object {
+      return 'Kontaa device';
+    }
   }
 
   /// Whether this installation currently has a PocketBase bearer token.
@@ -694,4 +804,15 @@ class CloudAccountRepository implements EmailVerifier {
       return '';
     }
   }
+}
+
+/// The outcome of claiming a seat.
+class _Seat {
+  const _Seat({this.sessionId, this.conflictMessage, this.device});
+
+  final String? sessionId;
+
+  /// Set when the account is live on another computer.
+  final String? conflictMessage;
+  final String? device;
 }

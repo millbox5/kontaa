@@ -28,6 +28,8 @@ routerAdd("POST", "/api/v1/sync/push", (e) => {
   if (!auth) {
     return e.json(400, { message: "Sign in with a school account to sync." });
   }
+  // A session ended elsewhere (another sign-in, an administrator) stops here.
+  require(`${__hooks}/sessions.js`).check($app, auth, e);
 
   const body = e.requestInfo().body || {};
   const records = Array.isArray(body.records) ? body.records : [];
@@ -78,6 +80,7 @@ routerAdd("GET", "/api/v1/sync/pull", (e) => {
   if (!auth) {
     return e.json(400, { message: "Sign in with a school account to sync." });
   }
+  require(`${__hooks}/sessions.js`).check($app, auth, e);
 
   const query = e.requestInfo().query || {};
   const limit = Math.min(1000, Math.max(1, h.asInt(query.limit) || 500));

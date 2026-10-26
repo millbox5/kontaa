@@ -1280,6 +1280,7 @@ function touchDevice(app, auth, installId, machineId, label, appVersion, pulling
 module.exports = {
   SYNC_ENTITIES,
   recomputeRequisition,
+  hasPermission,
   requireActiveUser,
   pushOne,
   pullAll,

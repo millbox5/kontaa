@@ -51,6 +51,11 @@ final _syncTransportProvider = FutureProvider<SyncTransport>((ref) async {
       config: config,
       timeout: const Duration(seconds: 10),
       tokenProvider: () => data.school.setting(AuthStorageKeys.token),
+      // Lets the server refuse a computer whose session was ended elsewhere.
+      headersProvider: () async {
+        final id = await data.school.setting(AuthStorageKeys.sessionId);
+        return id == null || id.isEmpty ? const {} : {'X-Kontaa-Session': id};
+      },
     ),
     config: config,
   );
@@ -83,6 +88,34 @@ class SyncCoordinator {
   SyncCoordinator(this._ref) {
     _startPeriodicSync();
     _refreshPendingCount();
+  }
+
+  /// Marker the server puts on a refusal when this device's session ended
+  /// (the account signed in elsewhere, or an administrator signed it out).
+  static const endedSessionMarker = 'SESSION_ENDED: ';
+
+  /// Signs this computer out when the server says its session has ended.
+  /// Unsynced work stays in the outbox and goes up after the next sign-in.
+  Future<void> _handleEndedSession(String? error) async {
+    if (error == null || !error.contains(endedSessionMarker)) return;
+    final reason = error.substring(
+      error.indexOf(endedSessionMarker) + endedSessionMarker.length,
+    );
+    try {
+      final data = await _ref.read(appDataProvider.future);
+      for (final key in [
+        AuthStorageKeys.sessionId,
+        AuthStorageKeys.token,
+        AuthStorageKeys.userId,
+        AuthStorageKeys.schoolId,
+      ]) {
+        await data.school.removeSetting(key);
+      }
+    } on Object catch (e) {
+      AppLogger.warning('Could not clear the ended session: $e');
+    }
+    _ref.read(signedOutNoticeProvider.notifier).state = reason.trim();
+    _ref.read(sessionProvider.notifier).signOut();
   }
 
   final Ref _ref;
@@ -173,6 +206,8 @@ class SyncCoordinator {
         pendingCount: counts.unsynced,
         lastError: result.error,
       );
+
+      await _handleEndedSession(result.error);
 
       // Remote rows landed: invalidate health details and open conflicts,
       // and fan out a refresh to every screen watching dataVersionProvider.

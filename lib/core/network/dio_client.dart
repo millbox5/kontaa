@@ -16,6 +16,7 @@ class DioClient {
     Dio? dio,
     Duration? timeout,
     Future<String?> Function()? tokenProvider,
+    Future<Map<String, String>> Function()? headersProvider,
   }) : _dio = dio ?? Dio() {
     _dio.options = _dio.options.copyWith(
       baseUrl: config.apiBaseUrl,
@@ -44,6 +45,9 @@ class DioClient {
           final token = await tokenProvider?.call();
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
+          }
+          if (headersProvider != null) {
+            options.headers.addAll(await headersProvider());
           }
           handler.next(options);
         },

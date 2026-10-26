@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kontaa/features/users/sessions_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:kontaa/core/security/password_hasher.dart';
@@ -107,6 +108,12 @@ class UsersScreen extends ConsumerWidget {
                 icon: const Icon(LucideIcons.userPlus),
                 label: const Text('Add staff'),
               ),
+              if (session.can('users.sessions'))
+                OutlinedButton.icon(
+                  onPressed: () => openSignedInDevices(context),
+                  icon: const Icon(LucideIcons.monitorSmartphone),
+                  label: const Text('Signed-in devices'),
+                ),
             ],
           ),
         ),

@@ -87,6 +87,10 @@ class SyncHealthNotifier extends StateNotifier<SyncHealth> {
   }
 }
 
+/// Why the user was signed out, shown once on the sign-in screen (for
+/// example: the account was signed in on another computer).
+final signedOutNoticeProvider = StateProvider<String?>((ref) => null);
+
 class SessionNotifier extends StateNotifier<Session> {
   SessionNotifier() : super(const Session.signedOut());
 
