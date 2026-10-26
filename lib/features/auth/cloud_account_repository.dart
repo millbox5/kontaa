@@ -9,6 +9,7 @@ import 'package:kontaa/core/network/dio_client.dart';
 import 'package:kontaa/core/security/password_hasher.dart';
 import 'package:kontaa/data/local/app_data.dart';
 import 'package:kontaa/data/local/dao/school_dao.dart';
+import 'package:kontaa/data/local/workspace_registry.dart';
 import 'package:kontaa/domain/enums.dart';
 import 'package:kontaa/domain/models/school.dart';
 import 'package:kontaa/core/config/constants.dart';
@@ -72,9 +73,20 @@ class CloudAccountRepository implements EmailVerifier {
     required this.dio,
     required this.auth,
     this.config = const AppConfig(),
+    this.registry,
   });
 
   final AppData data;
+
+  /// Which school database belongs to which school on this computer. The app
+  /// passes the real one; without it (tests, tools) there is one database and
+  /// another school's account is refused rather than mixed in.
+  final WorkspaceRegistry? registry;
+
+  /// Which school database belongs to which school on this computer. Null
+  /// where it cannot be read (some tests): one database, as before.
+  Future<WorkspaceRegistry?> _workspaces() async => registry;
+
   final DioClient dio;
   final CloudAuthService auth;
   final AppConfig config;
@@ -109,8 +121,8 @@ class CloudAccountRepository implements EmailVerifier {
         password: password,
         installId: install.installId,
       );
-      final otherSchool = await _otherSchoolProblem(account);
-      if (otherSchool != null) return AuthResult.failure(otherSchool);
+      final elsewhere = await _routeToSchool(account);
+      if (elsewhere != null) return elsewhere;
 
       final seat = await _startSeat(account.token, install, force: takeOver);
       if (seat.conflictMessage != null) {
@@ -120,7 +132,10 @@ class CloudAccountRepository implements EmailVerifier {
         );
       }
       final result = await _adopt(account, password: password);
-      if (result.isSuccess) await _storeSeat(seat.sessionId);
+      if (result.isSuccess) {
+        await _storeSeat(seat.sessionId);
+        await _recordWorkspace(account, result);
+      }
       return result;
     } on Object catch (error) {
       final message = _friendlyAuthError(error);
@@ -147,11 +162,14 @@ class CloudAccountRepository implements EmailVerifier {
         installId: install.installId,
         clientId: clientId,
       );
-      final otherSchool = await _otherSchoolProblem(account);
-      if (otherSchool != null) return AuthResult.failure(otherSchool);
+      final elsewhere = await _routeToSchool(account);
+      if (elsewhere != null) return elsewhere;
       final seat = await _startSeat(account.token, install, force: true);
       final result = await _adopt(account, password: password);
-      if (result.isSuccess) await _storeSeat(seat.sessionId);
+      if (result.isSuccess) {
+        await _storeSeat(seat.sessionId);
+        await _recordWorkspace(account, result);
+      }
       return result;
     } on Object catch (error) {
       return AuthResult.failure(_friendlyAuthError(error));
@@ -239,22 +257,74 @@ class CloudAccountRepository implements EmailVerifier {
 
   // ------------------------------------------------------------------ seats
 
-  /// Refuses a sign-in from a different school than the one whose records
-  /// this computer already holds.
-  Future<String?> _otherSchoolProblem(CloudAccount account) async {
+  /// Picks the database an account's school lives in on this computer.
+  ///
+  /// Returns null to carry on in the open database (it is this school's, or
+  /// a fresh one that now becomes this school's). Returns
+  /// [AuthResult.otherSchool] when another school owns the open database:
+  /// the caller switches and signs in again there, so two schools' records
+  /// never share a file.
+  Future<AuthResult?> _routeToSchool(CloudAccount account) async {
     if (account.schoolId.isEmpty) return null;
-    final bound = await data.school.setting(AuthStorageKeys.tenantSchoolId);
-    if (bound == null || bound.isEmpty) {
+    final registry = await _workspaces();
+    // Installs from before the binding existed still remember the last cloud
+    // school that signed in; that school owns the records already here.
+    final tenant = await data.school.setting(AuthStorageKeys.tenantSchoolId);
+    final lastCloudSchool = await data.school.setting(AuthStorageKeys.schoolId);
+    final bound = (tenant != null && tenant.isNotEmpty)
+        ? tenant
+        : lastCloudSchool;
+
+    if (registry == null) {
+      // No registry: the one-database rule. Never mix schools.
+      if (bound == null || bound.isEmpty) {
+        await data.school.putSetting(
+          AuthStorageKeys.tenantSchoolId,
+          account.schoolId,
+        );
+        return null;
+      }
+      return bound == account.schoolId
+          ? null
+          : const AuthResult.failure(
+              'This computer holds another school\'s records.',
+            );
+    }
+
+    final active = await registry.active();
+    final owner = await registry.forSchool(account.schoolId);
+    if (owner != null && owner.id != data.workspaceId) {
+      return AuthResult.otherSchool(owner.id);
+    }
+    if (bound == null || bound.isEmpty || bound == account.schoolId) {
       await data.school.putSetting(
         AuthStorageKeys.tenantSchoolId,
         account.schoolId,
       );
+      await registry.recordAccount(
+        active.id,
+        handles: const [],
+        schoolId: account.schoolId,
+      );
       return null;
     }
-    if (bound == account.schoolId) return null;
-    return 'This computer holds another school\'s records, so it cannot be '
-        'used with this account. Use the school\'s own computer, or reset '
-        'this installation in Settings first.';
+    // The open database is another school's: give this school its own.
+    final created = await registry.ensureForSchool(account.schoolId, '');
+    return AuthResult.otherSchool(created.id);
+  }
+
+  /// Remembers that this account signs in to this database, so an offline
+  /// sign-in later opens the right school.
+  Future<void> _recordWorkspace(CloudAccount account, AuthResult result) async {
+    final registry = await _workspaces();
+    if (registry == null) return;
+    final school = await data.school.current();
+    await registry.recordAccount(
+      data.workspaceId,
+      handles: [account.email, result.user?.username ?? ''],
+      schoolId: account.schoolId,
+      schoolName: school?.name,
+    );
   }
 
   /// Claims this device's seat. Never blocks sign-in on a server that does

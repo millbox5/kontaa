@@ -19,6 +19,31 @@ abstract class LicenceSecretStore {
   Future<void> delete(String key);
 }
 
+/// Keeps one school's secrets apart from another's on the same computer.
+///
+/// Secure storage is shared by the whole app, so each school database's keys
+/// get its workspace id as a prefix. The original database keeps the bare keys
+/// it always used, so existing installations lose nothing.
+class NamespacedSecretStore implements LicenceSecretStore {
+  NamespacedSecretStore(this.inner, String workspaceId)
+    : _prefix = workspaceId.isEmpty || workspaceId == 'default'
+          ? ''
+          : '$workspaceId/';
+
+  final LicenceSecretStore inner;
+  final String _prefix;
+
+  @override
+  Future<String?> read(String key) => inner.read('$_prefix$key');
+
+  @override
+  Future<void> write(String key, String value) =>
+      inner.write('$_prefix$key', value);
+
+  @override
+  Future<void> delete(String key) => inner.delete('$_prefix$key');
+}
+
 class SecureStorageSecretStore implements LicenceSecretStore {
   SecureStorageSecretStore({SecureStorage? storage})
     : _storage = storage ?? SecureStorage();

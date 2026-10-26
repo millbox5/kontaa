@@ -315,6 +315,10 @@ class _AuthGate extends ConsumerWidget {
     final hasUsers = ref.watch(hasUsersProvider);
 
     return hasUsers.when(
+      // Switching to another school's database reloads this; keep the sign-in
+      // form on screen meanwhile so a sign-in in progress is not torn down.
+      skipLoadingOnReload: true,
+      skipLoadingOnRefresh: true,
       loading: () => const Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

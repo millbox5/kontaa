@@ -59,6 +59,18 @@ final serverLicenceApiProvider = Provider<ServerLicenceApi>((ref) {
   );
 });
 
+/// Secure storage scoped to the school database that is open, for anything
+/// that must not leak between schools sharing this computer.
+final workspaceSecretsProvider = FutureProvider<LicenceSecretStore>((
+  ref,
+) async {
+  final data = await ref.watch(appDataProvider.future);
+  return NamespacedSecretStore(
+    ref.watch(licenceSecureStorageProvider),
+    data.workspaceId,
+  );
+});
+
 /// Licence payments, through the same licence server as activation.
 final paymentApiProvider = Provider<PaymentApi>((ref) {
   final config = ref.watch(appConfigProvider);
@@ -89,7 +101,10 @@ final serverLicenceRuntimeProvider = FutureProvider<ServerLicenceRuntime?>((
     school: data.school,
     api: ref.watch(serverLicenceApiProvider),
     codec: codec,
-    secrets: ref.watch(licenceSecureStorageProvider),
+    secrets: NamespacedSecretStore(
+      ref.watch(licenceSecureStorageProvider),
+      data.workspaceId,
+    ),
   );
 });
 

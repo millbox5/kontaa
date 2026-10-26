@@ -1,3 +1,4 @@
+import 'package:kontaa/data/local/workspace_registry.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kontaa/core/config/env.dart';
 import 'package:kontaa/core/session/session.dart';
@@ -19,10 +20,21 @@ final appConfigProvider = Provider<AppConfig>((ref) {
 /// Every screen reads data through this provider, so opening the database is a
 /// single promise the shell waits on before it leaves the splash screen.
 final appDataProvider = FutureProvider<AppData>((ref) async {
-  final data = await AppData.open();
+  // Switching school re-opens the database: everything that reads
+  // appDataProvider then sees the other school's file.
+  ref.watch(workspaceEpochProvider);
+  final registry = await WorkspaceRegistry.forApplication();
+  final workspace = await registry.active();
+  final data = await AppData.open(
+    fileName: workspace.fileName,
+    workspaceId: workspace.id,
+  );
   ref.onDispose(data.close);
   return data;
 });
+
+/// Bumped when the active school database changes.
+final workspaceEpochProvider = StateProvider<int>((ref) => 0);
 
 /// Whether the app is currently in onboarding.
 final onboardingCompletedProvider = StateProvider<bool>((ref) => false);

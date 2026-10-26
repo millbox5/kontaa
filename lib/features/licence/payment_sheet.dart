@@ -16,6 +16,10 @@ import 'package:kontaa/services/licence/payment_api.dart';
 /// while the phone prompt is open does not lose a paid licence.
 const _pendingKey = 'kontaa.payment.pending';
 
+/// Set once this computer has started a payment, so only computers that paid
+/// ask the server for an unclaimed licence.
+const _paidBeforeKey = 'kontaa.payment.started';
+
 /// Opens the mobile money checkout. Returns true once a licence was applied.
 Future<bool> openPaymentSheet(BuildContext context, WidgetRef ref) async {
   final applied = await showModalBottomSheet<bool>(
@@ -34,7 +38,7 @@ Future<bool> openPaymentSheet(BuildContext context, WidgetRef ref) async {
 /// Called when the licence screen opens. Quiet when there is nothing to do or
 /// the server cannot be reached.
 Future<String?> resumePendingPayment(WidgetRef ref) async {
-  final secrets = ref.read(licenceSecureStorageProvider);
+  final secrets = (await ref.read(workspaceSecretsProvider.future));
   try {
     final raw = await secrets.read(_pendingKey);
     if (raw != null && raw.isNotEmpty) {
@@ -57,6 +61,8 @@ Future<String?> resumePendingPayment(WidgetRef ref) async {
 /// (or saw as failed) may have gone through since.
 Future<String?> _claimUnactivated(WidgetRef ref) async {
   try {
+    final secrets = await ref.read(workspaceSecretsProvider.future);
+    if (await secrets.read(_paidBeforeKey) == null) return null;
     final data = await ref.read(appDataProvider.future);
     final identity = await data.school.installIdentity();
     final code = await ref
@@ -69,7 +75,7 @@ Future<String?> _claimUnactivated(WidgetRef ref) async {
     final service = await ref.read(licenceServiceProvider.future);
     final result = await service.activateWithCode(code);
     if (!result.succeeded) return null;
-    await ref.read(licenceSecureStorageProvider).delete(_pendingKey);
+    await (await ref.read(workspaceSecretsProvider.future)).delete(_pendingKey);
     ref.invalidate(licenceStateProvider);
     ref.read(sessionProvider.notifier).applyLicence(result.state!);
     return 'Your payment was confirmed. Your licence is active.';
@@ -81,7 +87,7 @@ Future<String?> _claimUnactivated(WidgetRef ref) async {
 /// Installs what a paid payment bought. Returns a message for the user.
 Future<String> _applyPaid(WidgetRef ref, PaymentStatus status) async {
   final service = await ref.read(licenceServiceProvider.future);
-  final secrets = ref.read(licenceSecureStorageProvider);
+  final secrets = (await ref.read(workspaceSecretsProvider.future));
   if (status.isRenewal) {
     final state = await service.refreshAfterPayment();
     await secrets.delete(_pendingKey);
@@ -251,15 +257,13 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
         deviceName: _deviceName(),
         appVersion: AppConstants.appVersion,
       );
-      await ref
-          .read(licenceSecureStorageProvider)
-          .write(
-            _pendingKey,
-            jsonEncode({
-              'id': started.paymentId,
-              'pollToken': started.pollToken,
-            }),
-          );
+      await (await ref.read(workspaceSecretsProvider.future)).write(
+        _pendingKey,
+        jsonEncode({'id': started.paymentId, 'pollToken': started.pollToken}),
+      );
+      await (await ref.read(
+        workspaceSecretsProvider.future,
+      )).write(_paidBeforeKey, '1');
       if (!mounted) return;
       setState(() {
         _payment = started;

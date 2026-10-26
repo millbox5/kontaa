@@ -9,7 +9,13 @@ import 'auth_tokens.dart';
 
 /// The result of a sign-in attempt.
 class AuthResult {
-  const AuthResult._(this.user, this.role, this.message, {this.activeDevice});
+  const AuthResult._(
+    this.user,
+    this.role,
+    this.message, {
+    this.activeDevice,
+    this.workspaceId,
+  });
 
   const AuthResult.success(AppUser user, Role role) : this._(user, role, null);
 
@@ -19,9 +25,24 @@ class AuthResult {
   const AuthResult.sessionConflict(String message, {required String device})
     : this._(null, null, message, activeDevice: device);
 
+  /// The account belongs to another school's database on this computer:
+  /// switch to [workspaceId] and sign in again there.
+  const AuthResult.otherSchool(String workspaceId)
+    : this._(
+        null,
+        null,
+        'This account belongs to another school on this computer.',
+        workspaceId: workspaceId,
+      );
+
   final AppUser? user;
   final Role? role;
   final String? message;
+
+  /// Set when sign-in must continue in another school's database.
+  final String? workspaceId;
+
+  bool get needsOtherSchool => workspaceId != null;
 
   /// Set when sign-in stopped because the account is in use elsewhere.
   final String? activeDevice;

@@ -15,6 +15,7 @@ import 'dao/sync_dao.dart';
 import 'dao/user_dao.dart';
 import 'local_database.dart';
 import 'sync_outbox.dart';
+import 'workspace_registry.dart';
 
 /// One object graph for everything that talks to the local database.
 ///
@@ -23,9 +24,14 @@ import 'sync_outbox.dart';
 /// in each screen) keeps the wiring in one place and makes it trivial to swap
 /// in an in-memory database for tests.
 class AppData {
-  AppData(this.db) : outbox = SyncOutbox(db);
+  AppData(this.db, {this.workspaceId = WorkspaceRegistry.defaultId})
+    : outbox = SyncOutbox(db);
 
   final LocalDatabase db;
+
+  /// Which school's database this is on this computer. Secrets kept outside
+  /// the database (licence tokens) are namespaced by it.
+  final String workspaceId;
   final SyncOutbox outbox;
 
   late final SchoolDao school = SchoolDao(db);
@@ -45,10 +51,13 @@ class AppData {
   late final NotificationDao notifications = NotificationDao(db);
 
   /// Opens the on-disk database and returns a ready-to-use graph.
-  static Future<AppData> open() async {
-    final db = await LocalDatabase.forApplication();
+  static Future<AppData> open({
+    String fileName = WorkspaceRegistry.defaultFile,
+    String workspaceId = WorkspaceRegistry.defaultId,
+  }) async {
+    final db = await LocalDatabase.forApplication(fileName: fileName);
     await db.open();
-    return AppData(db);
+    return AppData(db, workspaceId: workspaceId);
   }
 
   /// In-memory instance, used by tests.

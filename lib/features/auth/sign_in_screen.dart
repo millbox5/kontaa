@@ -10,7 +10,9 @@ import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/features/auth/cloud_account_repository.dart';
 import 'package:kontaa/features/auth/email_verification_dialog.dart';
 import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/data/local/workspace_registry.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/features/shell/workspace_switcher.dart';
 import 'package:kontaa/features/sync/realtime_controller.dart';
 import 'package:kontaa/features/sync/sync_controller.dart';
 import 'package:kontaa/services/auth/auth_service.dart';
@@ -33,11 +35,18 @@ final cloudAccountRepositoryProvider = FutureProvider<CloudAccountRepository>((
     config: config,
     timeout: const Duration(seconds: 15),
   );
+  WorkspaceRegistry? registry;
+  try {
+    registry = await WorkspaceRegistry.forApplication();
+  } on Object {
+    registry = null;
+  }
   return CloudAccountRepository(
     data: data,
     dio: client,
     auth: CloudAuthService(client: client, config: config),
     config: config,
+    registry: registry,
   );
 });
 
@@ -126,6 +135,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   @override
   void didUpdateWidget(covariant SignInScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // While signing in, a switch to another school's (possibly new) database
+    // briefly reports "no accounts": do not flip the form to first-time setup.
+    if (_busy) return;
     if (oldWidget.setupMode != widget.setupMode) {
       _showSetup = widget.setupMode;
       _forceSignIn = false;
@@ -173,7 +185,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     });
 
     try {
-      final repository = await ref.read(cloudAccountRepositoryProvider.future);
+      var repository = await ref.read(cloudAccountRepositoryProvider.future);
       var result = _setup
           ? await repository.signUp(
               schoolName: _schoolName.text,
@@ -184,6 +196,20 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           : await repository.signIn(email: email, password: _password.text);
 
       if (!mounted) return;
+      // The account's school keeps its records in its own database on this
+      // computer: open that one and finish signing in there.
+      String? switchedFrom;
+      if (result.needsOtherSchool) {
+        switchedFrom = (await ref.read(appDataProvider.future)).workspaceId;
+        await switchWorkspace(ref, result.workspaceId!);
+        repository = await ref.read(cloudAccountRepositoryProvider.future);
+        // A new school was already created by the sign-up: sign in to it.
+        result = await repository.signIn(
+          email: email,
+          password: _password.text,
+        );
+        if (!mounted) return;
+      }
       if (result.isSessionConflict) {
         final takeOver = await showConfirmSheet(
           context,
@@ -196,6 +222,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         );
         if (!mounted) return;
         if (!takeOver) {
+          await _undoSwitch(switchedFrom);
+          if (!mounted) return;
           setState(() {
             _busy = false;
             _error = result.message;
@@ -210,6 +238,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         if (!mounted) return;
       }
       if (!result.isSuccess) {
+        await _undoSwitch(switchedFrom);
+        if (!mounted) return;
         setState(() {
           _busy = false;
           _error = result.message;
@@ -265,6 +295,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     }
   }
 
+  /// Returns to the school database that was open before a sign-in switched
+  /// away and then did not finish.
+  Future<void> _undoSwitch(String? from) async {
+    if (from == null) return;
+    final current = (await ref.read(appDataProvider.future)).workspaceId;
+    if (current == from) return;
+    await abandonWorkspaceSwitch(ref, backTo: from, abandoned: current);
+  }
+
   /// Shows the code prompt only once per address per installation.
   ///
   /// Returns [EmailVerificationResult.cancelled] when the prompt was dismissed
@@ -299,6 +338,16 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       _error = null;
     });
 
+    if (!_setup) {
+      // Someone who signed in on this computer before for another school:
+      // open that school's database before checking the password.
+      final owner = await _workspaceFor(_username.text);
+      final current = (await ref.read(appDataProvider.future)).workspaceId;
+      if (owner != null && owner != current) {
+        await switchWorkspace(ref, owner);
+        if (!mounted) return;
+      }
+    }
     final auth = await ref.read(authServiceProvider.future);
     final result = await (_setup
         ? auth.createFirstAdministrator(
@@ -318,10 +367,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       return;
     }
 
+    final data = await ref.read(appDataProvider.future);
+    if (!mounted) return;
     ref.read(sessionProvider.notifier).signIn(result.user!, result.role!);
     // The shell replaces this screen, so `ref` is only usable until the first
     // await below.
     ref.invalidate(hasUsersProvider);
+    unawaited(
+      _rememberAccount(data.workspaceId, [
+        result.user!.username,
+        result.user!.email,
+      ]),
+    );
     await _refreshLicence();
     if (mounted) setState(() => _busy = false);
   }
@@ -700,3 +757,23 @@ final hasUsersProvider = FutureProvider<bool>((ref) async {
   final cloud = await ref.watch(cloudAccountRepositoryProvider.future);
   return await cloud.hasCloudSession();
 });
+
+/// The school database [handle] signed in to before on this computer, if any.
+Future<String?> _workspaceFor(String handle) async {
+  try {
+    final registry = await WorkspaceRegistry.forApplication();
+    return (await registry.forAccount(handle))?.id;
+  } on Object {
+    return null;
+  }
+}
+
+/// Records which school database an account signs in to on this computer.
+Future<void> _rememberAccount(String workspaceId, List<String> handles) async {
+  try {
+    final registry = await WorkspaceRegistry.forApplication();
+    await registry.recordAccount(workspaceId, handles: handles);
+  } on Object {
+    // Only a convenience for the next offline sign-in.
+  }
+}

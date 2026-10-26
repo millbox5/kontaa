@@ -5,7 +5,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kontaa/core/config/env.dart';
 import 'package:kontaa/core/network/dio_client.dart';
+import 'dart:io';
+
 import 'package:kontaa/data/local/app_data.dart';
+import 'package:kontaa/data/local/local_database.dart';
+import 'package:kontaa/data/local/workspace_registry.dart';
+import 'package:path/path.dart' as p;
 import 'package:kontaa/features/auth/cloud_account_repository.dart';
 import 'package:kontaa/services/auth/auth_tokens.dart';
 import 'package:kontaa/services/auth/cloud_auth_service.dart';
@@ -71,7 +76,11 @@ class _FakeServer implements HttpClientAdapter {
   }
 }
 
-CloudAccountRepository _repository(AppData data, _FakeServer server) {
+CloudAccountRepository _repository(
+  AppData data,
+  _FakeServer server, {
+  WorkspaceRegistry? registry,
+}) {
   final dio = Dio()..httpClientAdapter = server;
   const config = AppConfig();
   final client = DioClient(config: config, dio: dio);
@@ -79,6 +88,7 @@ CloudAccountRepository _repository(AppData data, _FakeServer server) {
     data: data,
     dio: client,
     auth: CloudAuthService(client: client, config: config),
+    registry: registry,
   );
 }
 
@@ -143,6 +153,114 @@ void main() {
     expect(
       await data.school.setting(AuthStorageKeys.tenantSchoolId),
       'pb_school_1',
+    );
+  });
+
+  group('two schools on one computer', () {
+    late Directory dir;
+    late WorkspaceRegistry registry;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('kontaa_two_schools');
+      registry = WorkspaceRegistry(File(p.join(dir.path, 'workspaces.json')));
+    });
+    tearDown(() => dir.delete(recursive: true));
+
+    Future<AppData> open(Workspace ws) async {
+      final data = AppData(
+        LocalDatabase.atPath(p.join(dir.path, ws.fileName)),
+        workspaceId: ws.id,
+      );
+      await data.db.open();
+      return data;
+    }
+
+    test('another school is sent to its own database, not refused', () async {
+      // School A already uses this computer.
+      final a = await open(await registry.active());
+      addTearDown(a.close);
+      final first = await _repository(
+        a,
+        _FakeServer(school: 'pb_school_A', otherDeviceLive: false),
+        registry: registry,
+      ).signIn(email: 'keeper@example.com', password: 'password123');
+      expect(first.isSuccess, isTrue, reason: first.message);
+      await a.school.putSetting('marker', 'school A data');
+
+      // Someone from school B signs in on the same computer.
+      final serverB = _FakeServer(
+        school: 'pb_school_B',
+        otherDeviceLive: false,
+      );
+      final routed = await _repository(
+        a,
+        serverB,
+        registry: registry,
+      ).signIn(email: 'keeper@example.com', password: 'password123');
+      expect(routed.needsOtherSchool, isTrue);
+      final target = (await registry.byId(routed.workspaceId!))!;
+      expect(target.fileName, isNot('rssms.db'));
+      expect(
+        await a.school.setting(AuthStorageKeys.token),
+        'tok-123',
+        reason: 'school A stays signed in to its own data',
+      );
+
+      // The app switches database and signs in again there.
+      await registry.setActive(target.id);
+      final b = await open(target);
+      addTearDown(b.close);
+      final done = await _repository(
+        b,
+        serverB,
+        registry: registry,
+      ).signIn(email: 'keeper@example.com', password: 'password123');
+      expect(done.isSuccess, isTrue, reason: done.message);
+
+      // Nothing of school A is visible in school B's database.
+      expect(await b.school.setting('marker'), isNull);
+      expect(
+        await b.school.setting(AuthStorageKeys.tenantSchoolId),
+        'pb_school_B',
+      );
+      expect(
+        await a.school.setting(AuthStorageKeys.tenantSchoolId),
+        'pb_school_A',
+      );
+      expect((await registry.forAccount('keeper@example.com'))!.id, target.id);
+    });
+
+    test('a returning school goes straight back to its database', () async {
+      final b = await registry.ensureForSchool('pb_school_B', 'B');
+      final a = await open(await registry.active());
+      addTearDown(a.close);
+      await a.school.putSetting(AuthStorageKeys.tenantSchoolId, 'pb_school_A');
+      final routed = await _repository(
+        a,
+        _FakeServer(school: 'pb_school_B', otherDeviceLive: false),
+        registry: registry,
+      ).signIn(email: 'keeper@example.com', password: 'password123');
+      expect(routed.workspaceId, b.id);
+    });
+
+    test(
+      'an older install belongs to the school that last signed in',
+      () async {
+        final a = await open(await registry.active());
+        addTearDown(a.close);
+        // Before this update: no binding, only the last cloud school's id.
+        await a.school.putSetting(AuthStorageKeys.schoolId, 'pb_school_A');
+        final routed = await _repository(
+          a,
+          _FakeServer(school: 'pb_school_B', otherDeviceLive: false),
+          registry: registry,
+        ).signIn(email: 'keeper@example.com', password: 'password123');
+        expect(
+          routed.needsOtherSchool,
+          isTrue,
+          reason: 'school B must not take over school A\'s records',
+        );
+      },
     );
   });
 }
