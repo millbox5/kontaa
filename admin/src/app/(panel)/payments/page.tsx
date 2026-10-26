@@ -1,4 +1,5 @@
 import { CouponForm } from "@/components/payments/coupon-form";
+import { NetworkLogo, networkLabel } from "@/components/payments/network-logo";
 import {
   CouponToggle,
   MarkPaidAction,
@@ -117,7 +118,15 @@ export default async function PaymentsPage() {
                     {payment.school_code} · {payment.kind}
                   </span>
                 </Cell>
-                <Cell className="font-mono text-[13px]">{payment.phone}</Cell>
+                <Cell>
+                  <span className="flex items-center gap-2">
+                    <NetworkLogo phone={payment.phone} size={26} />
+                    <span className="font-mono text-[13px]">{payment.phone}</span>
+                  </span>
+                  <span className="mt-1 block text-[12px] text-ink-faint">
+                    {networkLabel(payment.phone)}
+                  </span>
+                </Cell>
                 <Cell>{payment.months}</Cell>
                 <Cell>
                   {money(payment.amount, payment.currency)}

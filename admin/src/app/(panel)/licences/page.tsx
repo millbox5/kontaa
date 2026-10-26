@@ -7,6 +7,7 @@ import {
   ServerLicenceActions,
 } from "@/components/licences/server-actions";
 import { VerifyForm } from "@/components/licences/verify-form";
+import { PlatformIcon, platformLabel, platformOf } from "@/components/platform-icon";
 import { Cell, Empty, Notice, Panel, Pill, Row, Table, pillTone } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
 import { licenceServerConfigured } from "@/lib/env";
@@ -154,9 +155,19 @@ export default async function LicencesPage() {
                         {licence.devices.map((device) => (
                           <Row key={device.deviceId}>
                             <Cell>
-                              <span className="block">{device.name || "Unnamed"}</span>
-                              <span className="block font-mono text-[13px] text-ink-faint">
-                                {device.machineId.slice(0, 18)}…
+                              <span className="flex items-center gap-2">
+                                <PlatformIcon
+                                  platform={platformOf("", device.name, device.appVersion)}
+                                />
+                                <span className="min-w-0">
+                                  <span className="block">{device.name || "Unnamed"}</span>
+                                  <span className="block text-[12px] text-ink-faint">
+                                    {platformLabel(platformOf("", device.name, device.appVersion))}
+                                  </span>
+                                  <span className="block font-mono text-[13px] text-ink-faint">
+                                    {device.machineId.slice(0, 18)}…
+                                  </span>
+                                </span>
                               </span>
                             </Cell>
                             <Cell>

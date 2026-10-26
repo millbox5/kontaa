@@ -1,3 +1,4 @@
+import { PlatformIcon, platformLabel, platformOf } from "@/components/platform-icon";
 import { Cell, Empty, Panel, Row, Table } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
 import { type UnknownRecord } from "@/lib/pocketbase";
@@ -44,22 +45,35 @@ export default async function DevicesPage() {
             is the thing to check.
           </Empty>
         ) : (
-          <Table head={["Device", "School", "Machine", "App", "Last seen", "Last pull"]}>
-            {list.items.map((row) => (
-              <Row key={row.id}>
-                <Cell>
-                  <span className="block text-[15px]">{text(row, "device_label") || "unnamed"}</span>
-                  <span className="block font-mono text-[13px] text-ink-faint">
-                    {text(row, "install_id")}
-                  </span>
-                </Cell>
-                <Cell className="text-[13px]">{names.get(text(row, "school")) || "—"}</Cell>
-                <Cell className="font-mono text-[13px]">{text(row, "machine_id") || "—"}</Cell>
-                <Cell className="text-[13px]">{text(row, "app_version") || "—"}</Cell>
-                <Cell className="text-[13px]">{moment(row, "last_seen_at") || "—"}</Cell>
-                <Cell className="text-[13px]">{moment(row, "last_pull_at") || "never"}</Cell>
-              </Row>
-            ))}
+          <Table head={["Device", "System", "School", "Machine", "App", "Last seen", "Last pull"]}>
+            {list.items.map((row) => {
+              const platform = platformOf(
+                text(row, "platform"),
+                text(row, "device_label"),
+                text(row, "app_version"),
+              );
+              return (
+                <Row key={row.id}>
+                  <Cell>
+                    <span className="block text-[15px]">{text(row, "device_label") || "unnamed"}</span>
+                    <span className="block font-mono text-[13px] text-ink-faint">
+                      {text(row, "install_id")}
+                    </span>
+                  </Cell>
+                  <Cell>
+                    <span className="flex items-center gap-2">
+                      <PlatformIcon platform={platform} size={15} />
+                      <span className="text-[13px]">{platformLabel(platform)}</span>
+                    </span>
+                  </Cell>
+                  <Cell className="text-[13px]">{names.get(text(row, "school")) || "—"}</Cell>
+                  <Cell className="font-mono text-[13px]">{text(row, "machine_id") || "—"}</Cell>
+                  <Cell className="text-[13px]">{text(row, "app_version") || "—"}</Cell>
+                  <Cell className="text-[13px]">{moment(row, "last_seen_at") || "—"}</Cell>
+                  <Cell className="text-[13px]">{moment(row, "last_pull_at") || "never"}</Cell>
+                </Row>
+              );
+            })}
           </Table>
         )}
       </Panel>

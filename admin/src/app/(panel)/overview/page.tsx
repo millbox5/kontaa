@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
+import { NetworkLogo, networkLabel } from "@/components/payments/network-logo";
 import { Cell, Empty, PageHeader, Panel, Pill, Row, StatCard, Table, pillTone } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
 import { licenceServerConfigured } from "@/lib/env";
@@ -168,7 +169,13 @@ export default async function OverviewPage() {
                     <span className="block text-ink">{p.school_name}</span>
                     <span className="block font-mono text-[12px] text-ink-faint">{p.school_code}</span>
                   </Cell>
-                  <Cell className="capitalize text-ink-soft">{p.kind}</Cell>
+                  <Cell>
+                    <span className="block capitalize text-ink-soft">{p.kind}</span>
+                    <span className="mt-1 flex items-center gap-1.5 text-[12px] text-ink-faint">
+                      <NetworkLogo phone={p.phone} size={18} />
+                      {networkLabel(p.phone)}
+                    </span>
+                  </Cell>
                   <Cell>{p.months}</Cell>
                   <Cell className="font-medium">{money.format(p.amount)} RWF</Cell>
                   <Cell>
