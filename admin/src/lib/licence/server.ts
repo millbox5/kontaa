@@ -131,6 +131,7 @@ export async function issueServerLicence(
     schoolName: string;
     plan: string;
     seats: number;
+    email?: string;
     issuedTo: string;
     notes: string;
     durationDays: number | null;
@@ -145,6 +146,7 @@ export async function issueServerLicence(
       schoolName: request.schoolName,
       plan: request.plan,
       seats: request.seats,
+      ...(request.email ? { email: request.email } : {}),
       issuedTo: request.issuedTo,
       notes: request.notes,
       ...(request.durationSeconds != null

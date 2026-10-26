@@ -148,6 +148,7 @@ class WpLicenceIssueBody(BaseModel):
     schoolName: str
     plan: Literal["basic", "standard", "premium"] = "standard"
     seats: int = Field(default=1, ge=1, le=500)
+    email: str = ""
     issuedTo: str = ""
     notes: str = ""
     validFrom: datetime | None = None

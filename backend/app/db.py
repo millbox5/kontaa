@@ -238,6 +238,8 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         school_code         VARCHAR(64)  NOT NULL,
         school_name         VARCHAR(255) NOT NULL,
         phone               VARCHAR(20)  NOT NULL,
+        contact_email       VARCHAR(255) NOT NULL DEFAULT '',
+        had_session         TINYINT(1)   NULL,
         months              INT          NOT NULL,
         unit_price          INT          NOT NULL,
         subtotal            INT          NOT NULL,
@@ -552,6 +554,11 @@ def _ensure_payment_columns(conn: Any) -> None:
         # The plan paid for, and the seats it gives a new licence.
         ("plan_code", "VARCHAR(32) NULL"),
         ("seats", "INT NULL"),
+        # Where to send the activation code after the school pays.
+        ("contact_email", "VARCHAR(255) NOT NULL DEFAULT ''"),
+        # Whether the paying install presented a valid licence session. NULL
+        # for older payments, where this was not recorded.
+        ("had_session", "TINYINT(1) NULL"),
     )
     with conn.cursor() as cur:
         for name, definition in additions:

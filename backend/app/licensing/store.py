@@ -186,6 +186,25 @@ class LicenceStore:
             )
             return list(cur.fetchall())
 
+    def revoked_device_code(self, conn: Any, licence_id: str) -> dict[str, Any] | None:
+        """A used seat whose computer was deactivated, so it can be reused."""
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT c.id, c.licence_id, c.seat_no, c.status, c.device_id "
+                "FROM licence_codes c "
+                "JOIN licence_devices d ON d.id = c.device_id "
+                "WHERE c.licence_id=%s AND c.status IN ('used','revoked') "
+                "AND d.status='revoked' "
+                "AND NOT EXISTS ("
+                "  SELECT 1 FROM licence_codes c2 "
+                "  WHERE c2.licence_id = c.licence_id AND c2.seat_no = c.seat_no "
+                "  AND c2.id <> c.id AND c2.status IN ('active','used')"
+                ") "
+                "ORDER BY c.seat_no LIMIT 1",
+                (licence_id,),
+            )
+            return cur.fetchone()
+
     def claim_code(
         self,
         conn: Any,

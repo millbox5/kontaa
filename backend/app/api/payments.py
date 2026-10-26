@@ -49,6 +49,7 @@ class CheckoutBody(BaseModel):
     schoolCode: str
     schoolName: str
     phone: str
+    email: str = ""
     months: int = 1
     couponCode: str | None = None
     refreshToken: str | None = None
@@ -62,6 +63,8 @@ class CheckoutBody(BaseModel):
 
 class StatusBody(BaseModel):
     pollToken: str
+    installId: str = ""
+    deviceFingerprint: str = ""
 
 
 class MockApproveBody(BaseModel):
@@ -169,6 +172,7 @@ def payment_checkout(body: CheckoutBody, request: Request) -> dict[str, Any]:
             app_version=body.appVersion,
             public_base_url=payment_config.public_base(request),
             plan_code=body.planCode,
+            email=body.email,
         )
     except PaymentError as exc:
         raise _fail(exc) from exc
@@ -177,7 +181,12 @@ def payment_checkout(body: CheckoutBody, request: Request) -> dict[str, Any]:
 @router.post("/api/v1/payments/{payment_id}/status")
 def payment_status(payment_id: str, body: StatusBody) -> dict[str, Any]:
     try:
-        return _payments().status(payment_id, body.pollToken)
+        return _payments().status(
+            payment_id,
+            body.pollToken,
+            install_id=body.installId,
+            device_fingerprint=body.deviceFingerprint,
+        )
     except PaymentError as exc:
         raise _fail(exc) from exc
 

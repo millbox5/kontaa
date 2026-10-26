@@ -138,3 +138,45 @@ def test_password_codes_have_their_own_copy(purpose, subject):
     assert rendered_subject == subject
     assert "654321" in html
     assert "password" in text.lower()
+
+
+def test_licence_email_lists_every_code_and_the_school_details():
+    subject, html, text = email_sender.render_licence_email(
+        school_name="Kigali Primary <East>",
+        codes=["123456", "654321"],
+        plan="Standard",
+        expires_on="1 November 2027",
+        recipient_name="Bursar",
+    )
+
+    assert "activation codes" in subject.lower()
+    assert "cid:kontaa-logo" in html
+    assert "123456" in html and "654321" in html
+    assert "Computer 1" in html and "Computer 2" in html
+    assert "Standard" in html
+    assert "1 November 2027" in text
+    assert "Kigali Primary &lt;East&gt;" in html
+    assert "Kigali Primary <East>" not in html
+
+
+def test_an_admin_issued_licence_does_not_mention_a_payment():
+    _, html, text = email_sender.render_licence_email(
+        school_name="Kigali Primary",
+        codes=["123456"],
+        context="issued",
+    )
+
+    assert "has been issued" in text
+    assert "payment" not in text.lower()
+    assert "has been issued" in html
+
+
+def test_a_single_licence_code_uses_the_large_code_block():
+    subject, html, _ = email_sender.render_licence_email(
+        school_name="Kigali Primary",
+        codes=["123456"],
+    )
+
+    assert "activation code" in subject.lower()
+    assert "123456" in html
+    assert "Single-use activation code" in html

@@ -17,6 +17,7 @@ from app.payments import intouch
 from app.payments.intouch import InTouchPayClient
 from app.payments.pricing import PricingError, coupon_problem, quote
 from app.payments.service import PaymentError, PaymentService, add_months
+from app.services import email_sender
 from app.settings import settings
 
 # ---------------------------------------------------------------- gateway
@@ -294,6 +295,28 @@ def test_paid_callback_issues_a_licence_the_app_can_activate(services):
 
 
 @pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_the_activation_code_is_emailed_after_a_paid_checkout(services, monkeypatch):
+    _, payments = services
+    sent: list[dict] = []
+    monkeypatch.setattr(
+        email_sender,
+        "send_licence_email",
+        lambda **kwargs: sent.append(kwargs) or "email",
+    )
+
+    started = _checkout(payments, email=" Bursar@Example.com ")
+    payments.mock_approve(started["paymentId"])
+    state = payments.status(started["paymentId"], started["pollToken"])
+
+    assert len(sent) == 1
+    assert sent[0]["email"] == "bursar@example.com"
+    assert sent[0]["school_name"] == "Pytest School"
+    assert sent[0]["codes"] == [state["activationCode"]]
+    assert sent[0]["plan"]
+    assert sent[0]["expires_on"]
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
 def test_renewal_extends_the_current_licence(services):
     licences, payments = services
     first = _checkout(payments)
@@ -316,6 +339,156 @@ def test_renewal_extends_the_current_licence(services):
     with db.connection() as conn:
         after = db._aware(licences.store.get_licence(conn, licence_id)["expires_at"])
     assert after == add_months(before, 2)
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_a_reinstall_on_the_same_machine_gets_a_fresh_code(services):
+    licences, payments = services
+    first = _checkout(payments)
+    payments.mock_approve(first["paymentId"])
+    code = payments.status(first["paymentId"], first["pollToken"])["activationCode"]
+    session = licences.activate(
+        code=code,
+        fingerprint="fp-1",
+        machine_id="fp-1",
+        install_id="install-1",
+        app_version="test",
+        ip="127.0.0.1",
+    )
+    licence_id = session["licence"]["licenceId"]
+
+    # The app was uninstalled and reinstalled: same hardware and school, but a
+    # new install id and no local licence. The server still has the old binding.
+    again = _checkout(payments, install_id="install-2")
+    assert again["kind"] == "renewal"
+    payments.mock_approve(again["paymentId"])
+    state = payments.status(again["paymentId"], again["pollToken"])
+    assert state["licenceId"] == licence_id
+    assert state["activationCode"]
+
+    reinstalled = licences.activate(
+        code=state["activationCode"],
+        fingerprint="fp-1",
+        machine_id="fp-1",
+        install_id="install-2",
+        app_version="test",
+        ip="127.0.0.1",
+    )
+    assert reinstalled["accepted"] is True
+    assert reinstalled["licence"]["licenceId"] == licence_id
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_paying_after_removing_the_licence_gets_a_code(services):
+    licences, payments = services
+    first = _checkout(payments)
+    payments.mock_approve(first["paymentId"])
+    code = payments.status(first["paymentId"], first["pollToken"])["activationCode"]
+    session = licences.activate(
+        code=code, fingerprint="fp-1", machine_id="fp-1", install_id="install-1",
+        app_version="test", ip="127.0.0.1",
+    )
+
+    # "Remove this licence" clears the app's token but leaves the server
+    # device bound. Paying again must hand this same computer a new code.
+    again = _checkout(payments)
+    assert again["kind"] == "renewal"
+    payments.mock_approve(again["paymentId"])
+    state = payments.status(again["paymentId"], again["pollToken"])
+    assert state["licenceId"] == session["licence"]["licenceId"]
+    assert state["activationCode"]
+
+    reactivated = licences.activate(
+        code=state["activationCode"],
+        fingerprint="fp-1",
+        machine_id="fp-1",
+        install_id="install-1",
+        app_version="test",
+        ip="127.0.0.1",
+    )
+    assert reactivated["accepted"] is True
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_a_revoked_seat_is_reused_by_the_next_paying_computer(services):
+    licences, payments = services
+    first = _checkout(payments)
+    payments.mock_approve(first["paymentId"])
+    code = payments.status(first["paymentId"], first["pollToken"])["activationCode"]
+    session = licences.activate(
+        code=code, fingerprint="fp-1", machine_id="fp-1", install_id="install-1",
+        app_version="test", ip="127.0.0.1",
+    )
+    licence_id = session["licence"]["licenceId"]
+    with db.connection() as conn:
+        device = licences.store.find_device_by_fingerprint(conn, licence_id, "fp-1")
+    licences.revoke_device(
+        licence_id, device["id"], reason="test", actor="test"
+    )
+
+    # A different computer pays: the freed seat becomes its seat.
+    again = _checkout(
+        payments,
+        install_id="install-2",
+        device_fingerprint="fp-2",
+        machine_id="fp-2",
+    )
+    assert again["kind"] == "renewal"
+    payments.mock_approve(again["paymentId"])
+    state = payments.status(again["paymentId"], again["pollToken"])
+    assert state["licenceId"] == licence_id
+    assert state["activationCode"]
+
+    activated = licences.activate(
+        code=state["activationCode"],
+        fingerprint="fp-2",
+        machine_id="fp-2",
+        install_id="install-2",
+        app_version="test",
+        ip="127.0.0.1",
+    )
+    assert activated["accepted"] is True
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_status_repairs_a_renewal_from_an_older_install(services):
+    licences, payments = services
+    first = _checkout(payments)
+    payments.mock_approve(first["paymentId"])
+    code = payments.status(first["paymentId"], first["pollToken"])["activationCode"]
+    session = licences.activate(
+        code=code, fingerprint="fp-1", machine_id="fp-1", install_id="install-1",
+        app_version="test", ip="127.0.0.1",
+    )
+    renewal = _checkout(payments, months=2, refresh_token=session["refreshToken"])
+    payments.mock_approve(renewal["paymentId"])
+    assert payments.status(renewal["paymentId"], renewal["pollToken"])["status"] == "paid"
+
+    # An old payment did not record whether this install held a session, so the
+    # status poll now says which install is asking.
+    with db.transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE payments SET had_session=NULL WHERE id=%s",
+                (renewal["paymentId"],),
+            )
+    state = payments.status(
+        renewal["paymentId"],
+        renewal["pollToken"],
+        install_id="install-2",
+        device_fingerprint="fp-1",
+    )
+    assert state["activationCode"]
+
+    reinstalled = licences.activate(
+        code=state["activationCode"],
+        fingerprint="fp-1",
+        machine_id="fp-1",
+        install_id="install-2",
+        app_version="test",
+        ip="127.0.0.1",
+    )
+    assert reinstalled["accepted"] is True
 
 
 @pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")

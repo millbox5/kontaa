@@ -44,6 +44,7 @@ from app.payments.pricing import (
     normalize_coupon,
     quote,
 )
+from app.services import email_sender
 from app.settings import settings
 
 
@@ -201,6 +202,7 @@ class PaymentService:
         app_version: str = "",
         public_base_url: str | None = None,
         plan_code: str | None = None,
+        email: str = "",
     ) -> dict[str, Any]:
         school_code = (school_code or "").strip()
         school_name = (school_name or "").strip()
@@ -214,7 +216,9 @@ class PaymentService:
         except ValueError as exc:
             raise PaymentError(str(exc)) from exc
 
-        kind, licence_id = self._renewal_target(refresh_token, school_code)
+        kind, licence_id, had_session = self._renewal_target(
+            refresh_token, school_code
+        )
         plan = self._plan(plan_code, licence_id if kind == "renewal" else None)
         priced = self.quote(months, coupon_code, plan=plan)
 
@@ -237,13 +241,14 @@ class PaymentService:
                     """
                     INSERT INTO payments (
                         id, request_txn_id, callback_hash, poll_hash, kind, status,
-                        school_code, school_name, phone, months, unit_price, subtotal,
+                        school_code, school_name, phone, contact_email, had_session,
+                        months, unit_price, subtotal,
                         coupon_id, coupon_code, discount_percent, discount, amount,
                         currency, licence_id, install_id, device_fingerprint,
                         machine_id, device_name, app_version, created_at, updated_at,
                         plan_code, seats
                     ) VALUES (%s,%s,%s,%s,%s,'pending',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
-                              %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                              %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                     """,
                     (
                         payment_id,
@@ -254,6 +259,8 @@ class PaymentService:
                         school_code[:64],
                         school_name[:255],
                         msisdn,
+                        (email or "").strip().lower()[:255],
+                        1 if had_session else 0,
                         priced.months,
                         priced.unit_price,
                         priced.subtotal,
@@ -320,13 +327,15 @@ class PaymentService:
 
     def _renewal_target(
         self, refresh_token: str | None, school_code: str
-    ) -> tuple[str, str | None]:
+    ) -> tuple[str, str | None, bool]:
         """A renewal when the school already has a licence, so paying adds to
         it instead of starting a second one from today.
 
         The licence this device is signed in to wins; otherwise the school's
         licence that runs longest (a reinstalled computer, or one whose session
-        lapsed, still renews the school's licence).
+        lapsed, still renews the school's licence). The last value says whether
+        this install held a valid session, so fulfilment knows whether it can
+        skip issuing a fresh code.
         """
         with db.connection() as conn:
             if refresh_token:
@@ -340,11 +349,11 @@ class PaymentService:
                         and licence.get("status") != "revoked"
                         and (licence.get("school_code") or "") == school_code
                     ):
-                        return "renewal", licence["licence_id"]
+                        return "renewal", licence["licence_id"], True
             licence = self.licences.store.latest_licence_for_school(conn, school_code)
         if licence:
-            return "renewal", licence["licence_id"]
-        return "new", None
+            return "renewal", licence["licence_id"], False
+        return "new", None, False
 
     # ------------------------------------------------------------- callback
     def handle_callback(self, token: str, body: Any) -> dict[str, Any]:
@@ -524,7 +533,14 @@ class PaymentService:
         }
 
     # --------------------------------------------------------------- status
-    def status(self, payment_id: str, poll_token: str) -> dict[str, Any]:
+    def status(
+        self,
+        payment_id: str,
+        poll_token: str,
+        *,
+        install_id: str = "",
+        device_fingerprint: str = "",
+    ) -> dict[str, Any]:
         payment = self._authorised(payment_id, poll_token)
         if payment["status"] in ("pending", "expired", "failed"):
             # The app is waiting: ask InTouchPay rather than rely on a callback.
@@ -538,7 +554,64 @@ class PaymentService:
         if payment["status"] == "paid":
             self.fulfil(payment_id)
             payment = self._load(payment_id)
+            if payment and not payment.get("activation_code"):
+                self._ensure_renewal_code(
+                    payment,
+                    install_id=install_id,
+                    device_fingerprint=device_fingerprint,
+                )
+                payment = self._load(payment_id)
         return self._public(payment, include_code=True)
+
+    def _ensure_renewal_code(
+        self,
+        payment: dict[str, Any],
+        *,
+        install_id: str = "",
+        device_fingerprint: str = "",
+    ) -> None:
+        """Repairs a renewal paid before this install had a fresh code.
+
+        Older coding issued no code when the server already knew the machine,
+        even after the app was reinstalled. On the next status poll, give such
+        a computer a new code for its own seat. A still-signed-in computer gets
+        nothing, so its working session is left alone.
+        """
+        if (
+            payment["kind"] != "renewal"
+            or not payment.get("licence_id")
+            or not payment.get("fulfilled_at")
+        ):
+            return
+        with db.transaction() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT * FROM payments WHERE id=%s FOR UPDATE",
+                    (payment["id"],),
+                )
+                current = cur.fetchone()
+            if current is None or current.get("activation_code"):
+                return
+            licence = self.licences.store.get_licence(conn, current["licence_id"])
+            if licence is None or licence["status"] == "revoked":
+                return
+            code = self.licences.code_for_device(
+                conn,
+                current["licence_id"],
+                device_fingerprint or current.get("device_fingerprint") or "",
+                actor=f"payment:{current['id'][:8]}",
+                install_id=install_id or current.get("install_id") or "",
+                had_session=current.get("had_session"),
+            )
+            if not code:
+                return
+            naive = db._to_naive_utc(self.now())
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE payments SET activation_code=%s, updated_at=%s "
+                    "WHERE id=%s",
+                    (code, naive, current["id"]),
+                )
 
     def _public(self, payment: dict[str, Any], *, include_code: bool) -> dict[str, Any]:
         status = payment["status"]
@@ -576,6 +649,8 @@ class PaymentService:
     # ------------------------------------------------------------ fulfilment
     def fulfil(self, payment_id: str) -> None:
         """Issues or extends the licence for a paid payment, exactly once."""
+        mail: dict[str, Any] | None = None
+        renewal = False
         with db.transaction() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT * FROM payments WHERE id=%s FOR UPDATE", (payment_id,))
@@ -585,8 +660,9 @@ class PaymentService:
             months = int(payment["months"])
             now = self.now()
             actor = f"payment:{payment_id[:8]}"
+            renewal = payment["kind"] == "renewal" and bool(payment.get("licence_id"))
 
-            if payment["kind"] == "renewal" and payment.get("licence_id"):
+            if renewal:
                 licence = self.licences.store.get_licence(conn, payment["licence_id"])
                 current = db._aware(licence["expires_at"]) if licence else None
                 # Paying early adds to the current term; paying late starts now.
@@ -612,6 +688,8 @@ class PaymentService:
                     payment["licence_id"],
                     payment.get("device_fingerprint") or "",
                     actor=actor,
+                    install_id=payment.get("install_id") or "",
+                    had_session=payment.get("had_session"),
                 )
                 self.licences.store.add_event(
                     conn,
@@ -627,7 +705,24 @@ class PaymentService:
                         "activation_code=COALESCE(%s, activation_code) WHERE id=%s",
                         (naive, naive, seat_code, payment_id),
                     )
-                return
+                # A renewal only needs an email when this computer received a
+                # new code to activate; a device already holding a seat gets
+                # none, and the app shows the extended expiry by itself.
+                if seat_code:
+                    paid_plan = purchased_plan or self.plans.get(
+                        (licence or {}).get("plan_code")
+                    )
+                    mail = {
+                        "payment": payment,
+                        "codes": [seat_code],
+                        "plan": paid_plan.name if paid_plan else "",
+                        "expires_at": new_expiry,
+                    }
+
+        if renewal:
+            if mail:
+                self._send_licence_codes(mail)
+            return
 
         # A new licence. LicenceService.issue runs its own transaction, so a
         # second fulfil racing this one is caught below and its licence revoked.
@@ -671,6 +766,41 @@ class PaymentService:
             self.licences.revoke_licence(
                 licence_id, reason="duplicate fulfilment", actor=actor
             )
+        else:
+            self._send_licence_codes(
+                {
+                    "payment": payment,
+                    "codes": [item["code"] for item in issued["codes"]],
+                    "plan": plan.name,
+                    "expires_at": add_months(now, months),
+                }
+            )
+
+    def _send_licence_codes(self, mail: dict[str, Any]) -> None:
+        """Emails the school its activation code(s) after a successful payment.
+
+        Delivery is best-effort: the payment is already fulfilled, so a mail
+        problem must only be logged, never raised back into the gateway.
+        """
+        payment = mail["payment"]
+        address = (payment.get("contact_email") or "").strip()
+        if not address:
+            return
+        expires = mail.get("expires_at")
+        try:
+            email_sender.send_licence_email(
+                email=address,
+                school_name=payment["school_name"],
+                codes=mail["codes"],
+                plan=mail["plan"],
+                expires_on=(
+                    expires.strftime("%d %B %Y").lstrip("0")
+                    if isinstance(expires, datetime)
+                    else str(expires or "")
+                ),
+            )
+        except Exception:  # noqa: BLE001 - never break a paid fulfilment
+            log.exception("Could not email licence codes for %s", payment["id"])
 
     # --------------------------------------------------------------- mock
     def mock_approve(self, payment_id: str, *, succeed: bool = True) -> dict[str, Any]:

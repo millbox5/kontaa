@@ -69,6 +69,7 @@ export default async function LicencesPage() {
           schools={schools.map((s) => ({
             code: text(s, "code"),
             name: text(s, "name"),
+            email: text(s, "email"),
           }))}
           server={serverEnabled}
         />

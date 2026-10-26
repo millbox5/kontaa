@@ -95,24 +95,64 @@ def delivery_channel() -> str:
     return "email" if smtp_configured() else "console"
 
 
-def render_code_email(
-    *, purpose: str, code: str, minutes: int, recipient_name: str = ""
-) -> tuple[str, str, str]:
-    """Returns `(subject, html, text)` for a verification code email.
+def _deliver(*, email: str, subject: str, html: str, text: str, kind: str) -> bool:
+    """Sends one HTML/text message with the logo attached.
 
-    Pure so the styling can be tested without an SMTP server. The HTML points
-    at the logo through a `cid:` reference; [send_otp_code] attaches it.
+    Returns False on any delivery problem; callers decide how to fall back.
     """
-    copy = _PURPOSES.get(purpose, _PURPOSES["verify_email"])
-    name = recipient_name.strip()
-    greeting = f"Hello {name}," if name else "Hello,"
-    # The name is typed by an administrator, so it must not be able to inject
-    # markup into the HTML body.
-    html_greeting = f"Hello {html_escape(name)}," if name else "Hello,"
-    minute_label = "minute" if minutes == 1 else "minutes"
+    message = MIMEMultipart("related")
+    message["Subject"] = subject
+    message["From"] = settings.smtp_from
+    message["To"] = email
 
-    subject = copy["subject"]
-    html = f"""<!DOCTYPE html>
+    alternative = MIMEMultipart("alternative")
+    alternative.attach(MIMEText(text, "plain"))
+    alternative.attach(MIMEText(html, "html"))
+    message.attach(alternative)
+
+    # The logo travels with the message, so it renders even when the school
+    # server is not reachable from the recipient's mail client.
+    try:
+        with LOGO_PATH.open("rb") as handle:
+            logo = MIMEImage(handle.read(), _subtype="png")
+        logo.add_header("Content-ID", f"<{LOGO_CID}>")
+        logo.add_header("Content-Disposition", "inline", filename="kontaa-logo.png")
+        message.attach(logo)
+    except OSError as error:
+        logger.warning("Could not attach the Kontaa logo: %s", error)
+
+    try:
+        with smtplib.SMTP(
+            settings.smtp_host,
+            settings.smtp_port,
+            timeout=settings.smtp_timeout_seconds,
+        ) as client:
+            if settings.smtp_starttls:
+                client.starttls()
+            if settings.smtp_username:
+                client.login(settings.smtp_username, settings.smtp_password)
+            client.send_message(message)
+        return True
+    except Exception as error:  # noqa: BLE001 - delivery must never break the flow
+        logger.error("Could not send the %s email to %s (%s)", kind, email, error)
+        return False
+
+
+def _render_shell(
+    *,
+    subject: str,
+    heading: str,
+    greeting_html: str,
+    intro_html: str,
+    content_html: str,
+    footer_note: str,
+) -> str:
+    """The branded frame every Kontaa email shares.
+
+    The pieces passed in are already-safe HTML: copy written by us, or values
+    escaped by the caller.
+    """
+    return f"""<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -154,32 +194,17 @@ def render_code_email(
               <td style="padding:34px 32px 30px 32px;
                          font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
                 <div style="font-size:20px;font-weight:700;color:#22301a;">
-                  {copy["heading"]}
+                  {heading}
                 </div>
                 <div style="font-size:15px;line-height:1.65;color:#51604a;padding-top:14px;">
-                  {html_greeting}
+                  {greeting_html}
                 </div>
                 <div style="font-size:15px;line-height:1.65;color:#51604a;padding-top:8px;">
-                  {copy["intro"]}
+                  {intro_html}
                 </div>
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-                       style="margin:26px 0;">
-                  <tr>
-                    <td align="center"
-                        style="background:#f7fbf1;border:1px solid #d9e8c2;
-                               border-radius:12px;padding:22px 12px;">
-                      <div style="font-family:'Courier New',Courier,monospace;
-                                  font-size:34px;font-weight:700;letter-spacing:9px;
-                                  color:#2f4f0a;">{code}</div>
-                      <div style="font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
-                                  font-size:12px;color:#7b8a70;padding-top:10px;">
-                        Expires in {minutes} {minute_label}
-                      </div>
-                    </td>
-                  </tr>
-                </table>
+                {content_html}
                 <div style="font-size:13px;line-height:1.6;color:#7b8a70;">
-                  {copy["footer_note"]}
+                  {footer_note}
                 </div>
                 <div style="border-top:1px solid #edf1e8;margin-top:26px;padding-top:16px;
                             font-size:12px;line-height:1.6;color:#8a9781;">
@@ -203,6 +228,49 @@ def render_code_email(
 </html>
 """
 
+
+def render_code_email(
+    *, purpose: str, code: str, minutes: int, recipient_name: str = ""
+) -> tuple[str, str, str]:
+    """Returns `(subject, html, text)` for a verification code email.
+
+    Pure so the styling can be tested without an SMTP server. The HTML points
+    at the logo through a `cid:` reference; [send_otp_code] attaches it.
+    """
+    copy = _PURPOSES.get(purpose, _PURPOSES["verify_email"])
+    name = recipient_name.strip()
+    greeting = f"Hello {name}," if name else "Hello,"
+    # The name is typed by an administrator, so it must not be able to inject
+    # markup into the HTML body.
+    html_greeting = f"Hello {html_escape(name)}," if name else "Hello,"
+    minute_label = "minute" if minutes == 1 else "minutes"
+
+    subject = copy["subject"]
+    html = _render_shell(
+        subject=subject,
+        heading=copy["heading"],
+        greeting_html=html_greeting,
+        intro_html=copy["intro"],
+        content_html=f"""
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                       style="margin:26px 0;">
+                  <tr>
+                    <td align="center"
+                        style="background:#f7fbf1;border:1px solid #d9e8c2;
+                               border-radius:12px;padding:22px 12px;">
+                      <div style="font-family:'Courier New',Courier,monospace;
+                                  font-size:34px;font-weight:700;letter-spacing:9px;
+                                  color:#2f4f0a;">{code}</div>
+                      <div style="font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+                                  font-size:12px;color:#7b8a70;padding-top:10px;">
+                        Expires in {minutes} {minute_label}
+                      </div>
+                    </td>
+                  </tr>
+                </table>""",
+        footer_note=copy["footer_note"],
+    )
+
     text = f"""{copy["heading"]}
 
 {greeting}
@@ -222,6 +290,230 @@ Kontaa - Rwanda Schools Stock Management
 """
 
     return subject, html, text
+
+
+def render_licence_email(
+    *,
+    school_name: str,
+    codes: list[str],
+    plan: str = "",
+    expires_on: str = "",
+    recipient_name: str = "",
+    context: str = "payment",
+) -> tuple[str, str, str]:
+    """Returns `(subject, html, text)` for a licence activation email.
+
+    [codes] are the single-use codes a school types under Settings → Licence.
+    A new licence for several seats has one code per computer, so they are
+    listed with their computer number instead of one large code block.
+    """
+    school = school_name.strip()
+    name = recipient_name.strip()
+    greeting = f"Hello {name}," if name else "Hello,"
+    html_greeting = f"Hello {html_escape(name)}," if name else "Hello,"
+    clean_codes = [code.strip() for code in codes if code.strip()]
+    computer_label = [f"Computer {index}" for index in range(1, len(clean_codes) + 1)]
+
+    plural = len(clean_codes) > 1
+    subject = (
+        "Your Kontaa activation codes"
+        if plural
+        else "Your Kontaa activation code"
+    )
+    heading = "Your licence is ready"
+
+    opener = (
+        f"A Kontaa licence has been issued for {school or 'your school'}."
+        if context == "issued"
+        else f"Your payment for {school or 'your school'} is confirmed."
+    )
+    html_opener = (
+        f"A Kontaa licence has been issued for {html_escape(school or 'your school')}."
+        if context == "issued"
+        else f"Your payment for {html_escape(school or 'your school')} is confirmed."
+    )
+    if plural:
+        intro = (
+            f"{opener} Give each computer its own code below, then enter it in "
+            "Kontaa under Settings → Licence. Each code works once."
+        )
+        html_intro = (
+            f"{html_opener} Give each computer its own code below, then enter it in "
+            "Kontaa under Settings → Licence. Each code works once."
+        )
+    else:
+        intro = (
+            f"{opener} Enter the code below in Kontaa under Settings → Licence. "
+            "It works once."
+        )
+        html_intro = (
+            f"{html_opener} Enter the code below in Kontaa under Settings → Licence. "
+            "It works once."
+        )
+
+    if plural:
+        rows = "".join(
+            f"""
+                  <tr>
+                    <td style="padding:10px 12px;border-bottom:1px solid #e4edda;
+                               font-size:13px;color:#7b8a70;">{html_escape(label)}</td>
+                    <td align="right" style="padding:10px 12px;border-bottom:1px solid #e4edda;
+                               font-family:'Courier New',Courier,monospace;
+                               font-size:20px;font-weight:700;letter-spacing:5px;
+                               color:#2f4f0a;">{html_escape(code)}</td>
+                  </tr>"""
+            for label, code in zip(computer_label, clean_codes)
+        )
+        codes_html = f"""
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                       style="margin:24px 0 10px;background:#f7fbf1;
+                              border:1px solid #d9e8c2;border-radius:12px;">
+                  {rows}
+                </table>"""
+    else:
+        code = clean_codes[0] if clean_codes else ""
+        codes_html = f"""
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                       style="margin:26px 0;">
+                  <tr>
+                    <td align="center"
+                        style="background:#f7fbf1;border:1px solid #d9e8c2;
+                               border-radius:12px;padding:22px 12px;">
+                      <div style="font-family:'Courier New',Courier,monospace;
+                                  font-size:34px;font-weight:700;letter-spacing:9px;
+                                  color:#2f4f0a;">{html_escape(code)}</div>
+                      <div style="font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+                                  font-size:12px;color:#7b8a70;padding-top:10px;">
+                        Single-use activation code
+                      </div>
+                    </td>
+                  </tr>
+                </table>"""
+
+    details = ""
+    if plan.strip() or expires_on.strip():
+        detail_rows = []
+        if plan.strip():
+            detail_rows.append(("Plan", plan.strip()))
+        if expires_on.strip():
+            detail_rows.append(("Valid until", expires_on.strip()))
+        detail_html = "".join(
+            f"""
+                  <tr>
+                    <td style="padding:8px 0;font-size:13px;color:#7b8a70;">{html_escape(label)}</td>
+                    <td align="right" style="padding:8px 0;font-size:14px;
+                               color:#22301a;">{html_escape(value)}</td>
+                  </tr>"""
+            for label, value in detail_rows
+        )
+        details = f"""
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                       style="margin:8px 0 20px;">
+                  {detail_html}
+                </table>"""
+
+    html = _render_shell(
+        subject=subject,
+        heading=heading,
+        greeting_html=html_greeting,
+        intro_html=html_intro,
+        content_html=codes_html + details,
+        footer_note=(
+            "Keep this email. The codes are shown once; a lost code has to be "
+            "reissued from the licensing server."
+            if plural
+            else "Keep this email. The code is shown once; a lost code has to "
+            "be reissued from the licensing server."
+        ),
+    )
+
+    text_codes = (
+        "\n".join(
+            f"{label}: {code}" for label, code in zip(computer_label, clean_codes)
+        )
+        if plural
+        else f"Code: {clean_codes[0] if clean_codes else ''}"
+    )
+    text_details = ""
+    if plan.strip():
+        text_details += f"\nPlan: {plan.strip()}"
+    if expires_on.strip():
+        text_details += f"\nValid until: {expires_on.strip()}"
+    text_note = (
+        "Keep this email. The codes are shown once; a lost code has to be "
+        "reissued from the licensing server."
+        if plural
+        else "Keep this email. The code is shown once; a lost code has to be "
+        "reissued from the licensing server."
+    )
+    text = f"""{heading}
+
+{greeting}
+
+{intro}
+
+{text_codes}
+{text_details}
+
+{text_note}
+
+For your security, never forward this code. Kontaa staff will never ask for it
+outside the app.
+
+Kontaa - Rwanda Schools Stock Management
+"""
+
+    return subject, html, text
+
+
+def send_licence_email(
+    *,
+    email: str,
+    school_name: str,
+    codes: list[str],
+    plan: str = "",
+    expires_on: str = "",
+    recipient_name: str = "",
+    context: str = "payment",
+) -> str:
+    """Emails the activation code(s) a school has just been issued.
+
+    Never raises: a payment or an admin issue must complete even when the mail
+    relay is down. Returns the channel used (`email`, `console`, or `skipped`).
+    """
+    address = (email or "").strip().lower()
+    clean_codes = [code.strip() for code in codes if code and code.strip()]
+    if not address or not clean_codes:
+        return "skipped"
+    if not smtp_configured():
+        logger.warning(
+            "SMTP is not configured; licence codes for %s are %s",
+            address,
+            ", ".join(clean_codes),
+        )
+        return "console"
+
+    subject, html, text = render_licence_email(
+        school_name=school_name,
+        codes=clean_codes,
+        plan=plan,
+        expires_on=expires_on,
+        recipient_name=recipient_name,
+        context=context,
+    )
+    if _deliver(
+        email=address,
+        subject=subject,
+        html=html,
+        text=text,
+        kind="licence",
+    ):
+        logger.info("Sent licence codes to %s", address)
+        return "email"
+    logger.warning(
+        "Licence codes for %s are %s", address, ", ".join(clean_codes)
+    )
+    return "console"
 
 
 def send_otp_code(
@@ -254,46 +546,14 @@ def send_otp_code(
         recipient_name=recipient_name,
     )
 
-    message = MIMEMultipart("related")
-    message["Subject"] = subject
-    message["From"] = settings.smtp_from
-    message["To"] = email
-
-    alternative = MIMEMultipart("alternative")
-    alternative.attach(MIMEText(text, "plain"))
-    alternative.attach(MIMEText(html, "html"))
-    message.attach(alternative)
-
-    # The logo travels with the message, so it renders even when the school
-    # server is not reachable from the recipient's mail client.
-    try:
-        with LOGO_PATH.open("rb") as handle:
-            logo = MIMEImage(handle.read(), _subtype="png")
-        logo.add_header("Content-ID", f"<{LOGO_CID}>")
-        logo.add_header("Content-Disposition", "inline", filename="kontaa-logo.png")
-        message.attach(logo)
-    except OSError as error:
-        logger.warning("Could not attach the Kontaa logo: %s", error)
-
-    try:
-        with smtplib.SMTP(
-            settings.smtp_host,
-            settings.smtp_port,
-            timeout=settings.smtp_timeout_seconds,
-        ) as client:
-            if settings.smtp_starttls:
-                client.starttls()
-            if settings.smtp_username:
-                client.login(settings.smtp_username, settings.smtp_password)
-            client.send_message(message)
+    if _deliver(
+        email=email,
+        subject=subject,
+        html=html,
+        text=text,
+        kind=f"{purpose} code",
+    ):
         logger.info("Sent a %s code to %s", purpose, email)
         return "email"
-    except Exception as error:  # noqa: BLE001 - delivery must never break login
-        logger.error(
-            "Could not send the %s email to %s (%s); falling back to the log",
-            purpose,
-            email,
-            error,
-        )
-        logger.warning("Code for %s is %s (valid %ss)", email, code, ttl_seconds)
-        return "console"
+    logger.warning("Code for %s is %s (valid %ss)", email, code, ttl_seconds)
+    return "console"

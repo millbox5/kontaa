@@ -28,12 +28,13 @@ export function IssueForm({
   schools,
   server = false,
 }: {
-  schools: { code: string; name: string }[];
+  schools: { code: string; name: string; email?: string }[];
   server?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
   const [result, setResult] = useState<IssueResponse | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -49,6 +50,7 @@ export function IssueForm({
           plan: String(form.get("plan") ?? "standard"),
           seats: Number(form.get("seats") ?? 0),
           duration: String(form.get("duration") ?? "1y"),
+          email: String(form.get("email") ?? ""),
           issuedTo: String(form.get("issuedTo") ?? ""),
           notes: String(form.get("notes") ?? ""),
           machineId: String(form.get("machineId") ?? ""),
@@ -76,7 +78,19 @@ export function IssueForm({
         hint="Exactly as it is in the app, for example GH-9558."
         error={error || undefined}
       >
-        <Input name="schoolCode" list="school-codes" required autoFocus spellCheck={false} />
+        <Input
+          name="schoolCode"
+          list="school-codes"
+          required
+          autoFocus
+          spellCheck={false}
+          onChange={(event) => {
+            const match = schools.find(
+              (school) => school.code === event.target.value,
+            );
+            setEmail(match?.email ?? "");
+          }}
+        />
       </Field>
       <Field label="School name" hint="Shown on the licence; defaults to the code.">
         <Input name="schoolName" placeholder="Optional" />
@@ -88,6 +102,24 @@ export function IssueForm({
           </option>
         ))}
       </datalist>
+
+      {server ? (
+        <div className="sm:col-span-2">
+          <Field
+            label="Email the codes to"
+            hint="Optional, and filled from the school record. Leave blank to send the codes yourself."
+          >
+            <Input
+              name="email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="bursar@school.rw"
+              spellCheck={false}
+            />
+          </Field>
+        </div>
+      ) : null}
 
       <Field label="Plan">
         <Select name="plan" defaultValue="standard">

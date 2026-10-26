@@ -265,6 +265,7 @@ class PaymentApi {
     required String schoolCode,
     required String schoolName,
     required String phone,
+    String email = '',
     required int months,
     String? couponCode,
     String? planCode,
@@ -280,6 +281,7 @@ class PaymentApi {
         'schoolCode': schoolCode,
         'schoolName': schoolName,
         'phone': phone,
+        if (email.trim().isNotEmpty) 'email': email.trim(),
         'months': months,
         if (couponCode != null && couponCode.trim().isNotEmpty)
           'couponCode': couponCode.trim(),
@@ -295,14 +297,21 @@ class PaymentApi {
     ),
   );
 
-  Future<PaymentStatus> status(String paymentId, String pollToken) async =>
-      PaymentStatus.fromJson(
-        await _call(
-          () => client.postJson('/api/v1/payments/$paymentId/status', {
-            'pollToken': pollToken,
-          }),
-        ),
-      );
+  Future<PaymentStatus> status(
+    String paymentId,
+    String pollToken, {
+    String installId = '',
+    String deviceFingerprint = '',
+  }) async => PaymentStatus.fromJson(
+    await _call(
+      () => client.postJson('/api/v1/payments/$paymentId/status', {
+        'pollToken': pollToken,
+        if (installId.isNotEmpty) 'installId': installId,
+        if (deviceFingerprint.isNotEmpty)
+          'deviceFingerprint': deviceFingerprint,
+      }),
+    ),
+  );
 
   /// The activation code of a licence this computer paid for but has not
   /// activated yet (for example when the app stopped waiting before the

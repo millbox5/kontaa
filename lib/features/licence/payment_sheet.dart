@@ -54,7 +54,16 @@ Future<String?> resumePendingPayment(WidgetRef ref) async {
       final id = saved['id']?.toString() ?? '';
       final token = saved['pollToken']?.toString() ?? '';
       if (id.isNotEmpty && token.isNotEmpty) {
-        final status = await ref.read(paymentApiProvider).status(id, token);
+        final data = await ref.read(appDataProvider.future);
+        final identity = await data.school.installIdentity();
+        final status = await ref
+            .read(paymentApiProvider)
+            .status(
+              id,
+              token,
+              installId: identity.installId,
+              deviceFingerprint: identity.machineId,
+            );
         if (status.isPaid) return await _applyPaid(ref, status);
       }
     }
@@ -172,6 +181,8 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
   PaymentStatus? _payment;
   Timer? _poll;
   DateTime? _startedAt;
+  String _installId = '';
+  String _fingerprint = '';
 
   static const _pollEvery = Duration(seconds: 4);
   static const _giveUpAfter = Duration(minutes: 10);
@@ -304,6 +315,8 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
       final data = await ref.read(appDataProvider.future);
       final school = await data.school.current();
       final identity = await data.school.installIdentity();
+      _installId = identity.installId;
+      _fingerprint = identity.machineId;
       final service = await ref.read(licenceServiceProvider.future);
       if (school == null || school.code.isEmpty) {
         throw const PaymentException(
@@ -314,6 +327,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
         schoolCode: school.code,
         schoolName: school.name,
         phone: _phone.text.trim(),
+        email: school.email,
         months: _months,
         couponCode: _appliedCoupon,
         planCode: plan.code,
@@ -356,7 +370,12 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
     final token = payment?.pollToken;
     if (payment == null || token == null || !mounted) return;
     try {
-      final status = await _api.status(payment.paymentId, token);
+      final status = await _api.status(
+        payment.paymentId,
+        token,
+        installId: _installId,
+        deviceFingerprint: _fingerprint,
+      );
       if (!mounted) return;
       await _handle(
         PaymentStatus.fromJson({

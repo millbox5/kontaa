@@ -349,23 +349,102 @@ class LicenceService:
             return {"licence": self._licence_json(conn, updated), "newCodes": new_codes}
 
     def code_for_device(
-        self, conn: Any, licence_id: str, fingerprint: str, *, actor: str
+        self,
+        conn: Any,
+        licence_id: str,
+        fingerprint: str,
+        *,
+        actor: str,
+        install_id: str = "",
+        had_session: object = None,
     ) -> str | None:
-        """A fresh activation code for a computer that has no seat on the
-        licence yet, taken from an unused seat. None when the computer already
-        holds a seat, or every seat is in use."""
+        """A fresh activation code for a paying computer, or None.
+
+        None means the computer still holds its seat and already has the
+        licence locally. A reinstall (same hardware, new install id) or a
+        payment made after the local licence was removed has no valid session,
+        so its old binding is released and the same seat gets a new code.
+        """
+        # MySQL hands a TINYINT back as an int, not a Python bool.
+        held: bool | None = None
+        if had_session is not None:
+            held = bool(int(had_session))
+        device = None
         if fingerprint:
-            device = self.store.find_device_by_fingerprint(conn, licence_id, fingerprint)
-            if device and device["status"] == "active":
-                return None
+            device = self.store.find_device_by_fingerprint(
+                conn, licence_id, fingerprint
+            )
+        if device:
+            if device["status"] == "active":
+                same_install = bool(install_id) and (
+                    (device.get("install_id") or "") == install_id
+                )
+                # had_session is NULL for payments recorded before this was
+                # stored; those keep the old, conservative behaviour unless the
+                # install id proves the app was reinstalled.
+                still_holds = held is not False and (same_install or not install_id)
+                if still_holds:
+                    return None
+                self.store.revoke_sessions_for_device(conn, device["id"])
+                self.store.revoke_device(
+                    conn,
+                    device["id"],
+                    reason="Reactivated by a paid computer",
+                )
+            else:
+                # Deactivated on this machine: its seat was freed, so reuse it
+                # instead of leaving the licence short of a computer.
+                self.store.revoke_sessions_for_device(conn, device["id"])
+            codes = self.store.list_codes(conn, licence_id)
+            seat = next(
+                (c for c in codes if c["id"] == device.get("seat_id")),
+                None,
+            )
+            # Only reuse this machine's old seat if it was not already given
+            # to a different computer in the meantime.
+            if seat is not None and not any(
+                c["seat_no"] == seat["seat_no"]
+                and c["id"] != seat["id"]
+                and c["status"] in ("active", "used")
+                for c in codes
+            ):
+                return self._reissue_seat(
+                    conn,
+                    licence_id,
+                    seat,
+                    actor=actor,
+                    detail="reinstalled or deactivated computer",
+                )
         free = [
             c
             for c in self.store.list_codes(conn, licence_id)
             if c["status"] == "active" and not c["device_id"]
         ]
-        if not free:
-            return None
-        seat = min(free, key=lambda c: int(c["seat_no"]))
+        if free:
+            seat = min(free, key=lambda c: int(c["seat_no"]))
+            return self._reissue_seat(
+                conn, licence_id, seat, actor=actor, detail="paying computer"
+            )
+        freed = self.store.revoked_device_code(conn, licence_id)
+        if freed:
+            return self._reissue_seat(
+                conn,
+                licence_id,
+                freed,
+                actor=actor,
+                detail="paying computer on a freed seat",
+            )
+        return None
+
+    def _reissue_seat(
+        self,
+        conn: Any,
+        licence_id: str,
+        seat: dict[str, Any],
+        *,
+        actor: str,
+        detail: str,
+    ) -> str:
         self.store.revoke_code(conn, seat["id"])
         plain = unique_codes(1, existing=self._existing_code_hashes(conn))[0]
         self.store.insert_codes(
@@ -379,7 +458,7 @@ class LicenceService:
             event="code_reissued",
             licence_id=licence_id,
             actor=actor,
-            detail=f"seat {seat['seat_no']} for a paying computer",
+            detail=f"seat {seat['seat_no']} for a {detail}",
         )
         return plain
 

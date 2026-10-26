@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import hmac
+import logging
+from datetime import datetime
 from functools import lru_cache
 
 from fastapi import APIRouter, Header, HTTPException, Request
 
 from app.backend import validate_licence
+from app.licence_registry import PLAN_LABELS
 from app.licensing import errors as E
 from app.licensing.errors import LicenceFailure
 from app.licensing.service import LicenceService
@@ -24,7 +27,10 @@ from app.models.wire import (
     WpLicenceValidateBody,
     WpLicenceValidateResponse,
 )
+from app.services import email_sender
 from app.settings import settings
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["licence"])
 
@@ -39,6 +45,17 @@ def _ip(request: Request) -> str:
     if forwarded:
         return forwarded.split(",", 1)[0].strip()
     return request.client.host if request.client else ""
+
+
+def _friendly_date(value: object) -> str:
+    try:
+        return (
+            datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            .strftime("%d %B %Y")
+            .lstrip("0")
+        )
+    except (TypeError, ValueError):
+        return str(value or "")
 
 
 def _admin(
@@ -149,6 +166,19 @@ def admin_issue(
         )
     except LicenceFailure as exc:
         raise _admin_failure(exc) from exc
+
+    if body.email.strip() and result.get("codes"):
+        try:
+            email_sender.send_licence_email(
+                email=body.email,
+                school_name=result["licence"].get("schoolName") or body.schoolName,
+                codes=[item["code"] for item in result["codes"]],
+                plan=PLAN_LABELS.get(body.plan, body.plan.title()),
+                expires_on=_friendly_date(result["licence"].get("expiresAt")),
+                context="issued",
+            )
+        except Exception:  # noqa: BLE001 - issuing succeeded; mail is best-effort
+            log.exception("Could not email licence codes to %s", body.email)
     return WpLicenceIssueResponse(**result)
 
 
