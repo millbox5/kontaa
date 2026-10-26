@@ -41,6 +41,25 @@ signing keys, code pepper and heartbeat policy.
 Wherever the Dart code already parses a JSON shape, this backend mirrors it
 exactly so the two ends keep working together without a coordinated release.
 
+## App updates
+
+The app checks `/api/v1/app/update` when it starts and every six hours,
+downloads a newer build in the background, checks its SHA-256 and installs it:
+on Windows and Linux it closes, copies the new files over itself and reopens;
+on Android it opens the system installer. Schools can turn this off in
+Settings → Updates.
+
+Publish a build by copying it into the releases volume with this exact name:
+
+| Platform | File |
+| --- | --- |
+| Windows | `rssms-<version>-windows.zip` (the CI `kontaa-windows-x64.zip`) |
+| Linux | `rssms-<version>-linux.tar.gz` (the CI `kontaa-linux-x64.tar.gz`) |
+| Android | `rssms-<version>-android.apk` (the CI `kontaa-android.apk`) |
+
+`<version>` is the release, e.g. `1.5.0`. Only a version higher than the
+installed one is offered.
+
 ## Licence payments (InTouchPay)
 
 Schools buy or renew their licence in the app with MTN MoMo or Airtel Money.

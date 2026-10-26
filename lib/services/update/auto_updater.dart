@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:crypto/crypto.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
@@ -467,6 +468,15 @@ class AutoUpdater {
 
   /// Single-quoted PowerShell literal.
   static String _ps(String value) => "'${value.replaceAll("'", "''")}'";
+
+  /// The Linux helper script, exposed so a test can run it for real.
+  @visibleForTesting
+  static String linuxScriptForTest({
+    required String src,
+    required String dst,
+    required String exe,
+    required String log,
+  }) => _linuxScript(src: src, dst: dst, exe: exe, log: log);
 
   static String _linuxScript({
     required String src,
