@@ -10,18 +10,17 @@
   Tailwind names they use (bg-canvas, bg-surface, border-line, text-ink,
   bg-primary...), so a theme is this file and nothing else.
 
-  Fonts: Gellix for the interface, JetBrains Mono for codes and values. WOFF2
-  files live in public/fonts (up to 256 KiB each). JetBrains Mono ships with
-  the panel (SIL OFL). Gellix is licensed: drop Gellix-Regular/Medium/Bold
-  .woff2 into public/fonts and it is used; until then Inter or the platform
-  UI font stands in.
+  Fonts: Gilroy for the interface (the same family the app uses), JetBrains
+  Mono for codes and values. The Gilroy files ship in public/fonts. Gellix is
+  licensed and not bundled: it is used only when it is already installed on
+  the machine, so the panel never requests a font file that is not there.
 */
 
 @import "tailwindcss";
 
 @font-face {
   font-family: "Gellix";
-  src: local("Gellix"), local("Gellix-Regular"), url("/fonts/Gellix-Regular.woff2") format("woff2");
+  src: local("Gellix"), local("Gellix-Regular");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -29,7 +28,7 @@
 
 @font-face {
   font-family: "Gellix";
-  src: local("Gellix Medium"), local("Gellix-Medium"), url("/fonts/Gellix-Medium.woff2") format("woff2");
+  src: local("Gellix Medium"), local("Gellix-Medium");
   font-weight: 500 600;
   font-style: normal;
   font-display: swap;
@@ -37,8 +36,24 @@
 
 @font-face {
   font-family: "Gellix";
-  src: local("Gellix Bold"), local("Gellix-Bold"), url("/fonts/Gellix-Bold.woff2") format("woff2");
+  src: local("Gellix Bold"), local("Gellix-Bold");
   font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Gilroy";
+  src: url("/fonts/Gilroy-Light.otf") format("opentype");
+  font-weight: 300 599;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Gilroy";
+  src: url("/fonts/Gilroy-ExtraBold.otf") format("opentype");
+  font-weight: 600 900;
   font-style: normal;
   font-display: swap;
 }
@@ -119,7 +134,7 @@
   --th-glow: 0 0 0 1px rgba(197, 247, 79, 0.25);
 
   /* Scales */
-  --th-font-ui: "Gellix", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+  --th-font-ui: "Gellix", "Gilroy", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     Arial, sans-serif;
   --th-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --th-font-size-ui: 13px;
