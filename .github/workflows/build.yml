@@ -294,10 +294,22 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # Copies named the way the licence server's auto-update expects
+      # (rssms-<version>-<platform>.<ext>), ready to drop into its releases
+      # folder.
+      - name: Update-server copies
+        run: |
+          cd dist
+          version="${GITHUB_REF_NAME#v}"
+          cp kontaa-windows-x64.zip "rssms-${version}-windows.zip"
+          cp kontaa-linux-x64.tar.gz "rssms-${version}-linux.tar.gz"
+          cp kontaa-android.apk "rssms-${version}-android.apk"
+          ls -la
+
       - name: Checksums
         run: |
           cd dist
-          sha256sum kontaa-* > checksums.txt
+          sha256sum kontaa-* rssms-* > checksums.txt
           cat checksums.txt
 
       - name: Publish
@@ -316,6 +328,7 @@ jobs:
             | `kontaa-windows-x64.zip` | Windows x64 | Extract and run `rssms.exe` |
             | `kontaa-android.apk` | Android | Install directly on a phone |
             | `kontaa-android.aab` | Android | Upload to Google Play |
+            | `rssms-<version>-*` | All | Same builds, named for the licence server's auto-update: copy into its releases folder |
 
             Verify a download with `sha256sum -c checksums.txt`.
 
