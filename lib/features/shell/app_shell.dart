@@ -242,8 +242,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     // A destination the current role cannot open falls back to the dashboard,
     // so signing out and back in as someone else never strands the sidebar.
     var destination = ref.watch(shellDestinationProvider);
-    if (!session.isSignedIn || !session.can(destination.permission)) {
+    if (!session.isSignedIn) {
       destination = ShellDestination.dashboard;
+    } else if (!destination.allowedFor(session.can)) {
+      destination = ShellDestination.firstAllowed(session.can);
     }
 
     return Scaffold(
@@ -735,7 +737,8 @@ class AppShellAppBar extends ConsumerWidget implements PreferredSizeWidget {
       ),
       actions: [
         if (isSignedIn) ...[
-          const SizedBox(width: 16),
+          const NotificationBell(),
+          const SizedBox(width: 8),
           _UserPill(
             displayName: user?.fullName ?? 'Not signed in',
             initials: user?.initials ?? '?',
@@ -869,7 +872,7 @@ class AppShellDrawer extends ConsumerWidget {
 
     final items = [
       for (final destination in ShellDestination.values)
-        if (session.can(destination.permission)) destination,
+        if (destination.allowedFor(session.can)) destination,
     ];
 
     return Drawer(

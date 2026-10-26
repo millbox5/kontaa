@@ -48,4 +48,64 @@ void main() {
     expect(find.textContaining('issued 4'), findsOneWidget);
     expect(find.textContaining('Blue covers'), findsOneWidget);
   });
+
+  testWidgets('the approval chain shows who signed and who is waiting', (
+    tester,
+  ) async {
+    const row = <String, Object?>{
+      'id': 'req_2',
+      'code': 'REQ-2026-AB12-0002',
+      'status': 'submitted',
+      'department': 'Science',
+      'requester_name': 'Alice Mukamana',
+      'requested_at': '2026-04-01T10:00:00Z',
+    };
+    const approvals = <Map<String, Object?>>[
+      {
+        'approver_id': 'u_a',
+        'approver_name': 'Approver A',
+        'decision': 'approved',
+        'decided_at': '2026-04-01T11:00:00Z',
+        'superseded': 0,
+        'sync_state': 'pending',
+      },
+      {
+        'approver_id': 'u_b',
+        'approver_name': 'Approver B',
+        'decision': 'rejected',
+        'comment': 'Too many',
+        'decided_at': '2026-04-01T12:00:00Z',
+        'superseded': 0,
+        'sync_state': 'synced',
+      },
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RequisitionDetailSheet(
+            row: row,
+            lines: const [],
+            approverIds: const ['u_a', 'u_b', 'u_c'],
+            approverNames: const {
+              'u_a': 'Approver A',
+              'u_b': 'Approver B',
+              'u_c': 'Approver C',
+            },
+            approvals: approvals,
+            actions: [
+              FilledButton(onPressed: () {}, child: const Text('Approve')),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Pending approval'), findsOneWidget);
+    expect(find.textContaining('Approved'), findsWidgets);
+    expect(find.textContaining('not synced yet'), findsOneWidget);
+    expect(find.textContaining('Too many'), findsOneWidget);
+    expect(find.textContaining('Waiting'), findsOneWidget);
+    expect(find.text('Approve'), findsOneWidget);
+  });
 }

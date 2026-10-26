@@ -11,6 +11,8 @@ import 'package:kontaa/features/common/illustration.dart';
 import 'package:kontaa/features/common/loaders.dart';
 import 'package:kontaa/features/common/skeleton.dart';
 import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/domain/models/department.dart';
+import 'package:kontaa/features/departments/department_manager.dart';
 import 'package:kontaa/features/inventory/default_categories.dart';
 import 'package:kontaa/features/inventory/import/import_page.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
@@ -78,12 +80,15 @@ class InventoryScreen extends ConsumerWidget {
     final snapshot = ref.watch(inventoryProvider);
     final session = ref.watch(sessionProvider);
     final canAdd =
-        session.can('inventory.create') || session.can('inventory.edit');
+        session.can('inventory.create') ||
+        session.can('inventory.edit') ||
+        session.can('departments.manage');
 
     return Column(
       children: [
         _Toolbar(
           canCreate: session.can('inventory.create'),
+          canManageDepartments: session.can('departments.manage'),
           onAdd: canAdd
               ? (choice) => switch (choice) {
                   _AddChoice.item => _addItem(
@@ -93,6 +98,7 @@ class InventoryScreen extends ConsumerWidget {
                   ),
                   _AddChoice.importItems => _importItems(context, ref),
                   _AddChoice.category => _manageCategories(context, ref),
+                  _AddChoice.department => openDepartmentManager(context),
                 }
               : null,
         ),
@@ -110,9 +116,14 @@ class InventoryScreen extends ConsumerWidget {
 }
 
 class _Toolbar extends ConsumerStatefulWidget {
-  const _Toolbar({required this.canCreate, required this.onAdd});
+  const _Toolbar({
+    required this.canCreate,
+    required this.onAdd,
+    this.canManageDepartments = false,
+  });
 
   final bool canCreate;
+  final bool canManageDepartments;
   final ValueChanged<_AddChoice>? onAdd;
 
   @override
@@ -202,6 +213,17 @@ class _ToolbarState extends ConsumerState<_Toolbar> {
                   ],
                 ),
               ),
+              if (widget.canManageDepartments)
+                const PopupMenuItem(
+                  value: _AddChoice.department,
+                  child: Row(
+                    children: [
+                      Icon(LucideIcons.building2, size: 18),
+                      SizedBox(width: 12),
+                      Text('Departments & approvers'),
+                    ],
+                  ),
+                ),
             ],
           ),
         ],
@@ -210,7 +232,7 @@ class _ToolbarState extends ConsumerState<_Toolbar> {
   }
 }
 
-enum _AddChoice { item, importItems, category }
+enum _AddChoice { item, importItems, category, department }
 
 class _RegisterBody extends ConsumerWidget {
   const _RegisterBody({required this.data, required this.session});
@@ -725,6 +747,10 @@ Future<void> _addItem(
     return;
   }
   final suppliers = snapshot?.suppliers ?? const <Supplier>[];
+  final departments = await (await ref.read(
+    appDataProvider.future,
+  )).departments.active();
+  if (!context.mounted) return;
 
   final ctx = context;
   final draft = await showModalBottomSheet<_ItemDraft>(
@@ -732,8 +758,11 @@ Future<void> _addItem(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (context) =>
-        _ItemFormSheet(categories: categories, suppliers: suppliers),
+    builder: (context) => _ItemFormSheet(
+      categories: categories,
+      suppliers: suppliers,
+      departments: departments,
+    ),
   );
   if (draft == null || !ctx.mounted) return;
 
@@ -746,6 +775,7 @@ Future<void> _addItem(
         code: await data.items.nextCode(),
         name: draft.name,
         categoryId: draft.categoryId,
+        departmentId: draft.departmentId,
         unit: draft.unit,
         barcode: draft.barcode.isEmpty ? null : draft.barcode,
         supplierId: draft.supplierId,
@@ -771,6 +801,7 @@ Future<void> _editItem(BuildContext context, WidgetRef ref, Item item) async {
   final data = await ref.read(appDataProvider.future);
   final categories = await data.categories.active();
   final suppliers = await data.suppliers.active();
+  final departments = await data.departments.active();
   if (!context.mounted) return;
 
   final draft = await showModalBottomSheet<_ItemDraft>(
@@ -781,6 +812,7 @@ Future<void> _editItem(BuildContext context, WidgetRef ref, Item item) async {
     builder: (context) => _ItemFormSheet(
       categories: categories,
       suppliers: suppliers,
+      departments: departments,
       item: item,
     ),
   );
@@ -793,6 +825,7 @@ Future<void> _editItem(BuildContext context, WidgetRef ref, Item item) async {
         code: item.code,
         name: draft.name,
         categoryId: draft.categoryId,
+        departmentId: draft.departmentId,
         unit: draft.unit,
         barcode: draft.barcode.isEmpty ? null : draft.barcode,
         supplierId: draft.supplierId,
@@ -1132,10 +1165,14 @@ class _ItemDraft {
     required this.reorderQuantity,
     required this.unitCost,
     required this.description,
+    this.departmentId,
   });
 
   final String name;
   final String categoryId;
+
+  /// The department whose approvers sign requests for this item.
+  final String? departmentId;
   final ItemUnit unit;
   final String? supplierId;
   final String barcode;
@@ -1149,11 +1186,13 @@ class _ItemFormSheet extends StatefulWidget {
   const _ItemFormSheet({
     required this.categories,
     this.suppliers = const [],
+    this.departments = const [],
     this.item,
   });
 
   final List<Category> categories;
   final List<Supplier> suppliers;
+  final List<Department> departments;
   final Item? item;
 
   @override
@@ -1178,7 +1217,15 @@ class _ItemFormSheetState extends State<_ItemFormSheet> {
   late String _categoryId = _initialCategory();
   late ItemUnit _unit = widget.item?.unit ?? ItemUnit.piece;
   late String? _supplierId = _initialSupplier();
+  late String? _departmentId = _initialDepartment();
   String? _error;
+
+  /// Drops a department that no longer exists, so the dropdown stays valid.
+  String? _initialDepartment() {
+    final preferred = widget.item?.departmentId;
+    if (preferred == null) return null;
+    return widget.departments.any((d) => d.id == preferred) ? preferred : null;
+  }
 
   bool get _isEdit => widget.item != null;
 
@@ -1226,6 +1273,7 @@ class _ItemFormSheetState extends State<_ItemFormSheet> {
       _ItemDraft(
         name: name,
         categoryId: _categoryId,
+        departmentId: _departmentId,
         unit: _unit,
         barcode: _barcode.text.trim(),
         supplierId: _supplierId,
@@ -1287,6 +1335,30 @@ class _ItemFormSheetState extends State<_ItemFormSheet> {
                     ],
                     onChanged: (value) =>
                         setState(() => _categoryId = value ?? _categoryId),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    initialValue: _departmentId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Department',
+                      helperText: widget.departments.isEmpty
+                          ? 'Add departments under + → Departments & approvers'
+                          : 'Its approvers sign requests for this item',
+                      prefixIcon: const Icon(LucideIcons.building2, size: 18),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('No department'),
+                      ),
+                      for (final department in widget.departments)
+                        DropdownMenuItem<String?>(
+                          value: department.id,
+                          child: Text(department.name),
+                        ),
+                    ],
+                    onChanged: (value) => setState(() => _departmentId = value),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String?>(

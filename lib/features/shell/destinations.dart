@@ -20,7 +20,11 @@ enum ShellDestination {
   inventory('Inventory', LucideIcons.box, 'inventory.view'),
   movements('Stock movements', LucideIcons.arrowLeftRight, 'stock.view'),
   suppliers('Suppliers', LucideIcons.store, 'suppliers.view'),
-  requisitions('Requisitions', LucideIcons.fileText, 'requisitions.view'),
+  requisitions('Requisitions', LucideIcons.fileText, 'requisitions.view', [
+    'requisitions.create',
+    'requisitions.approve',
+    'requisitions.fulfil',
+  ]),
   reports('Reports', LucideIcons.chartBar, 'reports.view'),
   files('Files', LucideIcons.folderOpen, 'dashboard.view'),
   users('Users & roles', LucideIcons.users, 'users.view'),
@@ -29,11 +33,32 @@ enum ShellDestination {
   audit('Audit trail', LucideIcons.shield, 'audit.view'),
   sync('Sync health', LucideIcons.cloud, 'sync.view');
 
-  const ShellDestination(this.label, this.icon, this.permission);
+  const ShellDestination(
+    this.label,
+    this.icon,
+    this.permission, [
+    this.alsoAllowedBy = const [],
+  ]);
 
   final String label;
   final IconData icon;
   final String permission;
+
+  /// Other permissions that also open this screen. Normal Staff cannot view
+  /// every requisition, but must reach the screen to raise their own.
+  final List<String> alsoAllowedBy;
+
+  /// Whether a user with [can] may open this destination.
+  bool allowedFor(bool Function(String code) can) =>
+      can(permission) || alsoAllowedBy.any(can);
+
+  /// The first destination the user may open, for people (such as Normal
+  /// Staff) who cannot see the dashboard.
+  static ShellDestination firstAllowed(bool Function(String code) can) =>
+      values.firstWhere(
+        (d) => d.allowedFor(can),
+        orElse: () => ShellDestination.dashboard,
+      );
 
   /// Destinations that read and write stock, as opposed to administration.
   bool get isOperations => switch (this) {

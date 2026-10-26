@@ -115,6 +115,73 @@ class RequisitionDao extends BaseDao<Requisition> {
       ''', args);
   }
 
+  /// Rows for one tab of the requisitions board.
+  ///
+  /// * [waitingOn]: submitted requests this user must still sign (as an
+  ///   assigned approver, or any old-style request when [legacyApprover]).
+  /// * [readyOnly]: approved requests with something left to issue.
+  /// * [requestedBy]: one person's own requests.
+  ///
+  /// Each row carries the approval progress so the list can show "1 of 2".
+  Future<List<Map<String, Object?>>> board({
+    String? waitingOn,
+    bool legacyApprover = false,
+    bool readyOnly = false,
+    String? requestedBy,
+    String? search,
+    int limit = 1000,
+  }) {
+    final clauses = <String>['r.deleted_at IS NULL'];
+    final args = <Object?>[];
+    if (waitingOn != null) {
+      clauses.add(
+        "r.status = 'submitted' AND ("
+        "(r.approver_ids LIKE ? AND NOT EXISTS (SELECT 1 FROM "
+        'requisition_approvals a WHERE a.requisition_id = r.id AND '
+        'a.approver_id = ? AND a.deleted_at IS NULL))'
+        "${legacyApprover ? " OR r.approver_ids = '[]'" : ''})",
+      );
+      args
+        ..add('%"$waitingOn"%')
+        ..add(waitingOn);
+    }
+    if (readyOnly) clauses.add("r.status = 'approved'");
+    if (requestedBy != null) {
+      clauses.add('r.requested_by = ?');
+      args.add(requestedBy);
+    }
+    if (search != null && search.trim().isNotEmpty) {
+      clauses.add(
+        '(r.code LIKE ? OR r.department LIKE ? OR r.purpose LIKE ? '
+        'OR u.full_name LIKE ?)',
+      );
+      final pattern = '%${search.trim()}%';
+      args.addAll([pattern, pattern, pattern, pattern]);
+    }
+    args.add(limit);
+    return raw('''
+      SELECT
+        r.*,
+        u.full_name AS requester_name,
+        a.full_name AS approver_name,
+        (SELECT COUNT(*) FROM requisition_lines l
+           WHERE l.requisition_id = r.id AND l.deleted_at IS NULL) AS line_count,
+        (SELECT IFNULL(SUM(l.quantity_requested), 0) FROM requisition_lines l
+           WHERE l.requisition_id = r.id AND l.deleted_at IS NULL) AS total_requested,
+        (SELECT IFNULL(SUM(l.quantity_issued), 0) FROM requisition_lines l
+           WHERE l.requisition_id = r.id AND l.deleted_at IS NULL) AS total_issued,
+        (SELECT COUNT(DISTINCT ap.approver_id) FROM requisition_approvals ap
+           WHERE ap.requisition_id = r.id AND ap.deleted_at IS NULL
+             AND ap.decision = 'approved' AND ap.superseded = 0) AS approvals_given
+      FROM requisitions r
+      LEFT JOIN users u ON u.id = r.requested_by
+      LEFT JOIN users a ON a.id = r.approved_by
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY r.requested_at DESC
+      LIMIT ?
+      ''', args);
+  }
+
   Future<List<Requisition>> openForRequester(String userId) => findAll(
     where: "requested_by = ? AND status IN ('draft', 'submitted', 'approved')",
     whereArgs: [userId],
