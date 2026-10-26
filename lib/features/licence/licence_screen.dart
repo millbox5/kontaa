@@ -37,8 +37,8 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
     });
   }
 
-  Future<void> _pay() async {
-    final applied = await openPaymentSheet(context, ref);
+  Future<void> _pay({required bool renewal}) async {
+    final applied = await openPaymentSheet(context, ref, renewal: renewal);
     if (applied && mounted) ref.invalidate(licenceStateProvider);
   }
 
@@ -150,7 +150,10 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
           if (licence.payload case final LicencePayload payload)
             _DetailsCard(payload: payload),
           if (canActivate)
-            _PayCard(hasLicence: licence.payload != null, onPay: _pay),
+            _PayCard(
+              hasLicence: licence.payload != null,
+              onPay: () => _pay(renewal: licence.payload != null),
+            ),
           _ActivateCard(
             controller: _key,
             busy: _busy,

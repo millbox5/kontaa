@@ -50,6 +50,23 @@ function toDraft(plan: Plan): Draft {
 
 const money = new Intl.NumberFormat("en-RW");
 
+/** Keeps a plan code to the shape the server accepts, as it is typed. */
+function normaliseCode(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[-_]+/, "")
+    .slice(0, 32);
+}
+
+/** A whole number from a form field, or null when it is not one. */
+function whole(value: string): number | null {
+  const n = Number(value);
+  return Number.isInteger(n) ? n : null;
+}
+
 /** Every plan as a card, with one form to add a plan or edit the chosen one. */
 export function PlanEditor({ plans }: { plans: Plan[] }) {
   const router = useRouter();
@@ -78,17 +95,32 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError("");
     setSaved("");
+
+    if (draft.code.length < 2) {
+      setError("Give the plan a code of at least 2 letters, digits, - or _.");
+      return;
+    }
+    const monthlyPrice = whole(draft.monthlyPrice);
+    const seats = whole(draft.seats);
+    const maxMonths = whole(draft.maxMonths);
+    const sortOrder = whole(draft.sortOrder || "0");
+    if (monthlyPrice === null || seats === null || maxMonths === null || sortOrder === null) {
+      setError("Price, seats, months and order must be whole numbers.");
+      return;
+    }
+
+    setBusy(true);
     try {
       await api("/api/plans", {
         body: {
           ...draft,
-          monthlyPrice: Number(draft.monthlyPrice),
-          seats: Number(draft.seats),
-          maxMonths: Number(draft.maxMonths),
-          sortOrder: Number(draft.sortOrder || 0),
+          code: normaliseCode(draft.code),
+          monthlyPrice,
+          seats,
+          maxMonths,
+          sortOrder,
         },
       });
       setSaved(`${draft.name} saved. Schools see it the next time they open “Pay”.`);
@@ -173,8 +205,9 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
           <Field label="Code" hint={editing ? "Cannot change" : "e.g. lab-5"}>
             <Input
               value={draft.code}
-              onChange={(e) => set("code", e.target.value.toLowerCase())}
+              onChange={(e) => set("code", normaliseCode(e.target.value))}
               readOnly={editing !== null}
+              maxLength={32}
               required
               className="font-mono"
             />

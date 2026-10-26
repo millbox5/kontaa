@@ -6,6 +6,11 @@ class PaymentPlan {
   const PaymentPlan({
     required this.monthlyPrice,
     required this.maxMonths,
+    this.code = '',
+    this.name = '',
+    this.tier = '',
+    this.description = '',
+    this.features = const <String>[],
     this.currency = 'RWF',
     this.seats = 1,
     this.mode = 'live',
@@ -14,6 +19,11 @@ class PaymentPlan {
 
   final int monthlyPrice;
   final int maxMonths;
+  final String code;
+  final String name;
+  final String tier;
+  final String description;
+  final List<String> features;
   final String currency;
   final int seats;
 
@@ -26,17 +36,79 @@ class PaymentPlan {
   /// mode, or gateway settings missing).
   final bool ready;
 
-  factory PaymentPlan.fromJson(Map<String, Object?> json) => PaymentPlan(
-    monthlyPrice: _int(json['monthlyPrice']) ?? 60000,
-    maxMonths: _int(json['maxMonths']) ?? 12,
-    currency: json['currency']?.toString() ?? 'RWF',
-    seats: _int(json['seats']) ?? 1,
-    mode: json['mode']?.toString() ?? 'live',
-    // Older servers do not say; treat anything but test mode as ready.
-    ready: json['ready'] is bool
+  factory PaymentPlan.fromJson(Map<String, Object?> json) {
+    final features = json['features'];
+    return PaymentPlan(
+      monthlyPrice: _int(json['monthlyPrice']) ?? 60000,
+      maxMonths: _int(json['maxMonths']) ?? 12,
+      code: json['code']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      tier: json['tier']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      features: features is List
+          ? features.map((item) => item.toString()).toList(growable: false)
+          : const [],
+      currency: json['currency']?.toString() ?? 'RWF',
+      seats: _int(json['seats']) ?? 1,
+      mode: json['mode']?.toString() ?? 'live',
+      // Older servers do not say; treat anything but test mode as ready.
+      ready: json['ready'] is bool
+          ? json['ready'] as bool
+          : json['mode'] != 'mock',
+    );
+  }
+}
+
+/// Every plan a school may choose, plus the one selected by default.
+class PaymentPlans {
+  const PaymentPlans({required this.selected, required this.options});
+
+  final PaymentPlan selected;
+  final List<PaymentPlan> options;
+
+  /// The default first, then the rest in the order the server returned them.
+  List<PaymentPlan> get choices {
+    if (options.isEmpty) return [selected];
+    final ordered = <PaymentPlan>[
+      selected,
+      ...options.where((plan) => plan.code != selected.code),
+    ];
+    return ordered;
+  }
+
+  factory PaymentPlans.fromJson(Map<String, Object?> json) {
+    final mode = json['mode']?.toString() ?? 'live';
+    final ready = json['ready'] is bool
         ? json['ready'] as bool
-        : json['mode'] != 'mock',
-  );
+        : mode != 'mock';
+    final raw = json['plans'];
+    final options = <PaymentPlan>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          options.add(
+            PaymentPlan.fromJson({
+              ...item.map((key, value) => MapEntry(key.toString(), value)),
+              'mode': mode,
+              'ready': ready,
+            }),
+          );
+        }
+      }
+    }
+    final wanted = json['plan']?.toString() ?? json['code']?.toString() ?? '';
+    PaymentPlan? selected;
+    for (final plan in options) {
+      if (plan.code == wanted) {
+        selected = plan;
+        break;
+      }
+    }
+    selected ??= options.isNotEmpty
+        ? options.first
+        : PaymentPlan.fromJson({...json, 'mode': mode, 'ready': ready});
+    return PaymentPlans(selected: selected, options: options);
+  }
 }
 
 /// A priced order, before or after a coupon.
@@ -146,19 +218,23 @@ class PaymentApi {
 
   final DioClient client;
 
-  Future<PaymentPlan> plan() async =>
-      PaymentPlan.fromJson(await _call(() => client.getJson(_plan)));
+  Future<PaymentPlans> plan() async =>
+      PaymentPlans.fromJson(await _call(() => client.getJson(_plan)));
 
-  Future<PaymentQuote> quote({required int months, String? couponCode}) async =>
-      PaymentQuote.fromJson(
-        await _call(
-          () => client.postJson('/api/v1/payments/quote', {
-            'months': months,
-            if (couponCode != null && couponCode.trim().isNotEmpty)
-              'couponCode': couponCode.trim(),
-          }),
-        ),
-      );
+  Future<PaymentQuote> quote({
+    required int months,
+    String? couponCode,
+    String? planCode,
+  }) async => PaymentQuote.fromJson(
+    await _call(
+      () => client.postJson('/api/v1/payments/quote', {
+        'months': months,
+        if (couponCode != null && couponCode.trim().isNotEmpty)
+          'couponCode': couponCode.trim(),
+        if (planCode != null && planCode.isNotEmpty) 'planCode': planCode,
+      }),
+    ),
+  );
 
   Future<PaymentStatus> checkout({
     required String schoolCode,
@@ -166,6 +242,7 @@ class PaymentApi {
     required String phone,
     required int months,
     String? couponCode,
+    String? planCode,
     String? refreshToken,
     required String installId,
     required String deviceFingerprint,
@@ -181,6 +258,7 @@ class PaymentApi {
         'months': months,
         if (couponCode != null && couponCode.trim().isNotEmpty)
           'couponCode': couponCode.trim(),
+        if (planCode != null && planCode.isNotEmpty) 'planCode': planCode,
         if (refreshToken != null && refreshToken.isNotEmpty)
           'refreshToken': refreshToken,
         'installId': installId,

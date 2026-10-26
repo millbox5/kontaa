@@ -669,9 +669,13 @@ def test_plans_seed_from_settings_and_keep_one_default(plans_table):
     assert store.default().code == "pytest-pro"
     assert [p.code for p in store.list() if p.is_default] == ["pytest-pro"]
 
-    with pytest.raises(PlanError):
-        store.save({"code": "pytest-pro", "name": "Pro", "tier": "premium",
-                    "monthlyPrice": 90000, "seats": 3, "maxMonths": 24, "active": False})
+    store.save({"code": "pytest-pro", "name": "Pro", "tier": "premium",
+                "monthlyPrice": 90000, "seats": 3, "maxMonths": 24, "active": False})
+    assert store.get("pytest-pro").active is False
+    # Switching off the default promotes another active plan instead of
+    # refusing the edit.
+    assert store.default().code == first.code
+    assert [p.code for p in store.list() if p.is_default] == [first.code]
     with pytest.raises(PlanError):
         store.save({"code": "BAD CODE", "name": "x", "monthlyPrice": 1, "seats": 1, "maxMonths": 1})
     with pytest.raises(PlanError):

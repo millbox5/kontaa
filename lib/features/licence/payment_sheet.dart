@@ -21,14 +21,21 @@ const _pendingKey = 'kontaa.payment.pending';
 const _paidBeforeKey = 'kontaa.payment.started';
 
 /// Opens the mobile money checkout. Returns true once a licence was applied.
-Future<bool> openPaymentSheet(BuildContext context, WidgetRef ref) async {
+///
+/// A [renewal] extends the licence a school already has, so it keeps that
+/// licence's plan and the plan chooser is hidden.
+Future<bool> openPaymentSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  bool renewal = false,
+}) async {
   final applied = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
     isDismissible: false,
-    builder: (_) => const _PaymentSheet(),
+    builder: (_) => _PaymentSheet(renewal: renewal),
   );
   return applied ?? false;
 }
@@ -136,7 +143,9 @@ Future<String> _applyPaid(WidgetRef ref, PaymentStatus status) async {
 enum _Step { form, waiting, done }
 
 class _PaymentSheet extends ConsumerStatefulWidget {
-  const _PaymentSheet();
+  const _PaymentSheet({this.renewal = false});
+
+  final bool renewal;
 
   @override
   ConsumerState<_PaymentSheet> createState() => _PaymentSheetState();
@@ -146,6 +155,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
   final _phone = TextEditingController();
   final _coupon = TextEditingController();
 
+  PaymentPlans? _plans;
   PaymentPlan? _plan;
   PaymentQuote? _quote;
   int _months = 1;
@@ -181,10 +191,12 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
   Future<void> _load() async {
     setState(() => _busy = true);
     try {
-      final plan = await _api.plan();
-      final quote = await _api.quote(months: 1);
+      final plans = await _api.plan();
+      final plan = plans.selected;
+      final quote = await _api.quote(months: 1, planCode: plan.code);
       if (!mounted) return;
       setState(() {
+        _plans = plans;
         _plan = plan;
         _quote = quote;
       });
@@ -201,7 +213,11 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
       _error = null;
     });
     try {
-      final quote = await _api.quote(months: _months, couponCode: coupon);
+      final quote = await _api.quote(
+        months: _months,
+        couponCode: coupon,
+        planCode: _plan?.code,
+      );
       if (!mounted) return;
       setState(() {
         _quote = quote;
@@ -221,6 +237,19 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _pickPlan(PaymentPlan plan) {
+    if (_busy || plan.code == _plan?.code) return;
+    final options = [1, 3, 6, 12].where((m) => m <= plan.maxMonths).toList();
+    final months = options.contains(_months)
+        ? _months
+        : (options.isNotEmpty ? options.last : 1);
+    setState(() {
+      _plan = plan;
+      _months = months;
+    });
+    _requote(coupon: _appliedCoupon);
   }
 
   void _pickMonths(int months) {
@@ -268,6 +297,7 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
         phone: _phone.text.trim(),
         months: _months,
         couponCode: _appliedCoupon,
+        planCode: _plan?.code,
         refreshToken: await service.serverRefreshToken(),
         installId: identity.installId,
         deviceFingerprint: identity.machineId,
@@ -457,6 +487,9 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
   List<Widget> _form(ThemeData theme) {
     final plan = _plan;
     final quote = _quote;
+    final choices = widget.renewal
+        ? const <PaymentPlan>[]
+        : (_plans?.choices ?? const <PaymentPlan>[]);
     final options = [
       1,
       3,
@@ -467,6 +500,28 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
       if (plan != null && !plan.ready) ...[
         _TestModeNotice(isMock: plan.isMock),
         const SizedBox(height: 12),
+      ],
+      if (choices.length > 1) ...[
+        Text('Choose a plan', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 8),
+        for (final option in choices)
+          _PlanChoice(
+            plan: option,
+            selected: option.code == plan?.code,
+            onTap: _busy ? null : () => _pickPlan(option),
+          ),
+        const SizedBox(height: 8),
+      ] else if (!widget.renewal && plan != null && plan.name.isNotEmpty) ...[
+        Text(plan.name, style: theme.textTheme.titleSmall),
+        const SizedBox(height: 2),
+        Text(
+          '${formatAmount(plan.monthlyPrice)} ${plan.currency} / month · '
+          '${plan.seats} computer${plan.seats == 1 ? '' : 's'}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: AppColors.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 16),
       ],
       Text('How long?', style: theme.textTheme.labelLarge),
       const SizedBox(height: 8),
@@ -629,6 +684,85 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
         child: const Text('Done'),
       ),
     ];
+  }
+}
+
+/// One plan a school can buy, with the details that tell them apart.
+class _PlanChoice extends StatelessWidget {
+  const _PlanChoice({
+    required this.plan,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final PaymentPlan plan;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: selected
+            ? AppColors.primary.withValues(alpha: 0.08)
+            : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: selected ? AppColors.primary : AppColors.border,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  selected ? LucideIcons.circleCheck : LucideIcons.circle,
+                  size: 18,
+                  color: selected ? AppColors.primary : AppColors.textSecondary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        plan.name.isEmpty ? plan.code : plan.name,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      if (plan.description.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          plan.description,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 2),
+                      Text(
+                        '${formatAmount(plan.monthlyPrice)} ${plan.currency} '
+                        '/ month · ${plan.seats} '
+                        'computer${plan.seats == 1 ? '' : 's'}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

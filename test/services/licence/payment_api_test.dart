@@ -46,4 +46,44 @@ void main() {
     expect(plan.monthlyPrice, 60000);
     expect(plan.isMock, isTrue);
   });
+
+  test('every plan the school may choose is read from the server', () {
+    final plans = PaymentPlans.fromJson({
+      'plan': 'standard',
+      'planName': 'Standard',
+      'monthlyPrice': 60000,
+      'maxMonths': 12,
+      'mode': 'live',
+      'ready': true,
+      'plans': [
+        {
+          'code': 'basic',
+          'name': 'Basic',
+          'tier': 'basic',
+          'monthlyPrice': 25000,
+          'maxMonths': 6,
+          'seats': 1,
+          'description': 'One computer',
+          'features': ['core'],
+        },
+        {
+          'code': 'standard',
+          'name': 'Standard',
+          'tier': 'standard',
+          'monthlyPrice': 60000,
+          'maxMonths': 12,
+          'seats': 5,
+          'description': 'Whole lab',
+          'features': ['core', 'reports'],
+        },
+      ],
+    });
+
+    expect(plans.options, hasLength(2));
+    expect(plans.selected.code, 'standard');
+    expect(plans.selected.seats, 5);
+    expect(plans.choices.first.code, 'standard');
+    expect(plans.choices.last.code, 'basic');
+    expect(plans.choices.last.features, ['core']);
+  });
 }

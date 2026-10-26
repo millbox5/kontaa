@@ -98,13 +98,31 @@ export async function call<T>(
     payload = { detail: text.slice(0, 300) };
   }
   if (!response.ok) {
-    const detail =
-      typeof payload === "object" && payload && "detail" in payload
-        ? String((payload as { detail: unknown }).detail)
-        : `The licensing server replied ${response.status}.`;
-    throw new Error(detail);
+    throw new Error(detailFrom(payload, response.status));
   }
   return payload as T;
+}
+
+/** Turns FastAPI's `detail` (a string or a validation-error list) into a sentence. */
+function detailFrom(payload: unknown, status: number): string {
+  if (!payload || typeof payload !== "object" || !("detail" in payload)) {
+    return `The licensing server replied ${status}.`;
+  }
+  const detail = (payload as { detail: unknown }).detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const field = Array.isArray((item as { loc?: unknown }).loc)
+        ? ((item as { loc: unknown[] }).loc.slice(-1)[0] as string)
+        : "";
+      const message = (item as { msg?: unknown }).msg;
+      if (typeof message !== "string") return [];
+      return [field ? `${field}: ${message}` : message];
+    });
+    if (parts.length) return parts.join("; ");
+  }
+  return `The licensing server replied ${status}.`;
 }
 
 export async function issueServerLicence(

@@ -194,12 +194,6 @@ class PlanStore:
         now = db._to_naive_utc(db.now_utc())
         with db.transaction() as conn:
             self._seed(conn)
-            existing = self.get(code, conn=conn)
-            if existing and existing.is_default and not active:
-                raise PlanError(
-                    "This is the default plan. Make another plan the default "
-                    "before switching this one off."
-                )
             with conn.cursor() as cur:
                 if make_default:
                     cur.execute("UPDATE plans SET is_default=0")
@@ -212,7 +206,8 @@ class PlanStore:
                     "monthly_price=VALUES(monthly_price), seats=VALUES(seats), "
                     "max_months=VALUES(max_months), description=VALUES(description), "
                     "active=VALUES(active), sort_order=VALUES(sort_order), "
-                    "is_default=IF(VALUES(is_default)=1, 1, is_default), "
+                    "is_default=IF(VALUES(active)=0, 0, "
+                    "IF(VALUES(is_default)=1, 1, is_default)), "
                     "updated_at=VALUES(updated_at)",
                     (
                         code,
