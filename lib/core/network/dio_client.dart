@@ -4,6 +4,7 @@ import '../config/constants.dart';
 import '../config/env.dart';
 import '../errors/exceptions.dart';
 import '../logging/app_logger.dart';
+import 'package:kontaa/services/update/auto_updater.dart';
 
 /// Builds a configured [Dio] instance.
 ///
@@ -12,7 +13,7 @@ import '../logging/app_logger.dart';
 /// via `AppConfig.apiBaseUrlOverride`.
 class DioClient {
   DioClient({
-    required AppConfig config,
+    required this.config,
     Dio? dio,
     Duration? timeout,
     Future<String?> Function()? tokenProvider,
@@ -82,43 +83,46 @@ class DioClient {
     String path, {
     Map<String, dynamic>? query,
     Map<String, String>? headers,
-  }) async => _decode(
-    await _send(
-      () => _dio.get<dynamic>(
-        path,
-        queryParameters: query,
-        options: headers == null ? null : Options(headers: headers),
-      ),
-    ),
-  );
+  }) async =>
+      _decode(
+        await _send(
+          () => _dio.get<dynamic>(
+            path,
+            queryParameters: query,
+            options: headers == null ? null : Options(headers: headers),
+          ),
+        ),
+      );
 
   Future<Map<String, Object?>> postJson(
     String path,
     Object? body, {
     Map<String, String>? headers,
-  }) async => _decode(
-    await _send(
-      () => _dio.post<dynamic>(
-        path,
-        data: body,
-        options: headers == null ? null : Options(headers: headers),
-      ),
-    ),
-  );
+  }) async =>
+      _decode(
+        await _send(
+          () => _dio.post<dynamic>(
+            path,
+            data: body,
+            options: headers == null ? null : Options(headers: headers),
+          ),
+        ),
+      );
 
   Future<Map<String, Object?>> patchJson(
     String path,
     Object? body, {
     Map<String, String>? headers,
-  }) async => _decode(
-    await _send(
-      () => _dio.patch<dynamic>(
-        path,
-        data: body,
-        options: headers == null ? null : Options(headers: headers),
-      ),
-    ),
-  );
+  }) async =>
+      _decode(
+        await _send(
+          () => _dio.patch<dynamic>(
+            path,
+            data: body,
+            options: headers == null ? null : Options(headers: headers),
+          ),
+        ),
+      );
 
   /// Streams a file to [savePath], reporting progress as it goes.
   ///
@@ -169,7 +173,6 @@ class DioClient {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
-      // Raised when a response transformer itself times out.
       case DioExceptionType.transformTimeout:
         return const NetworkException('The server took too long to respond.');
       case DioExceptionType.connectionError:
@@ -182,9 +185,16 @@ class DioClient {
         );
       case DioExceptionType.badResponse:
         final status = error.response?.statusCode ?? 0;
+        if (status == 404) {
+          // The update file or check result was not found on the server. The
+          // UI already knows the filename, so surface it directly so the user
+          // sees "file not found" instead of a bare server error.
+          throw UpdateFileNotFound(
+            error.response?.requestOptions.path ?? 'unknown',
+          );
+        }
         return ServerException(
-          _messageFrom(error.response) ??
-              'The server returned an error ($status).',
+          _messageFrom(error.response) ?? 'The server returned an error ($status).',
           status,
         );
       case DioExceptionType.unknown:
@@ -218,4 +228,14 @@ class DioClient {
       response.statusCode,
     );
   }
+}
+
+/// The update file was not found on the server (HTTP 404).
+class UpdateFileNotFound implements Exception {
+  const UpdateFileNotFound(this.filename);
+
+  final String filename;
+
+  @override
+  String toString() => 'Update file not found: $filename';
 }

@@ -34,19 +34,24 @@ class UpdateDownloading extends UpdateStatus {
 
 class UpdateIsReady extends UpdateStatus {
   const UpdateIsReady(this.version, {this.notes});
+
   final String version;
+
   final String? notes;
 }
 
 class UpdateNeedsManual extends UpdateStatus {
   const UpdateNeedsManual(this.version, this.reason);
+
   final String version;
+
   final String reason;
 }
 
 /// Shown once after the app restarts on a new version.
 class UpdateJustApplied extends UpdateStatus {
   const UpdateJustApplied(this.version);
+
   final String version;
 }
 
@@ -56,6 +61,7 @@ class UpdateUpToDate extends UpdateStatus {
 
 class UpdateError extends UpdateStatus {
   const UpdateError(this.message);
+
   final String message;
 }
 
@@ -78,14 +84,15 @@ final autoUpdateEnabledProvider = FutureProvider<bool>((ref) async {
 
 final updateControllerProvider =
     StateNotifierProvider<UpdateController, UpdateStatus>(
-      (ref) => UpdateController(ref.watch(autoUpdaterProvider)),
-    );
+  (ref) => UpdateController(ref.watch(autoUpdaterProvider)),
+);
 
 /// Runs the update checks and installs, and tells the UI what is happening.
 class UpdateController extends StateNotifier<UpdateStatus> {
   UpdateController(this.updater) : super(const UpdateIdle());
 
   final AutoUpdater updater;
+
   bool _running = false;
 
   /// At start-up and every few hours: download an update in the background
@@ -122,18 +129,16 @@ class UpdateController extends StateNotifier<UpdateStatus> {
       );
       state = switch (result) {
         UpToDate() => quiet ? previous : const UpdateUpToDate(),
-        UpdateReady(:final version, :final notes) => UpdateIsReady(
-          version,
-          notes: notes,
-        ),
-        UpdateManual(:final version, :final reason) => UpdateNeedsManual(
-          version,
-          reason,
-        ),
+        UpdateReady(:final version, :final notes) =>
+          UpdateIsReady(version, notes: notes),
+        UpdateManual(:final version, :final reason) =>
+          UpdateNeedsManual(version, reason),
       };
     } on UpdateFailure catch (error) {
-      state = quiet ? previous : UpdateError(error.message);
+      state = quiet ? previous : UpdateError(AutoUpdater.friendlyMessage(error));
       AppLogger.warning('Update failed: ${error.message}');
+    } on UpdateFileNotFound catch (error) {
+      state = quiet ? previous : UpdateError(AutoUpdater.friendlyMessage(error));
     } on AppException catch (error) {
       // Offline or server trouble: nothing to tell a user who did not ask.
       state = quiet ? previous : UpdateError(error.message);
@@ -153,7 +158,9 @@ class UpdateController extends StateNotifier<UpdateStatus> {
       final restart = await updater.installStaged();
       if (restart) exit(0);
     } on UpdateFailure catch (error) {
-      state = UpdateError(error.message);
+      state = UpdateError(AutoUpdater.friendlyMessage(error));
+    } on UpdateFileNotFound catch (error) {
+      state = UpdateError(AutoUpdater.friendlyMessage(error));
     }
   }
 
@@ -228,7 +235,6 @@ class UpdateScheduler {
   UpdateScheduler(this._controller);
 
   final UpdateController _controller;
-  Timer? _timer;
 
   static const _every = Duration(hours: 6);
 

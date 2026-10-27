@@ -180,6 +180,33 @@ void main() {
     },
   );
 
+  test('a missing download file surfaces as a friendly not-found error', () async {
+    final u = updater(_FakeService(File('non-existent-package.tar.gz')));
+
+    await expectLater(
+      u.checkAndStage(),
+      throwsA(isA<UpdateFileNotFound>()),
+    );
+    expect((await u.readState()).hasStaged, isFalse);
+  });
+
+  test('a 404 from the update server is a not-found error', () async {
+    final client = DioClient(
+      config: const AppConfig(),
+      dio: Dio(BaseOptions(baseUrl: 'http://localhost:1')),
+    );
+    // Simulate a 404 on a download.
+    try {
+      await client.download(
+        'http://localhost:1/api/v1/app/download?file=x.zip',
+        '/tmp/nonexistent',
+      );
+      fail('expected UpdateFileNotFound');
+    } on UpdateFileNotFound catch (error) {
+      expect(error.filename, contains('x.zip'));
+    }
+  });
+
   test('the Linux helper copies the new files over and relaunches', () async {
     if (!Platform.isLinux) return;
     final staged = Directory(p.join(temp.path, 'staged'))..createSync();
