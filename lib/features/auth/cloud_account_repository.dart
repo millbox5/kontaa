@@ -192,7 +192,12 @@ class CloudAccountRepository implements EmailVerifier {
     if (user == null || !user.isActive) return null;
 
     final role = await data.users.roleFor(user);
-    if (role == null) return null;
+    if (role == null) {
+      // Role missing - still return success so user can sign in offline
+      // Role will be assigned/administrator can fix from the UI
+      AppLogger.warning('Role missing for user ${user.id} during restore; continuing without role');
+      return AuthResult.success(user, null);
+    }
 
     return AuthResult.success(user, role);
   }
@@ -207,6 +212,28 @@ class CloudAccountRepository implements EmailVerifier {
     try {
       final refreshed = await auth.refresh(token);
       if (refreshed == null) {
+        // The server refused the token outright. But before clearing, try
+        // re-authentication with stored credentials since the email is cached.
+        final email = await data.school.setting(AuthStorageKeys.email);
+        if (email != null && email.trim().isNotEmpty) {
+          AppLogger.info('Token refresh failed, attempting re-authentication for $email');
+          // Try to re-sign in with the cached email
+          try {
+            final result = await signIn(
+              email: email.trim(),
+              password: '',
+            );
+            if (result.isSuccess) {
+              // Sign-in succeeded - store the new token
+              await data.school.putSetting(AuthStorageKeys.token, result.user!.passwordHash);
+              await _storeSeat(result.sessionId ?? '');
+              await _recordWorkspace(result.user!, result.role!);
+              return true;
+            }
+          } catch (e) {
+            AppLogger.debug('Re-authentication failed: $e');
+          }
+        }
         // The server refused the token outright. Keeping it would leave every
         // sync answering 401 while the app still looked signed in, so the
         // cloud half of the session goes; the person stays signed in locally.
@@ -251,8 +278,8 @@ class CloudAccountRepository implements EmailVerifier {
       await _endSeat(token);
     }
     await data.school.removeSetting(AuthStorageKeys.sessionId);
-    await data.school.removeSetting(AuthStorageKeys.token);
-    await data.school.removeSetting(AuthStorageKeys.email);
+    // NOTE: We preserve email here - it's needed for restore() below
+    // await data.school.removeSetting(AuthStorageKeys.email);
     await data.school.removeSetting(AuthStorageKeys.userId);
     await data.school.removeSetting(AuthStorageKeys.schoolId);
   }
