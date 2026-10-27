@@ -1,11 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kontaa/data/local/local_database.dart';
 import 'package:kontaa/data/local/local_schema.dart';
 import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/department.dart';
 import 'package:kontaa/domain/models/sync.dart';
 import 'package:kontaa/domain/rbac/permissions.dart';
 import 'package:kontaa/domain/models/school.dart';
 import 'package:kontaa/domain/models/user.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   late LocalDatabase db;
@@ -225,5 +230,54 @@ void main() {
 
     expect(await handle.query('categories'), isEmpty);
     expect(await handle.query('roles'), hasLength(UserRoleCode.values.length));
+  });
+
+  test('v8 drops approver copies stored under the truncated id', () async {
+    final directory = await Directory.systemTemp.createTemp('kontaa_v7_');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = p.join(directory.path, 'rssms.db');
+    const departmentId = '47b2a611-01ca-4c32-9384-ffc51b87a45a';
+    const userId = '64208e64-eea9-4fb3-91e5-56ba88e7510a';
+    final canonical = DepartmentApprover.idFor(departmentId, userId);
+
+    // A database as an older build left it.
+    final old = await databaseFactory.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 7,
+        onCreate: (handle, version) async {
+          for (var step = 1; step <= version; step++) {
+            for (final statement in LocalSchema.migrations[step]!) {
+              await handle.execute(statement);
+            }
+          }
+        },
+      ),
+    );
+    final now = DateTime.utc(2026, 1, 1).toIso8601String();
+    await old.insert('departments', {
+      'id': departmentId,
+      'code': 'DEP-001',
+      'name': 'Science',
+      'created_at': now,
+      'updated_at': now,
+    });
+    for (final id in [canonical, canonical.substring(0, 64)]) {
+      await old.insert('department_approvers', {
+        'id': id,
+        'department_id': departmentId,
+        'user_id': userId,
+        'created_at': now,
+        'updated_at': now,
+      });
+    }
+    await old.close();
+
+    final upgraded = LocalDatabase.atPath(path);
+    addTearDown(upgraded.close);
+    final handle = await upgraded.database;
+
+    final rows = await handle.query('department_approvers', columns: ['id']);
+    expect(rows.map((row) => row['id']), [canonical]);
   });
 }
