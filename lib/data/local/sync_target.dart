@@ -35,6 +35,9 @@ abstract class SyncTarget {
 
   /// Local sync state and timestamp for one record, or null when absent.
   Future<LocalRecordState?> localState(String id);
+
+  /// Ids of live records this device believes the server already has.
+  Future<List<String>> syncedIds();
 }
 
 /// A local record's position relative to the server.

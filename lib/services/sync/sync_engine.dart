@@ -519,6 +519,10 @@ class SyncEngine {
     await _repullOnceAfterUpgrade();
     var cursor = await syncDao.lastPullCursor();
     var applied = 0;
+    // Pulling from the very start lists everything the server holds, which
+    // is the one moment this device can spot records it wrongly thinks are
+    // there (marked synced against an older server, or lost in a reset).
+    final seen = cursor == null ? <String, Set<String>>{} : null;
 
     // Rows waiting for a parent, from earlier runs and from this one. A row
     // that arrives before what it points at is held here rather than dropped:
@@ -552,6 +556,15 @@ class SyncEngine {
       }
       _lastServer = const ServerHealth(reachable: true);
 
+      if (seen != null) {
+        for (final entry in page.records.entries) {
+          final ids = seen.putIfAbsent(entry.key, () => <String>{});
+          for (final record in entry.value) {
+            final id = readString(_flatRecord(record), 'id');
+            if (id.isNotEmpty) ids.add(id);
+          }
+        }
+      }
       applied += await _applyPage(page, waiting);
       // This page may have brought the parents earlier rows were waiting for.
       applied += await _retryWaiting(waiting);
@@ -575,6 +588,7 @@ class SyncEngine {
 
     applied += await _retryWaiting(waiting);
     await _saveDeferred(waiting);
+    if (seen != null) await _requeueMissingOnServer(seen);
     if (waiting.isNotEmpty) {
       AppLogger.info(
         '${waiting.length} pulled record(s) are waiting for a parent that has '
@@ -582,6 +596,37 @@ class SyncEngine {
       );
     }
     return applied;
+  }
+
+  /// Entities the reconciliation below leaves alone: accounts and roles follow
+  /// their own rules (a device may hold accounts it must not upload).
+  static const Set<String> _noReconcile = {'users', 'roles'};
+
+  /// Queues for upload the records this device holds as synced but the server
+  /// did not send in a complete pull from the start.
+  ///
+  /// Only entities the server sent at least one row of are checked: an empty
+  /// answer can mean "not yours to see" (staff accounts are not sent stock
+  /// movements), and pushing those would only be refused.
+  Future<void> _requeueMissingOnServer(Map<String, Set<String>> seen) async {
+    var queued = 0;
+    for (final entity in targets.pullEntities) {
+      if (_noReconcile.contains(entity)) continue;
+      final onServer = seen[entity];
+      if (onServer == null || onServer.isEmpty) continue;
+      final target = targets[entity];
+      if (target == null) continue;
+      for (final id in await target.syncedIds()) {
+        if (onServer.contains(id)) continue;
+        if (await outbox.forRecord(entity, id) != null) continue;
+        if (await target.enqueueForSync(id)) queued++;
+      }
+    }
+    if (queued > 0) {
+      AppLogger.info(
+        'Re-sending $queued record(s) the server does not have yet',
+      );
+    }
   }
 
   /// Rewinds the cursor once for devices upgraded from a build that dropped

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../../domain/enums.dart';
@@ -266,6 +268,18 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
   /// exhausted retry budget, which is what revives a record whose dependents
   /// kept failing because the server had never seen it.
   @override
+  Future<List<String>> syncedIds() async {
+    final handle = await db.database;
+    final rows = await handle.query(
+      table,
+      columns: const ['id'],
+      where: 'sync_state = ? AND deleted_at IS NULL',
+      whereArgs: [SyncState.synced.storageKey],
+    );
+    return [for (final row in rows) row['id'] as String];
+  }
+
+  @override
   Future<bool> enqueueForSync(String id) async {
     final entity = await findById(id);
     if (entity == null) return false;
@@ -305,10 +319,15 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     // A newer server may send fields this build has no column for. Writing
     // them would fail the whole row, so keep only the columns we have.
     final columns = await _columnsOf(exec);
+    final foreignKeys = await _foreignKeysOf(exec);
     final payload = <String, Object?>{
       for (final entry in row.entries)
         if (columns.isEmpty || columns.contains(entry.key))
-          entry.key: _blankTimestampAsNull(entry.key, entry.value),
+          entry.key: _toColumn(
+            entry.key,
+            _blankTimestampAsNull(entry.key, entry.value),
+            foreignKeys,
+          ),
       'sync_state':
           (row['sync_state'] as String?) ?? SyncState.synced.storageKey,
     };
@@ -382,6 +401,38 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
       return null;
     }
     return value;
+  }
+
+  /// Brings a JSON value to what SQLite stores for it.
+  ///
+  /// The server sends `true`/`false`, lists (a role's permissions) and `""` for
+  /// an unset relation. SQLite rejects the first two outright, and treats `""`
+  /// in a foreign-key column as a link to a row that does not exist — each of
+  /// which used to hold the whole row back for ever.
+  static Object? _toColumn(
+    String column,
+    Object? value,
+    Set<String> foreignKeys,
+  ) {
+    if (value is bool) return value ? 1 : 0;
+    if (value is List || value is Map) return jsonEncode(value);
+    if (value is String && value.isEmpty && foreignKeys.contains(column)) {
+      return null;
+    }
+    return value;
+  }
+
+  Set<String>? _foreignKeys;
+
+  Future<Set<String>> _foreignKeysOf(DatabaseExecutor exec) async {
+    final cached = _foreignKeys;
+    if (cached != null) return cached;
+    try {
+      final info = await exec.rawQuery('PRAGMA foreign_key_list($table)');
+      return _foreignKeys = {for (final row in info) row['from'].toString()};
+    } on Object {
+      return const {};
+    }
   }
 
   Future<Set<String>> _columnsOf(DatabaseExecutor exec) async {
