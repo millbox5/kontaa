@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import '../../core/config/constants.dart';
@@ -66,10 +67,14 @@ class SyncEngine {
       _lastServer ?? const ServerHealth.unknown();
 
   /// Human-readable device name for the admin panel's sync devices list.
+  ///
+  /// A phone's hostname is always "localhost", which tells the admin nothing.
   static String get _deviceLabel {
+    if (Platform.isAndroid) return 'Android phone';
+    if (Platform.isIOS) return 'iPhone';
     try {
       final name = Platform.localHostname.trim();
-      return name.isEmpty ? 'Kontaa device' : name;
+      return name.isEmpty || name == 'localhost' ? 'Kontaa device' : name;
     } catch (_) {
       return 'Kontaa device';
     }
@@ -479,6 +484,31 @@ class SyncEngine {
 
   // -------------------------------------------------------------------- pull
 
+  /// Meta key holding pulled rows that could not be applied yet (their parent
+  /// had not arrived), so the next pull can try them again.
+  static const String _deferredKey = 'sync.deferred_pull';
+
+  /// Set once this build has re-downloaded the whole school. Builds before it
+  /// dropped any pulled row whose parent arrived later, so a device that
+  /// synced with one of them may be missing records without knowing it.
+  static const String _fullRepullKey = 'sync.full_repull_v1';
+
+  /// Most rows kept waiting for a parent between runs.
+  static const int _maxDeferred = 5000;
+
+  /// Starts the next pull from the very beginning, then runs a full sync.
+  ///
+  /// Applying a row is idempotent, so this only costs bandwidth: it repairs a
+  /// device that is missing records for any reason.
+  Future<SyncRunResult> redownloadEverything() async {
+    if (_isRunning) {
+      return const SyncRunResult.skipped('A sync is already running.');
+    }
+    await syncDao.clearPullCursor();
+    await syncDao.putMeta(_fullRepullKey, _clock().toUtc().toIso8601String());
+    return run();
+  }
+
   /// Pages through everything the server has changed since the last cursor.
   ///
   /// Returns the number of records applied locally.
@@ -486,8 +516,14 @@ class SyncEngine {
     final identity = await school.installIdentity();
     final schoolCode = await _currentSchoolCode();
     await _ensureUserScope(schoolCode);
+    await _repullOnceAfterUpgrade();
     var cursor = await syncDao.lastPullCursor();
     var applied = 0;
+
+    // Rows waiting for a parent, from earlier runs and from this one. A row
+    // that arrives before what it points at is held here rather than dropped:
+    // the cursor moves on, so a dropped row would never be pulled again.
+    final waiting = await _loadDeferred();
 
     while (true) {
       final PullPage page;
@@ -504,17 +540,21 @@ class SyncEngine {
         if (_isSessionRefusal(error)) {
           _lastServer = await _refusedSessionHealth();
           AppLogger.warning('Sync pull refused: ${error.message}');
+          await _saveDeferred(waiting);
           return applied;
         }
         // A failed pull is harmless: the cursor has not moved, so the next run
         // asks for the same window again.
         _lastServer = ServerHealth.unreachable(error.message);
         AppLogger.warning('Sync pull failed: ${error.message}');
+        await _saveDeferred(waiting);
         return applied;
       }
       _lastServer = const ServerHealth(reachable: true);
 
-      applied += await _applyPage(page);
+      applied += await _applyPage(page, waiting);
+      // This page may have brought the parents earlier rows were waiting for.
+      applied += await _retryWaiting(waiting);
 
       if (page.serverVersion != null) {
         await syncDao.recordRun(
@@ -533,30 +573,37 @@ class SyncEngine {
       if (!page.hasMore || page.totalRecords == 0) break;
     }
 
+    applied += await _retryWaiting(waiting);
+    await _saveDeferred(waiting);
+    if (waiting.isNotEmpty) {
+      AppLogger.info(
+        '${waiting.length} pulled record(s) are waiting for a parent that has '
+        'not arrived yet; they will be applied on a later sync.',
+      );
+    }
     return applied;
   }
 
-  /// Applies one pulled page, resolving last-write-wins in favour of whichever
-  /// side has the newer timestamp — unless the local copy has an unsent edit,
-  /// in which case a human decides.
-  Future<int> _applyPage(PullPage page) async {
+  /// Rewinds the cursor once for devices upgraded from a build that dropped
+  /// rows pulled ahead of their parents.
+  Future<void> _repullOnceAfterUpgrade() async {
+    if (await syncDao.meta(_fullRepullKey) != null) return;
+    await syncDao.clearPullCursor();
+    await syncDao.putMeta(_fullRepullKey, _clock().toUtc().toIso8601String());
+    AppLogger.info('Re-downloading the whole school once after an upgrade');
+  }
+
+  /// Applies one pulled page. Rows that cannot be applied yet go to [waiting].
+  Future<int> _applyPage(
+    PullPage page,
+    Map<String, _DeferredRow> waiting,
+  ) async {
     var applied = 0;
 
     // Apply parents before children: a page is a flat map, and an item that
     // lands before its category would violate a foreign key.
-    final orderedEntities = page.records.keys.toList()
-      ..sort((a, b) {
-        final order = targets.pullApplyOrder;
-        final ia = order.indexOf(a);
-        final ib = order.indexOf(b);
-        return (ia < 0 ? order.length : ia).compareTo(
-          ib < 0 ? order.length : ib,
-        );
-      });
-
-    for (final entityKey in orderedEntities) {
-      final target = targets[entityKey];
-      if (target == null) {
+    for (final entityKey in _ordered(page.records.keys)) {
+      if (targets[entityKey] == null) {
         // An entity this build does not know about: ignore it rather than
         // crashing on a server that is ahead of the client.
         AppLogger.debug('Ignoring unknown entity "$entityKey" from server');
@@ -567,55 +614,169 @@ class SyncEngine {
         final row = _flatRecord(record);
         final id = readString(row, 'id');
         if (id.isEmpty) continue;
-
-        final remoteUpdatedAt = readDateTimeOrNull(row, 'updated_at');
-        final localState = await target.localState(id);
-        final queued = await outbox.forRecord(entityKey, id);
-
-        final localIsNewer =
-            localState != null &&
-            remoteUpdatedAt != null &&
-            localState.updatedAt.isAfter(remoteUpdatedAt);
-
-        if (queued != null && localIsNewer) {
-          // Both sides moved and ours is newer: keep ours and flag it, rather
-          // than silently discarding a storekeeper's work.
-          await syncDao.recordConflict(
-            SyncConflict(
-              entity: entityKey,
-              entityId: id,
-              localUpdatedAt: localState.updatedAt,
-              remoteUpdatedAt: remoteUpdatedAt,
-              localPayload: queued.payload,
-              remotePayload: row,
-            ),
-          );
-          await outbox.markConflict(
-            queued.id,
-            'This record was also changed on the server.',
-          );
-          continue;
+        final key = '$entityKey:$id';
+        // A fresher copy of a row that was waiting replaces it.
+        waiting.remove(key);
+        switch (await _applyRow(entityKey, id, row)) {
+          case _Applied.yes:
+            applied++;
+          case _Applied.skipped:
+            break;
+          case _Applied.failed:
+            waiting[key] = _DeferredRow(entityKey, row);
         }
-
-        try {
-          await target.applyRemote(row);
-        } catch (error, stackTrace) {
-          // One bad record (a missing parent, a constraint the server does
-          // not model) must never fail the whole run: skip it, log it, and
-          // keep applying the rest of the page.
-          AppLogger.warning('Skipping $entityKey $id from pull: $error');
-          AppLogger.debug('Pull skip detail: $error $stackTrace');
-          continue;
-        }
-        // The server's copy now wins, so any queued local change is obsolete.
-        if (queued != null) {
-          await outbox.discardFor(entityKey, id);
-        }
-        applied++;
       }
     }
 
     return applied;
+  }
+
+  /// Tries the waiting rows again, parents first, until a pass applies none.
+  Future<int> _retryWaiting(Map<String, _DeferredRow> waiting) async {
+    var applied = 0;
+    while (waiting.isNotEmpty) {
+      var progress = 0;
+      final entries = waiting.entries.toList()
+        ..sort((a, b) {
+          final order = _orderIndex(a.value.entity);
+          return order.compareTo(_orderIndex(b.value.entity));
+        });
+      for (final entry in entries) {
+        final row = entry.value.row;
+        final id = readString(row, 'id');
+        final result = await _applyRow(
+          entry.value.entity,
+          id,
+          row,
+          onlyIfNewer: true,
+        );
+        if (result == _Applied.failed) continue;
+        waiting.remove(entry.key);
+        if (result == _Applied.yes) {
+          applied++;
+          progress++;
+        }
+      }
+      if (progress == 0) break;
+    }
+    return applied;
+  }
+
+  /// Applies one row, resolving last-write-wins in favour of whichever side
+  /// has the newer timestamp — unless the local copy has an unsent edit, in
+  /// which case a human decides.
+  ///
+  /// [onlyIfNewer] is set for rows replayed from the waiting list: by then the
+  /// device may hold a fresher copy, which an old row must not overwrite.
+  Future<_Applied> _applyRow(
+    String entityKey,
+    String id,
+    Map<String, Object?> row, {
+    bool onlyIfNewer = false,
+  }) async {
+    final target = targets[entityKey];
+    if (target == null) return _Applied.skipped;
+
+    final remoteUpdatedAt = readDateTimeOrNull(row, 'updated_at');
+    final localState = await target.localState(id);
+    final queued = await outbox.forRecord(entityKey, id);
+
+    final localIsNewer =
+        localState != null &&
+        remoteUpdatedAt != null &&
+        localState.updatedAt.isAfter(remoteUpdatedAt);
+
+    if (onlyIfNewer && localState != null && remoteUpdatedAt != null) {
+      if (!remoteUpdatedAt.isAfter(localState.updatedAt)) {
+        return _Applied.skipped;
+      }
+    }
+
+    if (queued != null && localIsNewer) {
+      // Both sides moved and ours is newer: keep ours and flag it, rather
+      // than silently discarding a storekeeper's work.
+      await syncDao.recordConflict(
+        SyncConflict(
+          entity: entityKey,
+          entityId: id,
+          localUpdatedAt: localState.updatedAt,
+          remoteUpdatedAt: remoteUpdatedAt,
+          localPayload: queued.payload,
+          remotePayload: row,
+        ),
+      );
+      await outbox.markConflict(
+        queued.id,
+        'This record was also changed on the server.',
+      );
+      return _Applied.skipped;
+    }
+
+    try {
+      await target.applyRemote(row);
+    } catch (error, stackTrace) {
+      // Usually a parent that has not arrived yet. One bad record must never
+      // fail the whole run: hold it back and keep applying the rest.
+      AppLogger.debug('Holding back $entityKey $id: $error $stackTrace');
+      return _Applied.failed;
+    }
+    // The server's copy now wins, so any queued local change is obsolete.
+    if (queued != null) {
+      await outbox.discardFor(entityKey, id);
+    }
+    return _Applied.yes;
+  }
+
+  int _orderIndex(String entity) {
+    final order = targets.pullApplyOrder;
+    final index = order.indexOf(entity);
+    return index < 0 ? order.length : index;
+  }
+
+  List<String> _ordered(Iterable<String> entities) =>
+      entities.toList()
+        ..sort((a, b) => _orderIndex(a).compareTo(_orderIndex(b)));
+
+  Future<Map<String, _DeferredRow>> _loadDeferred() async {
+    final raw = await syncDao.meta(_deferredKey);
+    final waiting = <String, _DeferredRow>{};
+    if (raw == null || raw.isEmpty) return waiting;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return waiting;
+      for (final entry in decoded) {
+        if (entry is! Map) continue;
+        final entity = entry['entity']?.toString() ?? '';
+        final row = entry['row'];
+        if (entity.isEmpty || row is! Map) continue;
+        final flat = row.map((k, v) => MapEntry(k.toString(), v as Object?));
+        final id = readString(flat, 'id');
+        if (id.isEmpty) continue;
+        waiting['$entity:$id'] = _DeferredRow(entity, flat);
+      }
+    } on FormatException {
+      AppLogger.warning('Dropping an unreadable list of waiting pulled rows');
+    }
+    return waiting;
+  }
+
+  Future<void> _saveDeferred(Map<String, _DeferredRow> waiting) async {
+    final rows = waiting.values.toList();
+    if (rows.length > _maxDeferred) {
+      AppLogger.warning(
+        '${rows.length - _maxDeferred} waiting pulled row(s) dropped; use '
+        '"Download everything again" to recover them.',
+      );
+    }
+    final kept = rows.take(_maxDeferred).toList();
+    await syncDao.putMeta(
+      _deferredKey,
+      kept.isEmpty
+          ? ''
+          : jsonEncode([
+              for (final row in kept) {'entity': row.entity, 'row': row.row},
+            ]),
+    );
   }
 
   /// A pulled record arrives wrapped in the queue envelope the server stores
@@ -673,6 +834,15 @@ class SyncEngine {
     await outbox.discardFor(entity, entityId);
     await syncDao.resolveConflict(entity, entityId, 'discarded');
   }
+}
+
+enum _Applied { yes, skipped, failed }
+
+class _DeferredRow {
+  const _DeferredRow(this.entity, this.row);
+
+  final String entity;
+  final Map<String, Object?> row;
 }
 
 class _PushOutcome {

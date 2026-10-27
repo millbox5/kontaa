@@ -119,6 +119,15 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                           color: AppColors.textSecondary,
                         ),
                       ),
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _redownload,
+                          icon: const Icon(LucideIcons.download, size: 16),
+                          label: const Text('Download everything again'),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -368,6 +377,43 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
   };
 
   /// Pushes the queue and pulls changes. Failure is reported, never swallowed.
+  /// Fetches every record of the school again, for a device that is missing
+  /// data the other computers have.
+  Future<void> _redownload() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Download everything again?'),
+        content: const Text(
+          'Kontaa will fetch all of the school\'s records from the server '
+          'again. Changes saved on this device are kept and still upload. '
+          'Use this if this device shows less than the other computers.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Download'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _result = 'Downloading everything…');
+    final result = await ref
+        .read(syncCoordinatorProvider)
+        .syncNow(redownload: true);
+    if (!mounted) return;
+    setState(() {
+      _result =
+          result.error ??
+          'Downloaded ${result.pulled} records from the server.';
+    });
+  }
+
   Future<void> _runNow() async {
     setState(() => _result = null);
 

@@ -176,7 +176,14 @@ class SyncCoordinator {
   /// Runs a synchronisation run.
   ///
   /// Updates both shell health notifier and detail health provider.
-  Future<SyncRunResult> syncNow({bool silent = false}) async {
+  ///
+  /// [redownload] first rewinds the pull cursor, so every record the school
+  /// has on the server is fetched again. It repairs a device that is missing
+  /// data.
+  Future<SyncRunResult> syncNow({
+    bool silent = false,
+    bool redownload = false,
+  }) async {
     final shellNotifier = _ref.read(syncHealthProvider.notifier);
 
     try {
@@ -190,7 +197,9 @@ class SyncCoordinator {
 
       final SyncRunResult result;
       try {
-        result = await engine.run();
+        result = redownload
+            ? await engine.redownloadEverything()
+            : await engine.run();
       } finally {
         _inFlight = false;
       }
