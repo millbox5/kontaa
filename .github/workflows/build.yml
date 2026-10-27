@@ -39,6 +39,9 @@ env:
   # email verification in release builds; when unset, licensing falls back to
   # API_BASE_URL but verification is left off rather than sent to PocketBase.
   LICENCE_API_BASE_URL: ${{ vars.RSSMS_LICENCE_API_BASE_URL }}
+  # Where the licensing authority accepts builds. Defaults to the production
+  # service so only the admin token has to be configured for CI to publish.
+  UPDATE_SERVER_URL: ${{ vars.RSSMS_LICENCE_API_BASE_URL || 'https://kontaa.service.kaascan.com' }}
 
 jobs:
   verify:
@@ -132,13 +135,13 @@ jobs:
         env:
           LICENCE_ADMIN_TOKEN: ${{ secrets.RSSMS_LICENCE_ADMIN_TOKEN || secrets.LICENCE_ADMIN_TOKEN }}
         run: |
-          if [ -z "$LICENCE_ADMIN_TOKEN" ] || [ -z "$LICENCE_API_BASE_URL" ]; then
-            echo "::warning::Set RSSMS_LICENCE_ADMIN_TOKEN and RSSMS_LICENCE_API_BASE_URL to publish updates from CI."
+          if [ -z "$LICENCE_ADMIN_TOKEN" ]; then
+            echo "::warning::Set the RSSMS_LICENCE_ADMIN_TOKEN repository secret to publish updates from CI."
             exit 0
           fi
           curl --fail-with-body --silent --show-error \
             --request PUT \
-            "${LICENCE_API_BASE_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=linux&filename=kontaa-linux-x64.tar.gz" \
+            "${UPDATE_SERVER_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=linux&filename=kontaa-linux-x64.tar.gz" \
             --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
             --upload-file kontaa-linux-x64.tar.gz
 
@@ -197,13 +200,13 @@ jobs:
         env:
           LICENCE_ADMIN_TOKEN: ${{ secrets.RSSMS_LICENCE_ADMIN_TOKEN || secrets.LICENCE_ADMIN_TOKEN }}
         run: |
-          if [ -z "$LICENCE_ADMIN_TOKEN" ] || [ -z "$LICENCE_API_BASE_URL" ]; then
-            echo "::warning::Set RSSMS_LICENCE_ADMIN_TOKEN and RSSMS_LICENCE_API_BASE_URL to publish updates from CI."
+          if [ -z "$LICENCE_ADMIN_TOKEN" ]; then
+            echo "::warning::Set the RSSMS_LICENCE_ADMIN_TOKEN repository secret to publish updates from CI."
             exit 0
           fi
           curl --fail-with-body --silent --show-error \
             --request PUT \
-            "${LICENCE_API_BASE_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=windows&filename=kontaa-windows-x64.zip" \
+            "${UPDATE_SERVER_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=windows&filename=kontaa-windows-x64.zip" \
             --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
             --upload-file kontaa-windows-x64.zip
 
@@ -307,13 +310,13 @@ jobs:
         env:
           LICENCE_ADMIN_TOKEN: ${{ secrets.RSSMS_LICENCE_ADMIN_TOKEN || secrets.LICENCE_ADMIN_TOKEN }}
         run: |
-          if [ -z "$LICENCE_ADMIN_TOKEN" ] || [ -z "$LICENCE_API_BASE_URL" ]; then
-            echo "::warning::Set RSSMS_LICENCE_ADMIN_TOKEN and RSSMS_LICENCE_API_BASE_URL to publish updates from CI."
+          if [ -z "$LICENCE_ADMIN_TOKEN" ]; then
+            echo "::warning::Set the RSSMS_LICENCE_ADMIN_TOKEN repository secret to publish updates from CI."
             exit 0
           fi
           curl --fail-with-body --silent --show-error \
             --request PUT \
-            "${LICENCE_API_BASE_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=android&filename=kontaa-android.apk" \
+            "${UPDATE_SERVER_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=android&filename=kontaa-android.apk" \
             --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
             --upload-file kontaa-android.apk
 

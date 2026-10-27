@@ -13,6 +13,7 @@ from app.api.health import router as health_router
 from app.api.licence import router as licence_router
 from app.api.payments import router as payments_router
 from app.api.sync import router as sync_router
+from app.api.system import router as system_router
 from app.api.update import router as update_router
 from app.settings import settings
 
@@ -89,6 +90,7 @@ app.include_router(licence_router)
 app.include_router(payments_router)
 app.include_router(sync_router)
 app.include_router(update_router)
+app.include_router(system_router)
 
 
 @app.get("/health")

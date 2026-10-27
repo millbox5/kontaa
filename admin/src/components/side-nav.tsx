@@ -12,6 +12,7 @@ import {
   Plus,
   Rocket,
   School,
+  Trash2,
   Users,
   X,
   type LucideIcon,
@@ -34,7 +35,8 @@ export type NavIcon =
   | "accounts"
   | "devices"
   | "backups"
-  | "tokens";
+  | "tokens"
+  | "danger";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   overview: LayoutGrid,
@@ -47,6 +49,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   devices: MonitorSmartphone,
   backups: DatabaseBackup,
   tokens: Palette,
+  danger: Trash2,
 };
 
 export interface NavItem {

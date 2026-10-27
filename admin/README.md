@@ -103,6 +103,14 @@ label, app version, last seen, last pull.
 Below them, the panel's own recent actions are listed, so an operator can see who did
 what.
 
+**Danger zone** (`/danger`) — one action that empties both stores before go-live, so
+a new deployment does not inherit test schools. It deletes every row in the synced
+collections, `kontaa_licences` and the audit trail on PocketBase, and calls
+`POST /api/v1/admin/system/truncate` on the licensing server to clear licences, codes,
+devices, sessions, payments, coupons and its audit tables. Superusers, backups, app
+releases and `plans` are kept. It needs `DELETE ALL DATA` typed in and a written
+reason, keeps no undo, and records itself as the first row of the fresh audit trail.
+
 Every mutation is a POST, requires the CSRF header, requires the target named exactly
 in a confirmation box, and is written to `kontaa_admin_actions` with actor, action, target,
 school and note.

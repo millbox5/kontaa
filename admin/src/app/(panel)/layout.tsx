@@ -48,6 +48,7 @@ const NAV: NavGroup[] = [
     title: "Settings",
     items: [
       { href: "/appearance", label: "Design tokens", hint: "Theme colours, fonts and sizes", icon: "tokens" },
+      { href: "/danger", label: "Danger zone", hint: "Erase all test data", icon: "danger" },
     ],
   },
 ];
