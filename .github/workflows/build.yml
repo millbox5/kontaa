@@ -318,34 +318,75 @@ jobs:
           fi
           # The APK is larger than the ingress accepts in one request (413), so
           # send it in 4 MB pieces and let the server assemble and checksum it.
-          base="${UPDATE_SERVER_URL%/}/api/v1/admin/releases/chunked"
+          base="${UPDATE_SERVER_URL%/}/api/v1/admin/releases"
           apk="kontaa-android.apk"
           total="$(stat -c %s "$apk")"
           sum="$(sha256sum "$apk" | cut -d' ' -f1)"
-          start="$(curl --fail-with-body --silent --show-error \
-            --request POST "$base" \
+          body="$(mktemp)"
+
+          # Servers older than this workflow answer 405 here, because the path
+          # is claimed by GET/DELETE /releases/{filename}. Everything else is
+          # handled below; only 404/405/413 mean "this server cannot chunk".
+          start_code="$(curl --silent --show-error \
+            --output "$body" --write-out '%{http_code}' \
+            --request POST "${base}/chunked" \
             --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
             --header "content-type: application/json" \
             --data "{\"version\":\"${APP_VERSION_NAME}\",\"platform\":\"android\",\"filename\":\"${apk}\",\"total\":${total},\"sha256\":\"${sum}\"}")"
-          upload_id="$(printf '%s' "$start" | sed -n 's/.*"uploadId":"\([^"]*\)".*/\1/p')"
-          if [ -z "$upload_id" ]; then
-            echo "The update server did not return an upload id: $start"
+
+          if [ "$start_code" -ge 200 ] && [ "$start_code" -lt 300 ]; then
+            upload_id="$(sed -n 's/.*"uploadId":"\([^"]*\)".*/\1/p' "$body")"
+            if [ -z "$upload_id" ]; then
+              echo "The update server did not return an upload id: $(cat "$body")"
+              exit 1
+            fi
+            split -b 4m -d -a 3 --additional-suffix=.part "$apk" apk-chunk.
+            offset=0
+            for part in apk-chunk.*.part; do
+              curl --fail-with-body --silent --show-error \
+                --request PUT "${base}/chunked/${upload_id}?offset=${offset}" \
+                --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
+                --header "content-type: application/octet-stream" \
+                --data-binary "@${part}"
+              offset=$((offset + $(stat -c %s "$part")))
+            done
+            rm -f apk-chunk.*.part
+            curl --fail-with-body --silent --show-error \
+              --request POST "${base}/chunked/${upload_id}/finish" \
+              --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN"
+            echo "Published ${apk} (${total} bytes) in chunks."
+            rm -f "$body"
+            exit 0
+          fi
+
+          case "$start_code" in
+            404|405|413) echo "The update server cannot accept chunked uploads ($start_code)." ;;
+            *)
+              echo "Chunked upload was refused ($start_code): $(cat "$body")"
+              exit 1
+              ;;
+          esac
+
+          # Fall back to the original single request, which still works for
+          # builds the ingress will take whole.
+          code="$(curl --silent --show-error \
+            --output "$body" --write-out '%{http_code}' \
+            --request PUT "${base}?version=${APP_VERSION_NAME}&platform=android&filename=${apk}" \
+            --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
+            --upload-file "$apk")"
+          if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+            echo "Published ${apk} (${total} bytes) in one request."
+            rm -f "$body"
+            exit 0
+          fi
+          if [ "$code" != "413" ]; then
+            echo "Upload failed ($code): $(cat "$body")"
             exit 1
           fi
-          split -b 4m -d -a 3 --additional-suffix=.part "$apk" apk-chunk.
-          offset=0
-          for part in apk-chunk.*.part; do
-            curl --fail-with-body --silent --show-error \
-              --request PUT "${base}/${upload_id}?offset=${offset}" \
-              --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
-              --header "content-type: application/octet-stream" \
-              --data-binary "@${part}"
-            offset=$((offset + $(stat -c %s "$part")))
-          done
-          rm -f apk-chunk.*.part
-          curl --fail-with-body --silent --show-error \
-            --request POST "${base}/${upload_id}/finish" \
-            --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN"
+          # The build is fine; the server in front of it is stale. Failing the
+          # job here would only turn every push red until it is redeployed.
+          echo "::warning::The update server refused the ${total}-byte APK with 413. Deploy this repository's backend (it adds /api/v1/admin/releases/chunked) and rerun to publish it. The APK remains attached to this run."
+          rm -f "$body"
 
       - name: Upload APK
         continue-on-error: true
