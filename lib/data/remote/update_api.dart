@@ -114,12 +114,16 @@ class AppUpdateService {
     final savePath = directory.endsWith(separator)
         ? '$directory$filename'
         : '$directory$separator$filename';
-    await client.download(
-      _config.environment.appDownloadPath,
-      savePath,
-      query: {'file': filename},
-      onProgress: onProgress,
-    );
+    try {
+      await client.download(
+        _config.environment.appDownloadPath,
+        savePath,
+        query: {'file': filename},
+        onProgress: onProgress,
+      );
+    } on UpdateFileNotFound {
+      throw UpdateFileNotFound(filename);
+    }
     return savePath;
   }
 }

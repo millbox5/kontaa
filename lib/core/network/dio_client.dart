@@ -4,7 +4,6 @@ import '../config/constants.dart';
 import '../config/env.dart';
 import '../errors/exceptions.dart';
 import '../logging/app_logger.dart';
-import 'package:kontaa/services/update/auto_updater.dart';
 
 /// Builds a configured [Dio] instance.
 ///
@@ -13,7 +12,7 @@ import 'package:kontaa/services/update/auto_updater.dart';
 /// via `AppConfig.apiBaseUrlOverride`.
 class DioClient {
   DioClient({
-    required this.config,
+    required AppConfig config,
     Dio? dio,
     Duration? timeout,
     Future<String?> Function()? tokenProvider,
@@ -83,46 +82,43 @@ class DioClient {
     String path, {
     Map<String, dynamic>? query,
     Map<String, String>? headers,
-  }) async =>
-      _decode(
-        await _send(
-          () => _dio.get<dynamic>(
-            path,
-            queryParameters: query,
-            options: headers == null ? null : Options(headers: headers),
-          ),
-        ),
-      );
+  }) async => _decode(
+    await _send(
+      () => _dio.get<dynamic>(
+        path,
+        queryParameters: query,
+        options: headers == null ? null : Options(headers: headers),
+      ),
+    ),
+  );
 
   Future<Map<String, Object?>> postJson(
     String path,
     Object? body, {
     Map<String, String>? headers,
-  }) async =>
-      _decode(
-        await _send(
-          () => _dio.post<dynamic>(
-            path,
-            data: body,
-            options: headers == null ? null : Options(headers: headers),
-          ),
-        ),
-      );
+  }) async => _decode(
+    await _send(
+      () => _dio.post<dynamic>(
+        path,
+        data: body,
+        options: headers == null ? null : Options(headers: headers),
+      ),
+    ),
+  );
 
   Future<Map<String, Object?>> patchJson(
     String path,
     Object? body, {
     Map<String, String>? headers,
-  }) async =>
-      _decode(
-        await _send(
-          () => _dio.patch<dynamic>(
-            path,
-            data: body,
-            options: headers == null ? null : Options(headers: headers),
-          ),
-        ),
-      );
+  }) async => _decode(
+    await _send(
+      () => _dio.patch<dynamic>(
+        path,
+        data: body,
+        options: headers == null ? null : Options(headers: headers),
+      ),
+    ),
+  );
 
   /// Streams a file to [savePath], reporting progress as it goes.
   ///
@@ -134,14 +130,19 @@ class DioClient {
     Map<String, dynamic>? query,
     void Function(int received, int total)? onProgress,
   }) async {
-    await _send(
-      () => _dio.download(
-        path,
-        savePath,
-        queryParameters: query,
-        onReceiveProgress: onProgress,
-      ),
-    );
+    try {
+      await _send(
+        () => _dio.download(
+          path,
+          savePath,
+          queryParameters: query,
+          onReceiveProgress: onProgress,
+        ),
+      );
+    } on ServerException catch (error) {
+      if (error.code == 404) throw UpdateFileNotFound(path);
+      rethrow;
+    }
   }
 
   /// Runs a request and turns every transport problem into a typed exception.
@@ -185,16 +186,9 @@ class DioClient {
         );
       case DioExceptionType.badResponse:
         final status = error.response?.statusCode ?? 0;
-        if (status == 404) {
-          // The update file or check result was not found on the server. The
-          // UI already knows the filename, so surface it directly so the user
-          // sees "file not found" instead of a bare server error.
-          throw UpdateFileNotFound(
-            error.response?.requestOptions.path ?? 'unknown',
-          );
-        }
         return ServerException(
-          _messageFrom(error.response) ?? 'The server returned an error ($status).',
+          _messageFrom(error.response) ??
+              'The server returned an error ($status).',
           status,
         );
       case DioExceptionType.unknown:
@@ -236,6 +230,10 @@ class UpdateFileNotFound implements Exception {
 
   final String filename;
 
+  String get message => filename.isEmpty
+      ? 'The update file was not found on the server.'
+      : 'The update file ($filename) was not found on the server.';
+
   @override
-  String toString() => 'Update file not found: $filename';
+  String toString() => message;
 }

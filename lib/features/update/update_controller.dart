@@ -84,8 +84,8 @@ final autoUpdateEnabledProvider = FutureProvider<bool>((ref) async {
 
 final updateControllerProvider =
     StateNotifierProvider<UpdateController, UpdateStatus>(
-  (ref) => UpdateController(ref.watch(autoUpdaterProvider)),
-);
+      (ref) => UpdateController(ref.watch(autoUpdaterProvider)),
+    );
 
 /// Runs the update checks and installs, and tells the UI what is happening.
 class UpdateController extends StateNotifier<UpdateStatus> {
@@ -129,16 +129,20 @@ class UpdateController extends StateNotifier<UpdateStatus> {
       );
       state = switch (result) {
         UpToDate() => quiet ? previous : const UpdateUpToDate(),
-        UpdateReady(:final version, :final notes) =>
-          UpdateIsReady(version, notes: notes),
-        UpdateManual(:final version, :final reason) =>
-          UpdateNeedsManual(version, reason),
+        UpdateReady(:final version, :final notes) => UpdateIsReady(
+          version,
+          notes: notes,
+        ),
+        UpdateManual(:final version, :final reason) => UpdateNeedsManual(
+          version,
+          reason,
+        ),
       };
     } on UpdateFailure catch (error) {
-      state = quiet ? previous : UpdateError(AutoUpdater.friendlyMessage(error));
+      state = quiet ? previous : UpdateError(error.message);
       AppLogger.warning('Update failed: ${error.message}');
     } on UpdateFileNotFound catch (error) {
-      state = quiet ? previous : UpdateError(AutoUpdater.friendlyMessage(error));
+      state = quiet ? previous : UpdateError(error.message);
     } on AppException catch (error) {
       // Offline or server trouble: nothing to tell a user who did not ask.
       state = quiet ? previous : UpdateError(error.message);
@@ -158,9 +162,9 @@ class UpdateController extends StateNotifier<UpdateStatus> {
       final restart = await updater.installStaged();
       if (restart) exit(0);
     } on UpdateFailure catch (error) {
-      state = UpdateError(AutoUpdater.friendlyMessage(error));
+      state = UpdateError(error.message);
     } on UpdateFileNotFound catch (error) {
-      state = UpdateError(AutoUpdater.friendlyMessage(error));
+      state = UpdateError(error.message);
     }
   }
 
@@ -235,6 +239,8 @@ class UpdateScheduler {
   UpdateScheduler(this._controller);
 
   final UpdateController _controller;
+
+  Timer? _timer;
 
   static const _every = Duration(hours: 6);
 

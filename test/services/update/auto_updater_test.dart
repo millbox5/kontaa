@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kontaa/core/config/env.dart';
 import 'package:kontaa/core/network/dio_client.dart';
@@ -46,6 +49,37 @@ class _FakeService extends AppUpdateService {
     await package.copy(target);
     return target;
   }
+}
+
+/// Answers update checks with a newer release, but 404s the download.
+class _MissingFileAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.uri.path.endsWith('/download')) {
+      return ResponseBody.fromString('', HttpStatus.notFound);
+    }
+    return ResponseBody.fromString(
+      jsonEncode({
+        'upToDate': false,
+        'currentVersion': '1.4.3+1403',
+        'platform': 'linux',
+        'latestVersion': '1.5.0+1500',
+        'filename': 'app.tar.gz',
+        'sha256': 'deadbeef',
+      }),
+      HttpStatus.ok,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 File _tarGz(
@@ -180,31 +214,48 @@ void main() {
     },
   );
 
-  test('a missing download file surfaces as a friendly not-found error', () async {
-    final u = updater(_FakeService(File('non-existent-package.tar.gz')));
+  test(
+    'a download the server cannot find surfaces as a not-found error',
+    () async {
+      final client = DioClient(
+        config: const AppConfig(),
+        dio: Dio()..httpClientAdapter = _MissingFileAdapter(),
+      );
+      final u = updater(AppUpdateService(client: client));
 
-    await expectLater(
-      u.checkAndStage(),
-      throwsA(isA<UpdateFileNotFound>()),
-    );
-    expect((await u.readState()).hasStaged, isFalse);
-  });
+      await expectLater(
+        u.checkAndStage(),
+        throwsA(
+          isA<UpdateFileNotFound>().having(
+            (error) => error.filename,
+            'filename',
+            'app.tar.gz',
+          ),
+        ),
+      );
+      expect((await u.readState()).hasStaged, isFalse);
+    },
+  );
 
   test('a 404 from the update server is a not-found error', () async {
     final client = DioClient(
       config: const AppConfig(),
-      dio: Dio(BaseOptions(baseUrl: 'http://localhost:1')),
+      dio: Dio()..httpClientAdapter = _MissingFileAdapter(),
     );
-    // Simulate a 404 on a download.
-    try {
-      await client.download(
-        'http://localhost:1/api/v1/app/download?file=x.zip',
-        '/tmp/nonexistent',
-      );
-      fail('expected UpdateFileNotFound');
-    } on UpdateFileNotFound catch (error) {
-      expect(error.filename, contains('x.zip'));
-    }
+
+    await expectLater(
+      client.download(
+        '/api/v1/app/download?file=x.zip',
+        p.join(temp.path, 'x.zip'),
+      ),
+      throwsA(
+        isA<UpdateFileNotFound>().having(
+          (error) => error.filename,
+          'filename',
+          contains('x.zip'),
+        ),
+      ),
+    );
   });
 
   test('the Linux helper copies the new files over and relaunches', () async {
