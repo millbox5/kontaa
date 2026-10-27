@@ -426,7 +426,9 @@ jobs:
   release:
     name: Publish release
     needs: [verify, pocketbase, linux, windows, android]
-    if: github.event_name != 'pull_request'
+    # Every build is already on the update server, so this job has nothing to
+    # do on a branch push; it only attaches files to a tagged GitHub Release.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
