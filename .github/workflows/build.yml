@@ -124,7 +124,26 @@ jobs:
           cd build/linux/x64/release
           tar -czf "$GITHUB_WORKSPACE/kontaa-linux-x64.tar.gz" bundle
 
+      # The update server is the source of truth for auto-updates. Upload the
+      # build straight to it on tags so a GitHub artifact-storage quota can
+      # never hold a release back.
+      - name: Upload to the update server
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          LICENCE_ADMIN_TOKEN: ${{ secrets.RSSMS_LICENCE_ADMIN_TOKEN || secrets.LICENCE_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$LICENCE_ADMIN_TOKEN" ] || [ -z "$LICENCE_API_BASE_URL" ]; then
+            echo "::warning::Set RSSMS_LICENCE_ADMIN_TOKEN and RSSMS_LICENCE_API_BASE_URL to publish updates from CI."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error \
+            --request PUT \
+            "${LICENCE_API_BASE_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=linux&filename=kontaa-linux-x64.tar.gz" \
+            --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
+            --upload-file kontaa-linux-x64.tar.gz
+
       - name: Upload artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: kontaa-linux-x64
@@ -172,7 +191,24 @@ jobs:
           Copy-Item -Path "$src/*" -Destination $dst -Recurse -Force
           Compress-Archive -Path $dst -DestinationPath "$env:GITHUB_WORKSPACE/kontaa-windows-x64.zip" -Force
 
+      - name: Upload to the update server
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          LICENCE_ADMIN_TOKEN: ${{ secrets.RSSMS_LICENCE_ADMIN_TOKEN || secrets.LICENCE_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$LICENCE_ADMIN_TOKEN" ] || [ -z "$LICENCE_API_BASE_URL" ]; then
+            echo "::warning::Set RSSMS_LICENCE_ADMIN_TOKEN and RSSMS_LICENCE_API_BASE_URL to publish updates from CI."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error \
+            --request PUT \
+            "${LICENCE_API_BASE_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=windows&filename=kontaa-windows-x64.zip" \
+            --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
+            --upload-file kontaa-windows-x64.zip
+
       - name: Upload artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: kontaa-windows-x64
@@ -266,7 +302,23 @@ jobs:
             --dart-define=RSSMS_LICENCE_API_BASE_URL="${LICENCE_API_BASE_URL}"
           cp build/app/outputs/bundle/release/app-release.aab kontaa-android.aab
 
+      - name: Upload to the update server
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          LICENCE_ADMIN_TOKEN: ${{ secrets.RSSMS_LICENCE_ADMIN_TOKEN || secrets.LICENCE_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$LICENCE_ADMIN_TOKEN" ] || [ -z "$LICENCE_API_BASE_URL" ]; then
+            echo "::warning::Set RSSMS_LICENCE_ADMIN_TOKEN and RSSMS_LICENCE_API_BASE_URL to publish updates from CI."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error \
+            --request PUT \
+            "${LICENCE_API_BASE_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=android&filename=kontaa-android.apk" \
+            --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
+            --upload-file kontaa-android.apk
+
       - name: Upload APK
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: kontaa-android-apk
@@ -274,6 +326,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload AAB
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: kontaa-android-aab
@@ -289,15 +342,31 @@ jobs:
       contents: write
     steps:
       - name: Download builds
+        id: download
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
+      # Artifact storage can be full (the quota is shared with every other
+      # workflow). The builds already went to the update server, so a missing
+      # artifact only means there is no GitHub Release to attach.
+      - name: Check for downloaded builds
+        id: dist
+        run: |
+          if compgen -G "dist/*" > /dev/null; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No build artifacts were available; skipping the GitHub release. The update server upload is unaffected."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # Copies named the way the licence server's auto-update expects
       # (rssms-<version>-<platform>.<ext>), ready to drop into its releases
       # folder.
       - name: Update-server copies
+        if: steps.dist.outputs.found == 'true'
         run: |
           cd dist
           version="${GITHUB_REF_NAME#v}"
@@ -307,12 +376,14 @@ jobs:
           ls -la
 
       - name: Checksums
+        if: steps.dist.outputs.found == 'true'
         run: |
           cd dist
           sha256sum kontaa-* rssms-* > checksums.txt
           cat checksums.txt
 
       - name: Publish
+        if: steps.dist.outputs.found == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
