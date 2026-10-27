@@ -128,7 +128,7 @@ jobs:
       # build straight to it on tags so a GitHub artifact-storage quota can
       # never hold a release back.
       - name: Upload to the update server
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name != 'pull_request'
         env:
           LICENCE_ADMIN_TOKEN: ${{ secrets.RSSMS_LICENCE_ADMIN_TOKEN || secrets.LICENCE_ADMIN_TOKEN }}
         run: |
@@ -192,7 +192,7 @@ jobs:
           Compress-Archive -Path $dst -DestinationPath "$env:GITHUB_WORKSPACE/kontaa-windows-x64.zip" -Force
 
       - name: Upload to the update server
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
           LICENCE_ADMIN_TOKEN: ${{ secrets.RSSMS_LICENCE_ADMIN_TOKEN || secrets.LICENCE_ADMIN_TOKEN }}
@@ -303,7 +303,7 @@ jobs:
           cp build/app/outputs/bundle/release/app-release.aab kontaa-android.aab
 
       - name: Upload to the update server
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name != 'pull_request'
         env:
           LICENCE_ADMIN_TOKEN: ${{ secrets.RSSMS_LICENCE_ADMIN_TOKEN || secrets.LICENCE_ADMIN_TOKEN }}
         run: |
@@ -336,7 +336,7 @@ jobs:
   release:
     name: Publish release
     needs: [verify, pocketbase, linux, windows, android]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -383,7 +383,7 @@ jobs:
           cat checksums.txt
 
       - name: Publish
-        if: steps.dist.outputs.found == 'true'
+        if: steps.dist.outputs.found == 'true' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
