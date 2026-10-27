@@ -3,6 +3,9 @@
     <!-- Without these the installed app cannot sign in, sync or check for an
          update: every server call fails with a clear-text permission error. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Scanning the QR code a licensed computer shows, to activate a phone. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Lets the app hand a downloaded update to the system installer. Android
          still asks the user to confirm every install. -->

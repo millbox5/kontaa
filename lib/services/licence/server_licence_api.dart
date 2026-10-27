@@ -64,6 +64,47 @@ class ServerLicenceSession {
   }
 }
 
+/// A one-time QR code an activated computer shows to a phone.
+class PhonePairingTicket {
+  const PhonePairingTicket({
+    required this.accepted,
+    this.error,
+    this.message = '',
+    this.token = '',
+    this.expiresAt,
+    this.schoolCode = '',
+    this.schoolName = '',
+    this.phonesUsed = 0,
+    this.phonesAllowed = 0,
+  });
+
+  final bool accepted;
+  final String? error;
+  final String message;
+  final String token;
+  final DateTime? expiresAt;
+  final String schoolCode;
+  final String schoolName;
+  final int phonesUsed;
+  final int phonesAllowed;
+
+  factory PhonePairingTicket.fromJson(Map<String, Object?> json) {
+    String text(String key) => json[key]?.toString() ?? '';
+    int number(String key) => int.tryParse(text(key)) ?? 0;
+    return PhonePairingTicket(
+      accepted: json['accepted'] == true,
+      error: text('error').isEmpty ? null : text('error'),
+      message: text('message'),
+      token: text('pairToken'),
+      expiresAt: DateTime.tryParse(text('expiresAt'))?.toUtc(),
+      schoolCode: text('schoolCode'),
+      schoolName: text('schoolName'),
+      phonesUsed: number('phonesUsed'),
+      phonesAllowed: number('phonesAllowed'),
+    );
+  }
+}
+
 /// Raised when the licensing server cannot be reached at all.
 class ServerLicenceUnreachable implements Exception {
   const ServerLicenceUnreachable(this.message);
@@ -112,6 +153,45 @@ class ServerLicenceApi {
       'refreshToken': refreshToken,
       'deviceFingerprint': deviceFingerprint,
       'machineId': machineId,
+      'appVersion': appVersion,
+    });
+  }
+
+  /// Asks for a one-time QR code to activate a phone on this licence.
+  Future<PhonePairingTicket> startPairing({
+    required String refreshToken,
+    required String deviceFingerprint,
+    required String machineId,
+  }) async {
+    try {
+      final json = await client.postJson('/api/v1/licence/pair', {
+        'refreshToken': refreshToken,
+        'deviceFingerprint': deviceFingerprint,
+        'machineId': machineId,
+      });
+      return PhonePairingTicket.fromJson(json);
+    } on AppException catch (error) {
+      throw ServerLicenceUnreachable('${error.message} (${client.baseUrl})');
+    } on Object catch (error) {
+      throw ServerLicenceUnreachable(error.toString());
+    }
+  }
+
+  /// Activates this phone from a QR code scanned on a computer.
+  Future<ServerLicenceSession> redeemPairing({
+    required String pairToken,
+    required String deviceFingerprint,
+    required String machineId,
+    required String deviceName,
+    required String installId,
+    required String appVersion,
+  }) async {
+    return _post('/api/v1/licence/pair/redeem', {
+      'pairToken': pairToken,
+      'deviceFingerprint': deviceFingerprint,
+      'machineId': machineId,
+      'deviceName': deviceName,
+      'installId': installId,
       'appVersion': appVersion,
     });
   }

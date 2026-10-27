@@ -279,14 +279,135 @@ class LicenceStore:
             return list(cur.fetchall())
 
     def count_active_devices(self, conn: Any, licence_id: str) -> int:
+        """Active computers: the devices that hold a seat. Phones do not."""
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT COUNT(*) AS n FROM licence_devices "
-                "WHERE licence_id=%s AND status='active'",
+                "WHERE licence_id=%s AND status='active' AND kind<>'phone'",
                 (licence_id,),
             )
             row = cur.fetchone()
             return int(row["n"]) if row else 0
+
+    def count_active_phones(self, conn: Any, licence_id: str) -> int:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) AS n FROM licence_devices "
+                "WHERE licence_id=%s AND status='active' AND kind='phone'",
+                (licence_id,),
+            )
+            row = cur.fetchone()
+            return int(row["n"]) if row else 0
+
+    def insert_phone(
+        self,
+        conn: Any,
+        *,
+        device_id: str,
+        licence_id: str,
+        paired_by: str,
+        fingerprint: str,
+        machine_id: str,
+        device_name: str,
+        install_id: str,
+        app_version: str,
+    ) -> None:
+        """A phone activated from a computer's QR code. It holds no seat."""
+        now = db._to_naive_utc(db.now_utc())
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO licence_devices "
+                "(id, licence_id, seat_id, device_fingerprint, machine_id, "
+                " device_name, install_id, app_version, status, activated_at, "
+                " last_seen_at, kind, paired_by) "
+                "VALUES (%s,%s,NULL,%s,%s,%s,%s,%s,'active',%s,%s,'phone',%s)",
+                (
+                    device_id,
+                    licence_id,
+                    fingerprint,
+                    machine_id,
+                    device_name[:191],
+                    install_id,
+                    app_version[:64],
+                    now,
+                    now,
+                    paired_by,
+                ),
+            )
+
+    def reactivate_phone(
+        self,
+        conn: Any,
+        device_id: str,
+        *,
+        paired_by: str,
+        device_name: str,
+        install_id: str,
+        app_version: str,
+    ) -> None:
+        """A phone that was unpaired (or reinstalled) and is paired again."""
+        now = db._to_naive_utc(db.now_utc())
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE licence_devices SET status='active', kind='phone', "
+                "seat_id=NULL, paired_by=%s, device_name=%s, install_id=%s, "
+                "app_version=%s, activated_at=%s, last_seen_at=%s, "
+                "revoked_at=NULL, revoked_reason=NULL WHERE id=%s",
+                (
+                    paired_by,
+                    device_name[:191],
+                    install_id,
+                    app_version[:64],
+                    now,
+                    now,
+                    device_id,
+                ),
+            )
+
+    # ------------------------------------------------------------- pairings
+    def create_pairing(
+        self,
+        conn: Any,
+        *,
+        pairing_id: str,
+        licence_id: str,
+        device_id: str,
+        digest: str,
+        expires_at: datetime,
+    ) -> None:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO licence_pairings "
+                "(id, licence_id, device_id, token_hash, created_at, expires_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s)",
+                (
+                    pairing_id,
+                    licence_id,
+                    device_id,
+                    digest,
+                    db._to_naive_utc(db.now_utc()),
+                    db._to_naive_utc(expires_at),
+                ),
+            )
+
+    def find_pairing(
+        self, conn: Any, digest: str, *, for_update: bool = False
+    ) -> dict[str, Any] | None:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM licence_pairings WHERE token_hash=%s"
+                + (" FOR UPDATE" if for_update else ""),
+                (digest,),
+            )
+            return cur.fetchone()
+
+    def use_pairing(self, conn: Any, pairing_id: str, device_id: str) -> None:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE licence_pairings SET used_at=%s, used_by_device_id=%s "
+                "WHERE id=%s",
+                (db._to_naive_utc(db.now_utc()), device_id, pairing_id),
+            )
 
     def insert_device(
         self,
@@ -417,6 +538,14 @@ class LicenceStore:
                 "device_fingerprint), pending_fingerprint=NULL, last_seen_at=%s "
                 "WHERE id=%s",
                 (now, device_id),
+            )
+
+    def release_device(self, conn: Any, device_id: str) -> None:
+        """A removed phone that the administrator lets pair again."""
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE licence_devices SET status='released' WHERE id=%s",
+                (device_id,),
             )
 
     # ------------------------------------------------------------- sessions

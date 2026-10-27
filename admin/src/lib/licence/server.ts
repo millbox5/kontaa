@@ -34,6 +34,9 @@ export interface ServerLicence {
   codes: ServerCode[];
   devices: ServerDevice[];
   planCode?: string | null;
+  /** Phones paired from a computer by QR code; they hold no seat. */
+  phonesUsed?: number;
+  phonesAllowed?: number;
 }
 
 export interface ServerCode {
@@ -55,6 +58,22 @@ export interface ServerDevice {
   activatedAt: string | null;
   lastSeenAt: string | null;
   revokedReason: string;
+  /** "computer" holds a seat; "phone" was paired from one by QR code. */
+  kind?: string;
+  /** Name of the computer that paired this phone. */
+  pairedBy?: string;
+}
+
+/** One line of a licence's audit trail. */
+export interface ServerEvent {
+  id: number;
+  event: string;
+  licenceId: string | null;
+  deviceId: string | null;
+  actor: string;
+  ip: string;
+  detail: string;
+  createdAt: string;
 }
 
 export interface ServerIssueResult {
@@ -164,6 +183,14 @@ export async function listServerLicences(): Promise<ServerLicence[]> {
     "/api/v1/admin/licences?limit=200",
   );
   return payload.licences;
+}
+
+/** The most recent audit events across all licences, newest first. */
+export async function listServerEvents(limit = 300): Promise<ServerEvent[]> {
+  const payload = await call<{ events: ServerEvent[] }>(
+    `/api/v1/admin/licence-events?limit=${limit}`,
+  );
+  return payload.events;
 }
 
 export async function serverLicenceAction(

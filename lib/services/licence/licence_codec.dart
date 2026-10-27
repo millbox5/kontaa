@@ -58,6 +58,22 @@ enum LicenceKeyError {
   reactivationRequired(
     'This activation is no longer valid. Enter your activation code again.',
   ),
+  pairingInvalid(
+    'That QR code was not recognised or was already used. Show a new one on '
+    'the computer and scan it again.',
+  ),
+  pairingExpired(
+    'That QR code has expired. Show a new one on the computer and scan it '
+    'again.',
+  ),
+  phoneLimitReached(
+    'This licence already has as many phones as it allows. Ask the '
+    'administrator to remove one.',
+  ),
+  notAComputer(
+    'Only an activated computer can add a phone. Scan the code shown on the '
+    'school\'s computer instead.',
+  ),
   serverError('The licence server could not complete the request.');
 
   const LicenceKeyError(this.message);

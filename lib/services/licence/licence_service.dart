@@ -9,6 +9,7 @@ import '../../domain/models/licence.dart';
 import 'licence_codec.dart';
 import 'licence_evaluator.dart';
 import 'offline_licence.dart';
+import 'server_licence_api.dart';
 import 'server_licence_runtime.dart';
 
 /// Outcome of an activation attempt.
@@ -247,6 +248,29 @@ class LicenceService {
     final error = await runtime.activate(code);
     if (error != null) return LicenceActivationResult.failure(error);
     return LicenceActivationResult.success(await currentState());
+  }
+
+  /// Activates this phone from the QR code shown on an activated computer.
+  Future<LicenceActivationResult> activateFromPairing(String scanned) async {
+    final runtime = serverRuntime;
+    if (runtime == null) {
+      return const LicenceActivationResult.failure(
+        LicenceKeyError.serverUnavailable,
+      );
+    }
+    final error = await runtime.activateFromPairing(scanned);
+    if (error != null) return LicenceActivationResult.failure(error);
+    return LicenceActivationResult.success(await currentState());
+  }
+
+  /// A one-time QR code this computer shows to activate a phone.
+  Future<({PhonePairingTicket? ticket, LicenceKeyError? error})>
+  startPhonePairing() async {
+    final runtime = serverRuntime;
+    if (runtime == null) {
+      return (ticket: null, error: LicenceKeyError.serverUnavailable);
+    }
+    return runtime.startPhonePairing();
   }
 
   /// Checks in with the licence server when the heartbeat is due.

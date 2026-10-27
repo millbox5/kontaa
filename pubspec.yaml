@@ -75,6 +75,8 @@ dependencies:
   archive: ^4.5.2
   xml: ^7.0.1
   open_filex: ^4.7.0
+  mobile_scanner: ^7.4.2
+  pretty_qr_code: ^3.6.0
 
 dev_dependencies:
   flutter_test:

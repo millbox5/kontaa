@@ -24,6 +24,10 @@ from app.licensing.tokens import (
 from app.settings import settings
 
 REFRESH_TTL = timedelta(days=90)
+# A QR code shown on a computer is good for this long, and only once.
+PAIRING_TTL = timedelta(minutes=10)
+# Phones do not hold a seat, but each paid computer may bring a few with it.
+PHONES_PER_SEAT = 3
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -493,6 +497,21 @@ class LicenceService:
             device = self.store.get_device(conn, device_id, for_update=True)
             if device is None or device["licence_id"] != licence_id:
                 raise LicenceFailure(E.NOT_FOUND, "Device not found.", 404)
+            if device["status"] == "revoked" and device.get("kind") == "phone":
+                # A removed phone may be paired again from a computer's QR.
+                self.store.release_device(conn, device_id)
+                self.store.add_event(
+                    conn,
+                    event="phone_released",
+                    licence_id=licence_id,
+                    device_id=device_id,
+                    actor=actor,
+                    ip=ip,
+                    detail="Phone allowed to pair again",
+                )
+                row = self.store.get_licence(conn, licence_id)
+                assert row is not None
+                return self._licence_json(conn, row)
             if device["status"] == "revoked":
                 raise LicenceFailure(
                     E.DEVICE_REVOKED,
@@ -815,6 +834,254 @@ class LicenceService:
         seats_used = self.store.count_active_devices(conn, licence["licence_id"])
         return self._session_json(licence, token, refresh, seats_used)
 
+    # ---------------------------------------------------------- phone pairing
+    def start_pairing(
+        self,
+        *,
+        refresh_token: str,
+        fingerprint: str,
+        machine_id: str = "",
+        ip: str = "",
+    ) -> dict[str, Any]:
+        """A one-time QR token an activated computer shows to a phone.
+
+        The computer proves itself with its own live session; the token carries
+        no licence data and is useless once scanned or after [PAIRING_TTL].
+        """
+        fingerprint = (fingerprint or machine_id or "").strip()
+        digest = refresh_hash(refresh_token)
+        with db.transaction() as conn:
+            session = self.store.find_session(conn, digest)
+            if session is None or session["status"] != "active":
+                raise LicenceFailure(
+                    E.INVALID_REFRESH,
+                    "This computer's activation is no longer valid. Activate it "
+                    "again first.",
+                    401,
+                )
+            now = self.now()
+            if _aware(session["expires_at"]) and now > _aware(session["expires_at"]):
+                raise LicenceFailure(
+                    E.INVALID_REFRESH,
+                    "This computer's activation has expired. Activate it again.",
+                    401,
+                )
+            licence = self._require_licence(conn, session["licence_id"])
+            device = self.store.get_device(conn, session["device_id"])
+            if (
+                device is None
+                or device["status"] != "active"
+                or device["device_fingerprint"] != fingerprint
+            ):
+                raise LicenceFailure(
+                    E.DEVICE_REVOKED,
+                    "This computer is not an active device on the licence.",
+                    403,
+                )
+            if (device.get("kind") or "computer") == "phone":
+                raise LicenceFailure(
+                    E.NOT_A_COMPUTER,
+                    "Only a computer can add a phone. Scan the code shown on "
+                    "the school's computer.",
+                    403,
+                )
+            self._require_usable(licence, now)
+
+            raw, token_digest = new_refresh_token()
+            expires = now + PAIRING_TTL
+            self.store.create_pairing(
+                conn,
+                pairing_id=new_id(),
+                licence_id=licence["licence_id"],
+                device_id=device["id"],
+                digest=token_digest,
+                expires_at=expires,
+            )
+            self.store.add_event(
+                conn,
+                event="phone_pairing_started",
+                licence_id=licence["licence_id"],
+                device_id=device["id"],
+                actor="app",
+                ip=ip,
+                detail=f"QR code shown on {device['device_name'] or 'a computer'}",
+            )
+            return {
+                "accepted": True,
+                "pairToken": raw,
+                "expiresAt": iso(expires),
+                "schoolCode": licence["school_code"],
+                "schoolName": licence["school_name"],
+                "phonesUsed": self.store.count_active_phones(
+                    conn, licence["licence_id"]
+                ),
+                "phonesAllowed": self._phones_allowed(licence),
+            }
+
+    def redeem_pairing(
+        self,
+        *,
+        pair_token: str,
+        fingerprint: str,
+        machine_id: str = "",
+        device_name: str = "",
+        install_id: str = "",
+        app_version: str = "",
+        ip: str = "",
+    ) -> dict[str, Any]:
+        """Activates a phone from a scanned QR token, on the computer's licence."""
+        fingerprint = (fingerprint or machine_id or "").strip()
+        if not fingerprint:
+            raise LicenceFailure(
+                E.MALFORMED_CODE, "This phone could not be identified."
+            )
+        ip_key = f"ip:{ip or 'unknown'}"
+        self.limiter.check(ip_key)
+        try:
+            digest = refresh_hash((pair_token or "").strip())
+        except UnicodeEncodeError:
+            self.limiter.fail(ip_key)
+            raise LicenceFailure(E.PAIRING_INVALID, "That is not a Kontaa code.")
+        try:
+            with db.transaction() as conn:
+                pairing = self.store.find_pairing(conn, digest, for_update=True)
+                if pairing is None:
+                    self.limiter.fail(ip_key)
+                    raise LicenceFailure(
+                        E.PAIRING_INVALID,
+                        "That QR code was not recognised. Show a new one on the "
+                        "computer and scan it again.",
+                    )
+                now = self.now()
+                if pairing["used_at"] is not None:
+                    raise LicenceFailure(
+                        E.PAIRING_INVALID,
+                        "That QR code has already been used. Show a new one on "
+                        "the computer.",
+                        409,
+                    )
+                if now > _aware(pairing["expires_at"]):
+                    raise LicenceFailure(
+                        E.PAIRING_EXPIRED,
+                        "That QR code has expired. Show a new one on the "
+                        "computer.",
+                        410,
+                    )
+                licence = self._require_licence(
+                    conn, pairing["licence_id"], for_update=True
+                )
+                self._require_usable(licence, now)
+                computer = self.store.get_device(conn, pairing["device_id"])
+                if computer is None or computer["status"] != "active":
+                    raise LicenceFailure(
+                        E.DEVICE_REVOKED,
+                        "The computer that showed this code is no longer "
+                        "active on the licence.",
+                        403,
+                    )
+
+                existing = self.store.find_device_by_fingerprint(
+                    conn, licence["licence_id"], fingerprint, for_update=True
+                )
+                if existing and (existing.get("kind") or "computer") != "phone":
+                    if existing["status"] == "active":
+                        raise LicenceFailure(
+                            E.DEVICE_ALREADY_ACTIVATED,
+                            "This device already holds a seat on the licence.",
+                            409,
+                        )
+                if existing and existing["status"] == "revoked":
+                    # Removed by the administrator: only they can let it back
+                    # ("Allow again" on the admin panel releases it).
+                    raise LicenceFailure(
+                        E.DEVICE_REVOKED,
+                        "This phone was removed from the licence by the "
+                        "administrator.",
+                        403,
+                    )
+                already_active = bool(
+                    existing
+                    and existing["status"] == "active"
+                    and (existing.get("kind") or "") == "phone"
+                )
+                if not already_active:
+                    used = self.store.count_active_phones(conn, licence["licence_id"])
+                    allowed = self._phones_allowed(licence)
+                    if used >= allowed:
+                        raise LicenceFailure(
+                            E.PHONE_LIMIT_REACHED,
+                            f"This licence already has {used} phone(s), the most "
+                            "it allows. Ask the administrator to remove one.",
+                            409,
+                        )
+
+                if existing is None:
+                    device_id = new_id()
+                    self.store.insert_phone(
+                        conn,
+                        device_id=device_id,
+                        licence_id=licence["licence_id"],
+                        paired_by=computer["id"],
+                        fingerprint=fingerprint,
+                        machine_id=(machine_id or fingerprint),
+                        device_name=device_name,
+                        install_id=install_id,
+                        app_version=app_version,
+                    )
+                else:
+                    device_id = existing["id"]
+                    self.store.reactivate_phone(
+                        conn,
+                        device_id,
+                        paired_by=computer["id"],
+                        device_name=device_name,
+                        install_id=install_id,
+                        app_version=app_version,
+                    )
+                self.store.use_pairing(conn, pairing["id"], device_id)
+                self.store.add_event(
+                    conn,
+                    event="phone_paired",
+                    licence_id=licence["licence_id"],
+                    device_id=device_id,
+                    actor="app",
+                    ip=ip,
+                    detail=(
+                        f"{device_name or 'A phone'} paired from "
+                        f"{computer['device_name'] or 'a computer'}"
+                    ),
+                )
+                device = self.store.get_device(conn, device_id)
+                assert device is not None
+                return self._activation_success(
+                    conn,
+                    licence,
+                    device,
+                    "",
+                    fingerprint,
+                    app_version,
+                    ip,
+                    "",
+                    idempotent=already_active,
+                )
+        except LicenceFailure as exc:
+            self._audit_refusal("phone_pairing_refused", exc.code, ip)
+            raise
+
+    def _phones_allowed(self, licence: dict[str, Any]) -> int:
+        return max(1, int(licence["seats"])) * PHONES_PER_SEAT
+
+    def _require_usable(self, licence: dict[str, Any], now: datetime) -> None:
+        state = self._state(licence, now)
+        if licence["status"] == "revoked" or state == "revoked":
+            raise LicenceFailure(E.LICENCE_REVOKED, "This licence has been revoked.", 403)
+        if licence["status"] == "suspended" or state == "suspended":
+            raise LicenceFailure(E.LICENCE_SUSPENDED, "This licence is suspended.", 403)
+        if state == "expired" or now > _aware(licence["expires_at"]):
+            raise LicenceFailure(
+                E.LICENCE_EXPIRED, "This licence has expired. Renew it first.", 403
+            )
+
     # ------------------------------------------------------------- heartbeat
     def heartbeat(
         self,
@@ -1134,11 +1401,24 @@ class LicenceService:
     def _licence_json(self, conn: Any, row: dict[str, Any]) -> dict[str, Any]:
         codes = self.store.list_codes(conn, row["licence_id"])
         devices = self.store.list_devices(conn, row["licence_id"])
-        used = sum(1 for device in devices if device["status"] == "active")
+        names = {device["id"]: device["device_name"] or "" for device in devices}
+        used = sum(
+            1
+            for device in devices
+            if device["status"] == "active"
+            and (device.get("kind") or "computer") != "phone"
+        )
+        phones = sum(
+            1
+            for device in devices
+            if device["status"] == "active" and device.get("kind") == "phone"
+        )
         return {
             **self._licence_summary(row),
             "seatsUsed": used,
             "seatsAvailable": max(0, int(row["seats"]) - used),
+            "phonesUsed": phones,
+            "phonesAllowed": self._phones_allowed(row),
             "issuedTo": row.get("issued_to") or "",
             "notes": row.get("notes") or "",
             "revokedAt": iso(_aware(row.get("revoked_at"))) if row.get("revoked_at") else None,
@@ -1167,6 +1447,10 @@ class LicenceService:
                     "activatedAt": iso(_aware(device["activated_at"])) if device["activated_at"] else None,
                     "lastSeenAt": iso(_aware(device["last_seen_at"])) if device["last_seen_at"] else None,
                     "revokedReason": device["revoked_reason"] or "",
+                    "kind": device.get("kind") or "computer",
+                    "pairedBy": names.get(device.get("paired_by") or "", "")
+                    if device.get("paired_by")
+                    else "",
                 }
                 for device in devices
             ],

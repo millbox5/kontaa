@@ -130,7 +130,8 @@ def test_duration_label_speaks_in_seconds_and_minutes_below_a_day():
 
 def _mysql_available() -> bool:
     try:
-        return db.ping()
+        # Bring a test database up to the current schema (new tables/columns).
+        return db.ping() and db.ensure_schema()
     except Exception:
         return False
 
@@ -225,6 +226,131 @@ def test_issue_activate_heartbeat_and_seat_limit():
                     "licence_sessions",
                     "licence_codes",
                     "licence_devices",
+                ):
+                    cur.execute(f"DELETE FROM {table} WHERE licence_id=%s", (licence_id,))
+                cur.execute("DELETE FROM licences WHERE licence_id=%s", (licence_id,))
+
+
+@pytest.mark.skipif(not _mysql_available(), reason="MySQL is not available")
+def test_a_computer_pairs_a_phone_by_qr_without_using_a_seat():
+    service = LicenceService(signer=TokenSigner(Ed25519PrivateKey.generate()))
+    issued = service.issue(
+        school_code="__PYTEST_PAIRING__",
+        school_name="Pytest Pairing School",
+        plan="standard",
+        seats=1,
+        issued_to="pytest",
+        actor="pytest",
+    )
+    licence_id = issued["licence"]["licenceId"]
+
+    try:
+        computer = service.activate(
+            code=issued["codes"][0]["code"],
+            fingerprint="pc-fp",
+            machine_id="pc-fp",
+            device_name="Office PC",
+            install_id="pc-install",
+            app_version="test",
+            ip="127.0.0.1",
+        )
+
+        pairing = service.start_pairing(
+            refresh_token=computer["refreshToken"], fingerprint="pc-fp"
+        )
+        assert pairing["pairToken"]
+        assert pairing["schoolCode"] == "__PYTEST_PAIRING__"
+        assert pairing["phonesAllowed"] == 3
+
+        phone = service.redeem_pairing(
+            pair_token=pairing["pairToken"],
+            fingerprint="phone-fp",
+            device_name="Tecno phone",
+            install_id="phone-install",
+            app_version="test",
+            ip="127.0.0.2",
+        )
+        assert phone["accepted"] is True
+        assert phone["token"]
+        # The phone rides on the computer's licence: no seat is taken.
+        assert phone["licence"]["seatsUsed"] == 1
+
+        # Its session renews like any device's.
+        renewed = service.heartbeat(
+            refresh_token=phone["refreshToken"], fingerprint="phone-fp"
+        )
+        assert renewed["accepted"] is True
+
+        # A QR code works once.
+        with pytest.raises(LicenceFailure) as reused:
+            service.redeem_pairing(
+                pair_token=pairing["pairToken"], fingerprint="other-phone"
+            )
+        assert reused.value.code == E.PAIRING_INVALID
+
+        # A phone cannot hand the licence on.
+        with pytest.raises(LicenceFailure) as relay:
+            service.start_pairing(
+                refresh_token=renewed["refreshToken"], fingerprint="phone-fp"
+            )
+        assert relay.value.code == E.NOT_A_COMPUTER
+
+        detail = service.get_licence(licence_id)
+        assert detail["phonesUsed"] == 1
+        phone_row = next(d for d in detail["devices"] if d["kind"] == "phone")
+        assert phone_row["pairedBy"] == "Office PC"
+        events = [e["event"] for e in service.events(licence_id=licence_id)]
+        assert "phone_paired" in events
+
+        # Removed by the administrator: it cannot pair itself back...
+        service.revoke_device(
+            licence_id, phone_row["deviceId"], reason="lost", actor="pytest"
+        )
+        again = service.start_pairing(
+            refresh_token=computer["refreshToken"], fingerprint="pc-fp"
+        )
+        with pytest.raises(LicenceFailure) as blocked:
+            service.redeem_pairing(
+                pair_token=again["pairToken"], fingerprint="phone-fp"
+            )
+        assert blocked.value.code == E.DEVICE_REVOKED
+
+        # ...until the administrator allows it again.
+        service.approve_device(licence_id, phone_row["deviceId"], actor="pytest")
+        back = service.redeem_pairing(
+            pair_token=service.start_pairing(
+                refresh_token=computer["refreshToken"], fingerprint="pc-fp"
+            )["pairToken"],
+            fingerprint="phone-fp",
+        )
+        assert back["accepted"] is True
+
+        # The phone limit holds (1 seat x 3 phones).
+        for n in range(2):
+            service.redeem_pairing(
+                pair_token=service.start_pairing(
+                    refresh_token=computer["refreshToken"], fingerprint="pc-fp"
+                )["pairToken"],
+                fingerprint=f"extra-phone-{n}",
+            )
+        with pytest.raises(LicenceFailure) as full:
+            service.redeem_pairing(
+                pair_token=service.start_pairing(
+                    refresh_token=computer["refreshToken"], fingerprint="pc-fp"
+                )["pairToken"],
+                fingerprint="one-too-many",
+            )
+        assert full.value.code == E.PHONE_LIMIT_REACHED
+    finally:
+        with db.transaction() as conn:
+            with conn.cursor() as cur:
+                for table in (
+                    "licence_events",
+                    "licence_token_jti",
+                    "licence_sessions",
+                    "licence_codes",
+                    "licence_devices",
+                    "licence_pairings",
                 ):
                     cur.execute(f"DELETE FROM {table} WHERE licence_id=%s", (licence_id,))
                 cur.execute("DELETE FROM licences WHERE licence_id=%s", (licence_id,))

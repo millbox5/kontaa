@@ -123,6 +123,37 @@ class WpLicenceActivateBody(BaseModel):
     appVersion: str = ""
 
 
+class WpLicencePairStartBody(BaseModel):
+    """An activated computer asking for a one-time QR code for a phone."""
+
+    refreshToken: str = Field(min_length=1, max_length=256)
+    deviceFingerprint: str = Field(default="", max_length=128)
+    machineId: str = Field(default="", max_length=128)
+
+
+class WpLicencePairStartResponse(BaseModel):
+    accepted: bool
+    error: str | None = None
+    message: str = ""
+    pairToken: str | None = None
+    expiresAt: str | None = None
+    schoolCode: str | None = None
+    schoolName: str | None = None
+    phonesUsed: int | None = None
+    phonesAllowed: int | None = None
+
+
+class WpLicencePairRedeemBody(BaseModel):
+    """A phone that scanned the QR code shown on a computer."""
+
+    pairToken: str = Field(min_length=1, max_length=256)
+    deviceFingerprint: str = Field(default="", max_length=128)
+    machineId: str = Field(default="", max_length=128)
+    deviceName: str = Field(default="", max_length=191)
+    installId: str = Field(default="", max_length=64)
+    appVersion: str = Field(default="", max_length=64)
+
+
 class WpLicenceHeartbeatBody(BaseModel):
     refreshToken: str
     deviceFingerprint: str

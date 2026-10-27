@@ -134,10 +134,12 @@ export function ServerDeviceActions({
   licenceId,
   deviceId,
   status,
+  kind = "computer",
 }: {
   licenceId: string;
   deviceId: string;
   status: string;
+  kind?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -156,7 +158,26 @@ export function ServerDeviceActions({
     }
   }
 
-  if (status === "revoked") return <span className="text-[13px] text-ink-faint">—</span>;
+  if (status === "revoked" && kind === "phone") {
+    // A removed phone cannot pair itself back; this lets it scan a QR again.
+    return (
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          tone="quiet"
+          className="px-0 text-[13px]"
+          disabled={busy}
+          onClick={() => run({ action: "approveDevice" })}
+        >
+          Allow again
+        </Button>
+        {error ? <span className="text-[13px] text-danger">{error}</span> : null}
+      </div>
+    );
+  }
+  if (status === "revoked" || status === "released") {
+    return <span className="text-[13px] text-ink-faint">—</span>;
+  }
 
   return (
     <div className="flex flex-wrap gap-2">

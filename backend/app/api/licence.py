@@ -22,6 +22,9 @@ from app.models.wire import (
     WpLicenceHeartbeatBody,
     WpLicenceIssueBody,
     WpLicenceIssueResponse,
+    WpLicencePairRedeemBody,
+    WpLicencePairStartBody,
+    WpLicencePairStartResponse,
     WpLicenceReasonBody,
     WpLicenceSessionResponse,
     WpLicenceValidateBody,
@@ -116,6 +119,47 @@ def licence_heartbeat(
             refresh_token=body.refreshToken,
             fingerprint=body.deviceFingerprint or body.machineId,
             machine_id=body.machineId,
+            app_version=body.appVersion,
+            ip=_ip(request),
+        )
+    except LicenceFailure as exc:
+        return _session_failure(exc)
+    return WpLicenceSessionResponse(**result)
+
+
+@router.post("/api/v1/licence/pair", response_model=WpLicencePairStartResponse)
+def licence_pair_start(
+    body: WpLicencePairStartBody, request: Request
+) -> WpLicencePairStartResponse:
+    """A one-time QR code an activated computer shows to a phone."""
+    try:
+        result = _service().start_pairing(
+            refresh_token=body.refreshToken,
+            fingerprint=body.deviceFingerprint or body.machineId,
+            machine_id=body.machineId,
+            ip=_ip(request),
+        )
+    except LicenceFailure as exc:
+        return WpLicencePairStartResponse(
+            accepted=False, error=exc.code, message=exc.message
+        )
+    return WpLicencePairStartResponse(**result)
+
+
+@router.post(
+    "/api/v1/licence/pair/redeem", response_model=WpLicenceSessionResponse
+)
+def licence_pair_redeem(
+    body: WpLicencePairRedeemBody, request: Request
+) -> WpLicenceSessionResponse:
+    """Activates a phone on the licence of the computer whose QR it scanned."""
+    try:
+        result = _service().redeem_pairing(
+            pair_token=body.pairToken,
+            fingerprint=body.deviceFingerprint or body.machineId,
+            machine_id=body.machineId,
+            device_name=body.deviceName,
+            install_id=body.installId,
             app_version=body.appVersion,
             ip=_ip(request),
         )

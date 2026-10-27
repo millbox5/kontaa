@@ -11,7 +11,12 @@ import { PlatformIcon, platformLabel, platformOf } from "@/components/platform-i
 import { Cell, Empty, Notice, Panel, Pill, Row, Table, pillTone } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
 import { licenceServerConfigured } from "@/lib/env";
-import { listServerLicences, type ServerLicence } from "@/lib/licence/server";
+import {
+  listServerEvents,
+  listServerLicences,
+  type ServerEvent,
+  type ServerLicence,
+} from "@/lib/licence/server";
 import { day, formatMoment, isPast, number, text } from "@/lib/records";
 import { listLicences } from "@/lib/registry";
 import { listSchools } from "@/lib/schools";
@@ -30,10 +35,15 @@ export default async function LicencesPage() {
 
   const serverEnabled = licenceServerConfigured();
   let serverRows: ServerLicence[] = [];
+  let serverEvents: ServerEvent[] = [];
   let serverError = "";
   if (serverEnabled) {
     try {
-      serverRows = await listServerLicences();
+      [serverRows, serverEvents] = await Promise.all([
+        listServerLicences(),
+        // The audit trail is a nice-to-have: never fail the page over it.
+        listServerEvents().catch(() => [] as ServerEvent[]),
+      ]);
     } catch (error) {
       serverError =
         error instanceof Error ? error.message : "The licensing server could not be read.";
@@ -98,7 +108,10 @@ export default async function LicencesPage() {
                     <div className="flex flex-wrap items-center gap-3">
                       <Pill tone={pillTone(licence.status)}>{licence.status}</Pill>
                       <span className="text-[13px] text-ink-soft">
-                        {licence.seatsUsed}/{licence.seats} seats · {licence.planCode ?? licence.plan}
+                        {licence.seatsUsed}/{licence.seats} seats
+                        {licence.phonesUsed ? ` · ${licence.phonesUsed} phone${licence.phonesUsed === 1 ? "" : "s"}` : ""}
+                        {" · "}
+                        {licence.planCode ?? licence.plan}
                       </span>
                       <ServerLicenceActions
                         licenceId={licence.licenceId}
@@ -163,7 +176,9 @@ export default async function LicencesPage() {
                                 <span className="min-w-0">
                                   <span className="block">{device.name || "Unnamed"}</span>
                                   <span className="block text-[12px] text-ink-faint">
-                                    {platformLabel(platformOf("", device.name, device.appVersion))}
+                                    {device.kind === "phone"
+                                      ? `Phone · paired from ${device.pairedBy || "a computer"} · no seat`
+                                      : platformLabel(platformOf("", device.name, device.appVersion))}
                                   </span>
                                   <span className="block font-mono text-[13px] text-ink-faint">
                                     {device.machineId.slice(0, 18)}…
@@ -180,6 +195,7 @@ export default async function LicencesPage() {
                                 licenceId={licence.licenceId}
                                 deviceId={device.deviceId}
                                 status={device.status}
+                                kind={device.kind}
                               />
                             </Cell>
                           </Row>
@@ -187,6 +203,9 @@ export default async function LicencesPage() {
                       </Table>
                     </div>
                   </div>
+                  <LicenceActivity
+                    events={serverEvents.filter((event) => event.licenceId === licence.licenceId)}
+                  />
                 </article>
               ))}
             </div>
@@ -276,5 +295,52 @@ export default async function LicencesPage() {
         )}
       </Panel>
     </div>
+  );
+}
+
+/** Plain wording for the licensing server's audit events. */
+const EVENT_LABELS: Record<string, string> = {
+  licence_issued: "Licence issued",
+  device_activated: "Computer activated",
+  activation_refused: "Activation refused",
+  heartbeat_refused: "Check-in refused",
+  code_reissued: "Code reissued",
+  device_revoked: "Device removed",
+  device_approved: "Hardware change approved",
+  device_mismatch: "Hardware changed",
+  phone_pairing_started: "QR code shown for a phone",
+  phone_paired: "Phone paired",
+  phone_pairing_refused: "Phone pairing refused",
+  phone_released: "Phone allowed to pair again",
+  licence_revoked: "Licence revoked",
+  licence_suspended: "Licence suspended",
+  licence_resumed: "Licence resumed",
+  licence_extended: "Licence extended",
+  seats_changed: "Seats changed",
+};
+
+function LicenceActivity({ events }: { events: ServerEvent[] }) {
+  if (events.length === 0) return null;
+  return (
+    <details className="border-t border-line px-3 py-2">
+      <summary className="cursor-pointer text-[13px] font-medium uppercase tracking-wide text-ink-soft">
+        Recent activity ({events.length})
+      </summary>
+      <ul className="mt-2 space-y-1.5">
+        {events.slice(0, 25).map((event) => (
+          <li key={event.id} className="flex flex-wrap gap-x-3 text-[13px]">
+            <span className="w-36 shrink-0 text-ink-faint">{formatMoment(event.createdAt)}</span>
+            <span
+              className={
+                event.event.startsWith("phone_") ? "font-medium text-primary" : "font-medium"
+              }
+            >
+              {EVENT_LABELS[event.event] ?? event.event.replaceAll("_", " ")}
+            </span>
+            <span className="min-w-0 text-ink-soft">{event.detail}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

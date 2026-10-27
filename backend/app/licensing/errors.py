@@ -22,6 +22,11 @@ INVALID_REFRESH = "invalid_refresh"
 RATE_LIMITED = "rate_limited"
 NOT_FOUND = "not_found"
 SERVER_ERROR = "server_error"
+# Phone pairing by QR code.
+PAIRING_INVALID = "pairing_invalid"
+PAIRING_EXPIRED = "pairing_expired"
+PHONE_LIMIT_REACHED = "phone_limit_reached"
+NOT_A_COMPUTER = "not_a_computer"
 
 
 @dataclass(slots=True)

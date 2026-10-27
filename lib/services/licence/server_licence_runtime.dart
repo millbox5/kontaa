@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:uuid/uuid.dart';
 
 import '../../core/config/constants.dart';
@@ -8,6 +10,7 @@ import '../../data/local/dao/school_dao.dart';
 import '../../domain/enums.dart';
 import '../../domain/models/licence.dart';
 import 'licence_codec.dart';
+import 'phone_pairing_code.dart';
 import 'server_licence_api.dart';
 import 'server_licence_token.dart';
 
@@ -128,7 +131,6 @@ class ServerLicenceRuntime {
     if (normalized.length != 6) return LicenceKeyError.invalidCode;
 
     final identity = await school.installIdentity();
-    final currentSchool = await school.current();
 
     final ServerLicenceSession session;
     try {
@@ -145,6 +147,66 @@ class ServerLicenceRuntime {
       return LicenceKeyError.serverUnavailable;
     }
 
+    return _install(session, identity.installId, identity.machineId);
+  }
+
+  /// Activates this phone from the QR code an activated computer shows.
+  ///
+  /// The phone joins the computer's licence without taking a seat; the admin
+  /// panel lists it under that licence with the computer that paired it.
+  Future<LicenceKeyError?> activateFromPairing(String scanned) async {
+    final token = PhonePairingCode.tokenFrom(scanned);
+    if (token == null) return LicenceKeyError.pairingInvalid;
+
+    final identity = await school.installIdentity();
+    final ServerLicenceSession session;
+    try {
+      session = await api.redeemPairing(
+        pairToken: token,
+        deviceFingerprint: identity.machineId,
+        machineId: identity.machineId,
+        deviceName: _deviceName(),
+        installId: identity.installId,
+        appVersion: AppConstants.appVersion,
+      );
+    } on ServerLicenceUnreachable catch (error) {
+      AppLogger.warning('Phone pairing server unreachable: $error');
+      return LicenceKeyError.serverUnavailable;
+    }
+    return _install(session, identity.installId, identity.machineId);
+  }
+
+  /// A QR code this computer can show to activate a phone.
+  Future<({PhonePairingTicket? ticket, LicenceKeyError? error})>
+  startPhonePairing() async {
+    final refresh = await refreshToken();
+    if (refresh == null) {
+      return (ticket: null, error: LicenceKeyError.reactivationRequired);
+    }
+    final identity = await school.installIdentity();
+    try {
+      final ticket = await api.startPairing(
+        refreshToken: refresh,
+        deviceFingerprint: identity.machineId,
+        machineId: identity.machineId,
+      );
+      if (!ticket.accepted || ticket.token.isEmpty) {
+        return (ticket: null, error: _mapError(ticket.error));
+      }
+      return (ticket: ticket, error: null);
+    } on ServerLicenceUnreachable catch (error) {
+      AppLogger.warning('Phone pairing server unreachable: $error');
+      return (ticket: null, error: LicenceKeyError.serverUnavailable);
+    }
+  }
+
+  /// Verifies the server's token and stores the licence on this device.
+  Future<LicenceKeyError?> _install(
+    ServerLicenceSession session,
+    String installId,
+    String machineId,
+  ) async {
+    final currentSchool = await school.current();
     if (!session.accepted) {
       return _mapError(session.error);
     }
@@ -156,7 +218,7 @@ class ServerLicenceRuntime {
     final result = await codec.read(
       rawToken,
       expectedSchoolCode: currentSchool?.code,
-      machineId: identity.machineId,
+      machineId: machineId,
     );
     if (!result.isValid) {
       AppLogger.warning('Licence token refused: ${result.message}');
@@ -172,8 +234,8 @@ class ServerLicenceRuntime {
       payload: token.payload,
       signature: token.signature,
       activatedAt: existing?.activatedAt ?? now,
-      installId: identity.installId,
-      machineId: identity.machineId,
+      installId: installId,
+      machineId: machineId,
       lastValidatedAt: now,
       source: LicenceSource.server,
     );
@@ -454,13 +516,38 @@ class ServerLicenceRuntime {
     'invalid_refresh' => LicenceKeyError.reactivationRequired,
     'rate_limited' => LicenceKeyError.rateLimited,
     'not_found' => LicenceKeyError.serverError,
+    'pairing_invalid' => LicenceKeyError.pairingInvalid,
+    'pairing_expired' => LicenceKeyError.pairingExpired,
+    'phone_limit_reached' => LicenceKeyError.phoneLimitReached,
+    'not_a_computer' => LicenceKeyError.notAComputer,
     _ => LicenceKeyError.serverError,
   };
 
+  /// How the admin panel names this device: its platform, and the computer's
+  /// own name where the platform has a meaningful one.
   String _deviceName() {
-    // Keep it short and useful in the admin panel. The platform name is not
-    // available here without adding a dependency; the machine fingerprint is
-    // already shown separately.
-    return 'Kontaa desktop';
+    final String platform;
+    if (Platform.isAndroid) {
+      platform = 'Android phone';
+    } else if (Platform.isIOS) {
+      platform = 'iPhone';
+    } else if (Platform.isWindows) {
+      platform = 'Windows';
+    } else if (Platform.isMacOS) {
+      platform = 'Mac';
+    } else if (Platform.isLinux) {
+      platform = 'Linux';
+    } else {
+      platform = 'Kontaa device';
+    }
+    if (Platform.isAndroid || Platform.isIOS) return platform;
+    try {
+      final host = Platform.localHostname.trim();
+      return host.isEmpty || host == 'localhost'
+          ? platform
+          : '$platform · $host';
+    } on Object {
+      return platform;
+    }
   }
 }

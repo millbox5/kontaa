@@ -144,9 +144,26 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         last_seen_at        DATETIME(6)  NOT NULL,
         revoked_at          DATETIME(6)  NULL,
         revoked_reason      VARCHAR(255) NULL,
+        kind                VARCHAR(16)  NOT NULL DEFAULT 'computer',
+        paired_by           CHAR(36)     NULL,
         PRIMARY KEY (id),
         UNIQUE KEY uq_licence_device (licence_id, device_fingerprint),
         KEY idx_licence_devices_status (licence_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS licence_pairings (
+        id                CHAR(36)     NOT NULL,
+        licence_id        VARCHAR(64)  NOT NULL,
+        device_id         CHAR(36)     NOT NULL,
+        token_hash        CHAR(64)     NOT NULL,
+        created_at        DATETIME(6)  NOT NULL,
+        expires_at        DATETIME(6)  NOT NULL,
+        used_at           DATETIME(6)  NULL,
+        used_by_device_id CHAR(36)     NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_licence_pairing_token (token_hash),
+        KEY idx_licence_pairings_licence (licence_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
     """
@@ -591,6 +608,23 @@ def _create_database_if_missing() -> None:
             )
 
 
+def _ensure_device_columns(conn: Any) -> None:
+    """Phones paired by QR code: their kind, and the computer that paired them."""
+    additions = (
+        ("kind", "VARCHAR(16) NOT NULL DEFAULT 'computer'"),
+        ("paired_by", "CHAR(36) NULL"),
+    )
+    with conn.cursor() as cur:
+        for name, definition in additions:
+            try:
+                cur.execute(
+                    f"ALTER TABLE licence_devices ADD COLUMN `{name}` {definition}"
+                )
+            except Exception as exc:  # duplicate column / permissions
+                if "Duplicate column" not in str(exc) and "1060" not in str(exc):
+                    raise
+
+
 def ensure_schema() -> bool:
     """Create the database, tables and migrations. Returns True on success."""
     if not enabled():
@@ -603,6 +637,7 @@ def ensure_schema() -> bool:
                     cur.execute(statement)
             _migrate_sync_records(conn)
             _ensure_licence_columns(conn)
+            _ensure_device_columns(conn)
             _ensure_payment_columns(conn)
             _ensure_school_columns(conn)
             _backfill_mirrors(conn)

@@ -7,6 +7,7 @@ import 'package:kontaa/domain/enums.dart';
 import 'package:kontaa/domain/models/licence.dart';
 import 'package:kontaa/services/licence/licence_codec.dart';
 import 'package:kontaa/services/licence/licence_evaluator.dart';
+import 'package:kontaa/services/licence/phone_pairing_code.dart';
 import 'package:kontaa/services/licence/server_licence_api.dart';
 import 'package:kontaa/services/licence/server_licence_runtime.dart';
 import 'package:kontaa/services/licence/server_licence_token.dart';
@@ -52,6 +53,50 @@ class _SigningApi implements ServerLicenceApi {
     required String machineId,
     required String appVersion,
   }) async => _session(deviceFingerprint);
+
+  /// Pair tokens the fake server has handed out, and the ones already used.
+  final Set<String> issuedPairTokens = {};
+  final Set<String> usedPairTokens = {};
+  String? lastPairingRefresh;
+
+  @override
+  Future<PhonePairingTicket> startPairing({
+    required String refreshToken,
+    required String deviceFingerprint,
+    required String machineId,
+  }) async {
+    lastPairingRefresh = refreshToken;
+    final token = 'pair-token-${issuedPairTokens.length}-abcdefghijklmnop';
+    issuedPairTokens.add(token);
+    return PhonePairingTicket(
+      accepted: true,
+      token: token,
+      expiresAt: DateTime.utc(2026, 3, 1, 0, 10),
+      schoolCode: 'RW-001',
+      schoolName: 'Test School',
+      phonesUsed: 0,
+      phonesAllowed: 6,
+    );
+  }
+
+  @override
+  Future<ServerLicenceSession> redeemPairing({
+    required String pairToken,
+    required String deviceFingerprint,
+    required String machineId,
+    required String deviceName,
+    required String installId,
+    required String appVersion,
+  }) async {
+    if (!issuedPairTokens.contains(pairToken) ||
+        !usedPairTokens.add(pairToken)) {
+      return const ServerLicenceSession(
+        accepted: false,
+        error: 'pairing_invalid',
+      );
+    }
+    return _session(deviceFingerprint);
+  }
 
   Future<ServerLicenceSession> _session(String fingerprint) async {
     final token = await signer(fingerprint);
@@ -272,5 +317,84 @@ void main() {
 
     expect(state.status, LicenseStatus.invalid);
     expect(state.message, contains('offline'));
+  });
+
+  test('a computer\'s QR code activates a phone, once', () async {
+    final ctx = await TestContext.create();
+    addTearDown(ctx.dispose);
+    await ctx.school.create(
+      name: 'Test School',
+      code: 'RW-001',
+      type: SchoolType.secondary,
+      district: 'Gasabo',
+      sector: 'Remera',
+      cell: 'Nyabisindu',
+      village: 'Amahoro',
+      phone: '0788000000',
+      email: 'info@test.rw',
+      headTeacherName: 'J. Mutabazi',
+      academicYear: '2026',
+    );
+
+    final pair = await _keyPair();
+    final codec = ServerLicenceTokenCodec(publicKeyPem: await _publicPem(pair));
+    final api = _SigningApi(
+      (fingerprint) => _signedToken(pair, fingerprint: fingerprint),
+    );
+    ServerLicenceRuntime runtimeWith(_MemorySecrets secrets) =>
+        ServerLicenceRuntime(
+          licences: ctx.licences,
+          school: ctx.school,
+          api: api,
+          codec: codec,
+          secrets: secrets,
+          clock: () => DateTime.utc(2026, 3, 1),
+        );
+
+    // The computer is activated, so it can ask for a QR code.
+    final computer = runtimeWith(_MemorySecrets());
+    expect(await computer.activate('123456'), isNull);
+    final started = await computer.startPhonePairing();
+    expect(started.error, isNull);
+    expect(api.lastPairingRefresh, 'refresh-token');
+    final qr = PhonePairingCode.encode(
+      token: started.ticket!.token,
+      schoolCode: started.ticket!.schoolCode,
+      schoolName: started.ticket!.schoolName,
+    );
+    expect(PhonePairingCode.schoolNameFrom(qr), 'Test School');
+
+    // The phone (a fresh install) scans it and is licensed.
+    await ctx.licences.clear();
+    final phone = runtimeWith(_MemorySecrets());
+    expect(await phone.activateFromPairing(qr), isNull);
+    final licence = (await ctx.licences.current())!;
+    expect(licence.source, LicenceSource.server);
+    expect(licence.payload.licenceId, 'KON-TEST');
+
+    // A second scan of the same code is refused by the server.
+    expect(await phone.activateFromPairing(qr), LicenceKeyError.pairingInvalid);
+    // Anything that is not a Kontaa code never reaches the server.
+    expect(
+      await phone.activateFromPairing('https://example.com/?t=abc'),
+      LicenceKeyError.pairingInvalid,
+    );
+  });
+
+  test('a device without a server session cannot show a QR code', () async {
+    final ctx = await TestContext.create();
+    addTearDown(ctx.dispose);
+    final pair = await _keyPair();
+    final runtime = ServerLicenceRuntime(
+      licences: ctx.licences,
+      school: ctx.school,
+      api: _SigningApi((fp) => _signedToken(pair, fingerprint: fp)),
+      codec: ServerLicenceTokenCodec(publicKeyPem: await _publicPem(pair)),
+      secrets: _MemorySecrets(),
+    );
+
+    final started = await runtime.startPhonePairing();
+    expect(started.ticket, isNull);
+    expect(started.error, LicenceKeyError.reactivationRequired);
   });
 }

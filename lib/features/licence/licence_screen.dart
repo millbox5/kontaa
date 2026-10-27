@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kontaa/features/licence/payment_sheet.dart';
+import 'package:kontaa/features/licence/phone_pairing.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
@@ -154,6 +155,11 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
           _StatusCard(licence: licence),
           if (licence.payload case final LicencePayload payload)
             _DetailsCard(payload: payload),
+          // A phone takes the licence of a computer by scanning its QR code;
+          // a licensed computer shows that code.
+          if (isPhone) ScanComputerCard(hasLicence: licence.payload != null),
+          if (!isPhone && canActivate && licence.payload != null)
+            const AddPhoneCard(),
           if (canActivate)
             _PayCard(
               hasLicence: licence.payload != null,
