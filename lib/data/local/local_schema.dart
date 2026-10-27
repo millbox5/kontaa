@@ -17,6 +17,7 @@ class LocalSchema {
     5: _v5,
     6: _v6,
     7: _v7,
+    8: _v8,
   };
 
   static const List<String> _v1 = [
@@ -521,5 +522,25 @@ class LocalSchema {
     "ALTER TABLE department_approvers ADD COLUMN title TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE users ADD COLUMN job_title TEXT NOT NULL DEFAULT ''",
     'ALTER TABLE users ADD COLUMN signature TEXT',
+  ];
+
+  /// v8: an approver id is `dap_<department>_<user>` (77 characters) but the
+  /// server's client id column holds 64, so pulled copies came back under a
+  /// truncated id and every approver was stored twice — the count went up and
+  /// a removal left the extra copy behind. The full-id row is the one the
+  /// editor writes and the approval chain reads, so drop the truncated copies
+  /// beside it. This deletes locally only; both copies name the same server
+  /// record, so nothing needs syncing.
+  static const List<String> _v8 = [
+    '''
+    DELETE FROM department_approvers
+    WHERE id <> 'dap_' || department_id || '_' || user_id
+      AND EXISTS (
+        SELECT 1 FROM department_approvers AS kept
+        WHERE kept.department_id = department_approvers.department_id
+          AND kept.user_id = department_approvers.user_id
+          AND kept.id = 'dap_' || kept.department_id || '_' || kept.user_id
+      )
+    ''',
   ];
 }

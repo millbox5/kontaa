@@ -1,3 +1,5 @@
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
 import '../../../domain/models/department.dart';
 import 'base_dao.dart';
 
@@ -32,7 +34,7 @@ class DepartmentDao extends BaseDao<Department> {
   /// Departments with their approver and item counts, for the admin list.
   Future<List<Map<String, Object?>>> overview() => raw('''
         SELECT d.*,
-          (SELECT COUNT(*) FROM department_approvers a
+          (SELECT COUNT(DISTINCT a.user_id) FROM department_approvers a
              WHERE a.department_id = d.id AND a.deleted_at IS NULL) AS approver_count,
           (SELECT COUNT(*) FROM items i
              WHERE i.department_id = d.id AND i.deleted_at IS NULL) AS item_count
@@ -86,43 +88,63 @@ class DepartmentDao extends BaseDao<Department> {
       );
     }
 
-    final current = await approvers.forDepartment(departmentId);
     final now = DateTime.now().toUtc();
     final handle = await db.database;
     await handle.transaction((txn) async {
-      for (final row in current) {
+      final current = <String, DepartmentApprover>{};
+      final rows = await txn.query(
+        approvers.table,
+        where: 'department_id = ? AND deleted_at IS NULL',
+        whereArgs: [departmentId],
+        orderBy: 'position ASC, created_at ASC',
+      );
+      for (final map in rows) {
+        final row = approvers.fromMap(map);
+        // An approver's id is built from the department and the person, but
+        // the server only keeps 64 characters of it, so pulls parked a
+        // second, truncated copy of the same row beside the real one. Every
+        // count then included both. Keep one row per person, preferring the
+        // full id.
+        final canonical = DepartmentApprover.idFor(departmentId, row.userId);
+        final kept = current[row.userId];
+        if (kept == null) {
+          current[row.userId] = row;
+        } else if (row.id == canonical && kept.id != canonical) {
+          current[row.userId] = row;
+          await approvers.deleteLocally(kept.id, executor: txn);
+        } else {
+          await approvers.deleteLocally(row.id, executor: txn);
+        }
+      }
+      for (final row in current.values) {
         if (!unique.contains(row.userId)) {
           await approvers.softDelete(row.id, executor: txn);
         }
       }
       for (final (index, userId) in unique.indexed) {
-        final existing = current.where((row) => row.userId == userId);
-        final id = DepartmentApprover.idFor(departmentId, userId);
+        final existing = current[userId];
         final place = places[userId];
-        final signLabel =
-            place?.signLabel.trim() ??
-            (existing.isEmpty ? '' : existing.first.signLabel);
-        final title =
-            place?.title.trim() ??
-            (existing.isEmpty ? '' : existing.first.title);
-        if (existing.isNotEmpty &&
-            existing.first.position == index &&
-            existing.first.signLabel == signLabel &&
-            existing.first.title == title) {
+        final signLabel = place?.signLabel.trim() ?? existing?.signLabel ?? '';
+        final title = place?.title.trim() ?? existing?.title ?? '';
+        if (existing != null &&
+            existing.id == DepartmentApprover.idFor(departmentId, userId) &&
+            existing.position == index &&
+            existing.signLabel == signLabel &&
+            existing.title == title) {
           continue;
         }
         await approvers.save(
           DepartmentApprover(
-            id: id,
+            id: existing?.id ?? DepartmentApprover.idFor(departmentId, userId),
             departmentId: departmentId,
             userId: userId,
             position: index,
             assignedBy: assignedBy,
             signLabel: signLabel,
             title: title,
-            createdAt: existing.isEmpty ? now : existing.first.createdAt,
+            createdAt: existing?.createdAt ?? now,
             updatedAt: now,
-            remoteId: existing.isEmpty ? null : existing.first.remoteId,
+            remoteId: existing?.remoteId,
           ),
           executor: txn,
         );
@@ -143,12 +165,76 @@ class DepartmentApproverDao extends BaseDao<DepartmentApprover> {
   @override
   Map<String, Object?> toMap(DepartmentApprover entity) => entity.toMap();
 
-  Future<List<DepartmentApprover>> forDepartment(String departmentId) =>
-      findAll(
-        where: 'department_id = ?',
-        whereArgs: [departmentId],
-        orderBy: 'position ASC, created_at ASC',
-      );
+  Future<List<DepartmentApprover>> forDepartment(String departmentId) async {
+    final rows = await findAll(
+      where: 'department_id = ?',
+      whereArgs: [departmentId],
+      orderBy: 'position ASC, created_at ASC',
+    );
+    // A copy pulled from the server carries the server's truncated id (see
+    // [applyRemote]). Reading one entry per person keeps the editor and the
+    // approval chain from seeing the same approver twice.
+    final byUser = <String, DepartmentApprover>{};
+    for (final row in rows) {
+      final canonical = DepartmentApprover.idFor(departmentId, row.userId);
+      final kept = byUser[row.userId];
+      if (kept == null || (row.id == canonical && kept.id != canonical)) {
+        byUser[row.userId] = row;
+      }
+    }
+    return byUser.values.toList();
+  }
+
+  /// Removes a row on this device only, without queueing anything.
+  ///
+  /// Used for local copies of an approver that share one server record: a
+  /// queued delete would erase that record on every other machine.
+  Future<void> deleteLocally(String id, {DatabaseExecutor? executor}) async {
+    final exec = executor ?? await db.database;
+    await exec.delete(table, where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Pulls one row onto the row this device already has for that person.
+  ///
+  /// An approver id is `dap_<department>_<user>` (77 characters) while the
+  /// server stores client ids in 64, so the copy that comes back has a
+  /// truncated id. Written as-is it would add a second row for the same
+  /// person, and every count and the approval chain would show both. Match
+  /// by department and person instead, then drop any other local copies.
+  @override
+  Future<void> applyRemote(
+    Map<String, Object?> row, {
+    DatabaseExecutor? executor,
+  }) async {
+    final departmentId = row['department_id'];
+    final userId = row['user_id'];
+    if (departmentId is! String ||
+        userId is! String ||
+        departmentId.isEmpty ||
+        userId.isEmpty) {
+      await super.applyRemote(row, executor: executor);
+      return;
+    }
+
+    final exec = executor ?? await db.database;
+    final local = await exec.query(
+      table,
+      columns: const ['id'],
+      where: 'department_id = ? AND user_id = ?',
+      whereArgs: [departmentId, userId],
+      orderBy: 'created_at ASC',
+    );
+    final canonical = DepartmentApprover.idFor(departmentId, userId);
+    final keep = local.isEmpty || local.any((row) => row['id'] == canonical)
+        ? canonical
+        : local.first['id'] as String;
+
+    await super.applyRemote({...row, 'id': keep}, executor: executor);
+    for (final existing in local) {
+      final id = existing['id'];
+      if (id is String && id != keep) await deleteLocally(id, executor: exec);
+    }
+  }
 
   /// Approvers with their names, for the department editor and the chain.
   Future<List<Map<String, Object?>>> detailed(String departmentId) => raw(
@@ -166,7 +252,7 @@ class DepartmentApproverDao extends BaseDao<DepartmentApprover> {
   /// Departments a user signs for.
   Future<List<String>> departmentsFor(String userId) async {
     final rows = await raw(
-      'SELECT department_id FROM department_approvers '
+      'SELECT DISTINCT department_id FROM department_approvers '
       'WHERE user_id = ? AND deleted_at IS NULL',
       [userId],
     );
