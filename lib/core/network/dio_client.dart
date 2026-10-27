@@ -180,8 +180,16 @@ class DioClient {
         return const NetworkException(
           'The server certificate could not be verified.',
         );
-      case DioExceptionType.badResponse:
+          case DioExceptionType.badResponse:
         final status = error.response?.statusCode ?? 0;
+        if (status == 404) {
+          // The update file or check result was not found on the server. The
+          // UI already knows the filename, so surface it directly so the user
+          // sees "file not found" instead of a bare server error.
+          throw UpdateFileNotFound(
+            error.response?.requestOptions.path ?? 'unknown',
+          );
+        }
         return ServerException(
           _messageFrom(error.response) ??
               'The server returned an error ($status).',
@@ -218,4 +226,13 @@ class DioClient {
       response.statusCode,
     );
   }
+}
+
+/// The update file was not found on the server (HTTP 404).
+class UpdateFileNotFound implements Exception {
+  const UpdateFileNotFound(this.filename);
+  final String filename;
+
+  @override
+  String toString() => 'Update file not found: $filename';
 }

@@ -132,8 +132,10 @@ class UpdateController extends StateNotifier<UpdateStatus> {
         ),
       };
     } on UpdateFailure catch (error) {
-      state = quiet ? previous : UpdateError(error.message);
+      state = quiet ? previous : UpdateError(AutoUpdater.friendlyMessage(error));
       AppLogger.warning('Update failed: ${error.message}');
+    } on UpdateFileNotFound catch (error) {
+      state = quiet ? previous : UpdateError(AutoUpdater.friendlyMessage(error));
     } on AppException catch (error) {
       // Offline or server trouble: nothing to tell a user who did not ask.
       state = quiet ? previous : UpdateError(error.message);
@@ -153,7 +155,9 @@ class UpdateController extends StateNotifier<UpdateStatus> {
       final restart = await updater.installStaged();
       if (restart) exit(0);
     } on UpdateFailure catch (error) {
-      state = UpdateError(error.message);
+      state = UpdateError(AutoUpdater.friendlyMessage(error));
+    } on UpdateFileNotFound catch (error) {
+      state = UpdateError(AutoUpdater.friendlyMessage(error));
     }
   }
 

@@ -264,6 +264,22 @@ class AutoUpdater {
     return UpdateReady(version, notes: notes);
   }
 
+  /// Turns an update error into a friendly UI message. Only 404s are shown
+  /// as "file not found"; everything else falls back to a generic retryable
+  /// message so the user is never shown a stack trace or raw HTTP detail.
+  static String friendlyMessage(Object error) {
+    if (error is UpdateFileNotFound) {
+      return 'The update file was not found on the server.\n'
+          'Check that version ${error.filename} has been released by the '
+          'administrator, or try again later.';
+    }
+    if (error is UpdateFailure) {
+      return error.message;
+    }
+    return 'The update could not be downloaded. Check your internet connection '
+        'and try again, or contact support.';
+  }
+
   // ----------------------------------------------------------------- install
 
   /// Installs the staged update. On desktop this starts the helper and returns
