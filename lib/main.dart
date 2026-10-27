@@ -74,7 +74,7 @@ Future<bool> _installStagedUpdate(AppConfig config) async {
   try {
     final updater = AutoUpdater(
       service: AppUpdateService(
-        client: DioClient(config: config),
+        client: DioClient(config: config.updateServerConfig),
         config: config,
       ),
     );

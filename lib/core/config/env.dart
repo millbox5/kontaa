@@ -186,6 +186,14 @@ class AppConfig {
     allowLocalVerificationFallback: allowLocalVerificationFallback,
   );
 
+  /// The same configuration, addressed to the host that publishes builds.
+  ///
+  /// Releases are uploaded to the licensing service, not to PocketBase, and
+  /// only that service answers `/api/v1/app/update` and `/api/v1/app/download`.
+  /// Asking the sync server for them is a 404 on every install.
+  AppConfig get updateServerConfig =>
+      copyWith(apiBaseUrlOverride: licenceApiBaseUrl);
+
   /// Reads the compile-time overrides.
   factory AppConfig.fromEnvironment({Environment? defaultEnvironment}) {
     const url = String.fromEnvironment('RSSMS_API_BASE_URL');

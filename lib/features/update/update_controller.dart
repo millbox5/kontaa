@@ -71,7 +71,10 @@ final autoUpdaterProvider = Provider<AutoUpdater>((ref) {
     service: AppUpdateService(
       // Generous: the receive timeout is the longest pause between bytes, and
       // school connections can stall while a large update downloads.
-      client: DioClient(config: config, timeout: const Duration(seconds: 60)),
+      client: DioClient(
+        config: config.updateServerConfig,
+        timeout: const Duration(seconds: 60),
+      ),
       config: config,
     ),
   );

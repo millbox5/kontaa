@@ -2,7 +2,7 @@ name: kontaa
 description: "Rwandan Schools Stock Management System"
 publish_to: 'none'
 
-version: 1.6.4+1604
+version: 1.6.5+1605
 
 environment:
   sdk: ^3.12.2

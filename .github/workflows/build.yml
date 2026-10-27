@@ -351,9 +351,28 @@ jobs:
               offset=$((offset + $(stat -c %s "$part")))
             done
             rm -f apk-chunk.*.part
-            curl --fail-with-body --silent --show-error \
+            published="$(curl --fail-with-body --silent --show-error \
               --request POST "${base}/chunked/${upload_id}/finish" \
-              --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN"
+              --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN")"
+            echo "$published"
+            server_file="$(printf '%s' "$published" | sed -n 's/.*"filename":"\([^"]*\)".*/\1/p')"
+            if [ -z "$server_file" ]; then
+              echo "::warning::The update server did not name the published file: $published"
+              exit 0
+            fi
+            # An upload the update endpoint does not offer, or a download that
+            # 404s, means installed apps cannot update even though CI is green.
+            offer="$(curl --silent --show-error \
+              "${UPDATE_SERVER_URL%/}/api/v1/app/update?platform=android&currentVersion=0.0.0")"
+            echo "$offer"
+            if ! printf '%s' "$offer" | grep -q "\"filename\":\"${server_file}\""; then
+              echo "::warning::The update endpoint does not offer ${server_file}."
+            fi
+            code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              --range 0-0 "${UPDATE_SERVER_URL%/}/api/v1/app/download?file=${server_file}")"
+            if [ "$code" != "200" ] && [ "$code" != "206" ]; then
+              echo "::warning::Downloading ${server_file} answers ${code}; installs cannot update yet."
+            fi
             echo "Published ${apk} (${total} bytes) in chunks."
             rm -f "$body"
             exit 0
