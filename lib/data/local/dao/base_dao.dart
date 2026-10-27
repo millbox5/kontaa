@@ -47,11 +47,22 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
     final row = {...toMap(entity), 'sync_state': SyncState.pending.storageKey};
 
     await _inTransaction(executor, (exec) async {
-      await exec.insert(
+      // Update in place when the row exists. INSERT OR REPLACE would delete
+      // it first, and with foreign keys on that cascades: re-saving a
+      // requisition wiped its approvals, a stock take its counted lines.
+      final changed = await exec.update(
         table,
         row,
-        conflictAlgorithm: ConflictAlgorithm.replace,
+        where: 'id = ?',
+        whereArgs: [entity.id],
       );
+      if (changed == 0) {
+        await exec.insert(
+          table,
+          row,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
       await outbox.recordChange(
         entity: table,
         entityId: entity.id,

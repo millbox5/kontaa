@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:path_provider/path_provider.dart';
@@ -16,6 +17,7 @@ import 'package:kontaa/services/profile/profile_uploads.dart';
 import 'package:kontaa/features/update/update_controller.dart';
 import 'package:kontaa/domain/models/school.dart';
 import 'package:kontaa/features/auth/sign_in_screen.dart';
+import 'package:kontaa/features/common/file_view_pages.dart';
 import 'package:kontaa/features/common/loaders.dart';
 import 'package:kontaa/features/common/ui.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
@@ -118,6 +120,13 @@ class SettingsScreen extends ConsumerWidget {
             title: 'Support',
             child: Column(
               children: [
+                EntryRow(
+                  title: 'User manual',
+                  subtitle:
+                      'A complete guide to inventory, requisitions and reports.',
+                  trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                  onTap: () => _openManual(context),
+                ),
                 EntryRow(
                   title: 'Log files',
                   subtitle:
@@ -228,6 +237,28 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _openManual(BuildContext context) async {
+    try {
+      final data = await rootBundle.load(
+        'assets/manual/kontaa-user-manual.pdf',
+      );
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PdfViewPage(
+            title: 'Kontaa user manual',
+            bytes: data.buffer.asUint8List(),
+            fileName: 'kontaa-user-manual.pdf',
+          ),
+        ),
+      );
+    } on Object {
+      if (context.mounted) {
+        _showSnack(context, 'The user manual could not be opened.');
+      }
+    }
+  }
+
   Future<void> _openLogFolder(BuildContext context, Directory folder) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final path = folder.path;
@@ -251,7 +282,11 @@ class SettingsScreen extends ConsumerWidget {
     final district = data['district'] ?? '';
     final lines = [
       if (district.isNotEmpty) ...[
-        '${RwandaProvinces.forDistrict(district) ?? '?'} Province',
+        switch (RwandaProvinces.forDistrict(district)) {
+          null => 'Unknown province',
+          'Kigali City' => 'City of Kigali',
+          final province => '$province Province',
+        },
         '$district District',
       ],
       if ((data['sector'] ?? '').isNotEmpty) '${data['sector']} Sector',
