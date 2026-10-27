@@ -26,27 +26,30 @@ void main() {
     await ctx.engine(transport).run();
   }
 
-  test('a role with a list of permissions and a boolean flag applies', () async {
-    await pull({
-      'roles': [
-        {
-          'id': 'role_normal_staff',
-          'code': 'normal_staff',
-          'name': 'Normal Staff',
-          'description': 'Raises requisitions.',
-          'permissions': ['requisitions.create', 'reports.view'],
-          'is_system': true,
-          'deleted_at': null,
-          'created_at': '2026-10-26 08:55:03.614Z',
-          'updated_at': '2099-10-26 08:55:03.614Z',
-        },
-      ],
-    });
+  test(
+    'a role with a list of permissions and a boolean flag applies',
+    () async {
+      await pull({
+        'roles': [
+          {
+            'id': 'role_normal_staff',
+            'code': 'normal_staff',
+            'name': 'Normal Staff',
+            'description': 'Raises requisitions.',
+            'permissions': ['requisitions.create', 'reports.view'],
+            'is_system': true,
+            'deleted_at': null,
+            'created_at': '2026-10-26 08:55:03.614Z',
+            'updated_at': '2099-10-26 08:55:03.614Z',
+          },
+        ],
+      });
 
-    final role = await ctx.roles.findById('role_normal_staff');
-    expect(role?.permissions, {'requisitions.create', 'reports.view'});
-    expect(role?.isSystem, isTrue);
-  });
+      final role = await ctx.roles.findById('role_normal_staff');
+      expect(role?.permissions, {'requisitions.create', 'reports.view'});
+      expect(role?.isSystem, isTrue);
+    },
+  );
 
   test('a user with boolean flags applies', () async {
     await pull({

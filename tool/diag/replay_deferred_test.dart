@@ -15,7 +15,9 @@ void main() {
   databaseFactory = databaseFactoryFfi;
 
   test('replay', () async {
-    final data = AppData(LocalDatabase.atPath(Platform.environment['DIAG_DB']!));
+    final data = AppData(
+      LocalDatabase.atPath(Platform.environment['DIAG_DB']!),
+    );
     await data.db.open();
     final raw = await data.sync.meta('sync.deferred_pull') ?? '[]';
     final targets = SyncTargetRegistry.fromDaos(

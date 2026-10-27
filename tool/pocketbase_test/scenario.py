@@ -188,16 +188,16 @@ check("approver limit enforced", r["department_approvers:dap_dep3_b"]["status"] 
 st, lst = call("GET", "/api/collections/requisition_approvals/records", None, tok["keeper"])
 check("keeper can list approvals in school", st == 200 and lst["totalItems"] >= 2, (st, lst))
 
-# 18. Seat management: one live session per account.
+# 18. Seat management: a second device signs in without ending the first.
+#
+# Signing in on a phone must never sign the computer out: both stay live and
+# keep syncing, and only an administrator can end a device.
 st, s1 = call("POST", "/api/v1/session/start", {"installId": "pc-A", "deviceLabel": "Office PC"}, tok["keeper"])
 check("first session starts", st == 200 and s1.get("sessionId"), (st, s1))
-st, conflict = call("POST", "/api/v1/session/start", {"installId": "pc-B", "deviceLabel": "Laptop"}, tok["keeper"])
-check("a second live session is refused", st == 409 and conflict.get("device") == "Office PC", (st, conflict))
-st, s2 = call("POST", "/api/v1/session/start", {"installId": "pc-B", "deviceLabel": "Laptop", "force": True}, tok["keeper"])
-check("taking over is allowed", st == 200, (st, s2))
-st, res = call("POST", "/api/v1/sync/push", {"records": []}, tok["keeper"], {"X-Kontaa-Session": s1["sessionId"]})
-check("the displaced computer is refused", st == 401 and "SESSION_ENDED" in res.get("message", ""), (st, res))
-check("the reason names the new computer", "Laptop" in res.get("message", ""), res)
+st, s2 = call("POST", "/api/v1/session/start", {"installId": "pc-B", "deviceLabel": "Laptop"}, tok["keeper"])
+check("a second device signs in as well", st == 200 and s2.get("sessionId"), (st, s2))
+st, _ = call("POST", "/api/v1/sync/push", {"records": []}, tok["keeper"], {"X-Kontaa-Session": s1["sessionId"]})
+check("the first device keeps syncing", st == 200, st)
 st, _ = call("GET", "/api/v1/sync/pull?schema=5", None, tok["keeper"], {"X-Kontaa-Session": s2["sessionId"]})
 check("the new session syncs", st == 200, st)
 st, _ = call("POST", "/api/v1/sync/push", {"records": []}, tok["keeper"])

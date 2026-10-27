@@ -1,12 +1,12 @@
 //
-// Seat management: one live session per account.
+// Seat management: one row per signed-in device.
 //
-// A device calls /api/v1/session/start right after signing in. If the account
-// is live on another computer (seen in the last LIVE_MINUTES), the start is
-// refused with 409 unless the user chooses to take over; taking over ends the
-// other session. Sync requests carry the session id in X-Kontaa-Session and
-// are refused once that session has ended, so the displaced computer stops
-// syncing and signs out.
+// A device calls /api/v1/session/start right after signing in and gets its own
+// session. Signing in on one device never ends another's: a school runs the
+// same account on a computer and on a phone, and both have to keep syncing.
+// Sync requests carry the session id in X-Kontaa-Session and are refused once
+// that session has ended, either because the device signed out or because an
+// administrator ended it from the sessions list.
 //
 // Builds that never send the header keep working: the check only applies to
 // clients that take part.
@@ -30,12 +30,6 @@ function parseTime(value) {
   if (!s) return 0;
   const t = Date.parse(s.replace(" ", "T"));
   return Number.isFinite(t) ? t : 0;
-}
-
-function asBool(value) {
-  if (value === true || value === 1) return true;
-  const s = String(value == null ? "" : value).toLowerCase();
-  return s === "1" || s === "true" || s === "yes";
 }
 
 function sessionHeader(e) {
@@ -75,31 +69,17 @@ function start(app, auth, body) {
   const install = text(body.installId, 64);
   if (!install) return { status: 400, body: { message: "The device did not say who it is." } };
   const label = text(body.deviceLabel, 96) || "another computer";
-  const nowMs = Date.now();
-  const multiple = asBool(auth.get("allow_multiple_sessions"));
-
-  const open = findSessions(app, "user = {:u} && revoked_at = ''", { u: auth.id }, 200);
-  const elsewhere = open.filter((s) => s.getString("install_id") !== install);
-  const live = elsewhere.filter((s) => isLive(s, nowMs));
-
-  if (live.length && !multiple && !asBool(body.force)) {
-    return {
-      status: 409,
-      body: {
-        code: "session_active",
-        message: "This account is signed in on " + (live[0].getString("device_label") || "another computer") + ".",
-        device: live[0].getString("device_label"),
-        lastSeenAt: live[0].getString("last_seen_at"),
-      },
-    };
-  }
-
   const now = nowText();
+
+  // A second device signs in without ending the first. Only a repeat sign-in
+  // on the *same* computer replaces that computer's earlier session, so a
+  // device never accumulates stale sessions of its own. Ending another
+  // device is an administrator action (revokeById), never a side effect of
+  // signing in here.
+  const open = findSessions(app, "user = {:u} && revoked_at = ''", { u: auth.id }, 200);
   for (const s of open) {
     if (s.getString("install_id") === install) {
       revoke(app, s, "Signed in again on this computer");
-    } else if (!multiple) {
-      revoke(app, s, "Signed in on " + label);
     }
   }
 
