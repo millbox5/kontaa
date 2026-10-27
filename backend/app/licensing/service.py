@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -28,6 +29,8 @@ REFRESH_TTL = timedelta(days=90)
 PAIRING_TTL = timedelta(minutes=10)
 # Phones do not hold a seat, but each paid computer may bring a few with it.
 PHONES_PER_SEAT = 3
+
+log = logging.getLogger("licensing")
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -783,8 +786,9 @@ class LicenceService:
             self._audit_refusal("activation_refused", exc.code, ip)
             raise
         except Exception:
-            # A unique-key race is the only expected failure here. Turning it
-            # into a seat message is friendlier than a 500.
+            # The app only sees a generic `server_error`, so record the real
+            # cause (an unloadable signing key, a database fault, ...) here.
+            log.exception("Activation failed unexpectedly (ip=%s)", ip or "-")
             self.limiter.fail(ip_key, code_key)
             raise LicenceFailure(
                 E.SERVER_ERROR, "The activation could not be completed.", 500

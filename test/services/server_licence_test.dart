@@ -33,6 +33,9 @@ class _SigningApi implements ServerLicenceApi {
 
   final Future<String> Function(String fingerprint) signer;
 
+  /// When set, heartbeats are refused with this server error code.
+  String? heartbeatRefusal;
+
   @override
   DioClient get client => throw UnimplementedError();
 
@@ -52,7 +55,13 @@ class _SigningApi implements ServerLicenceApi {
     required String deviceFingerprint,
     required String machineId,
     required String appVersion,
-  }) async => _session(deviceFingerprint);
+  }) async {
+    final refusal = heartbeatRefusal;
+    if (refusal != null) {
+      return ServerLicenceSession(accepted: false, error: refusal);
+    }
+    return _session(deviceFingerprint);
+  }
 
   /// Pair tokens the fake server has handed out, and the ones already used.
   final Set<String> issuedPairTokens = {};
@@ -279,6 +288,59 @@ void main() {
     state = await runtime.guard(licence, state, now: now);
     expect(state.status, LicenseStatus.invalid);
     expect(state.message, contains('clock'));
+  });
+
+  test('an unknown heartbeat refusal does not lock a valid licence', () async {
+    final ctx = await TestContext.create();
+    addTearDown(ctx.dispose);
+    await ctx.school.create(
+      name: 'Test School',
+      code: 'RW-001',
+      type: SchoolType.secondary,
+      district: 'Gasabo',
+      sector: 'Remera',
+      cell: 'Nyabisindu',
+      village: 'Amahoro',
+      phone: '0788000000',
+      email: 'info@test.rw',
+      headTeacherName: 'J. Mutabazi',
+      academicYear: '2026',
+    );
+
+    final pair = await _keyPair();
+    final api = _SigningApi(
+      (fingerprint) => _signedToken(pair, fingerprint: fingerprint),
+    );
+    final secrets = _MemorySecrets();
+    var now = DateTime.utc(2026, 3, 1);
+    final runtime = ServerLicenceRuntime(
+      licences: ctx.licences,
+      school: ctx.school,
+      api: api,
+      codec: ServerLicenceTokenCodec(publicKeyPem: await _publicPem(pair)),
+      secrets: secrets,
+      clock: () => now,
+    );
+    expect(await runtime.activate('123456'), isNull);
+    final licence = (await ctx.licences.current())!;
+
+    // The server answers, but with a fault this build cannot interpret: the
+    // licence stays usable and is retried instead of being locked.
+    api.heartbeatRefusal = 'server_error';
+    now = now.add(const Duration(hours: 2));
+    expect(await runtime.heartbeatIfDue(), isNull);
+    expect(secrets.values.containsKey('kontaa.licence.lock'), isFalse);
+
+    var state = const LicenceEvaluator().evaluate(licence, now: now);
+    state = await runtime.guard(licence, state, now: now);
+    expect(state.allowsWrite, isTrue, reason: state.message);
+
+    // A refusal that names a real problem still locks.
+    api.heartbeatRefusal = 'licence_suspended';
+    final locked = await runtime.heartbeatIfDue(force: true);
+    expect(locked, isNotNull);
+    expect(locked!.status, LicenseStatus.invalid);
+    expect(secrets.values['kontaa.licence.lock'], 'suspended');
   });
 
   test('runtime locks after the offline grace window', () async {

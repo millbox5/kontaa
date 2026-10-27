@@ -45,6 +45,18 @@ def _load_private_key() -> Ed25519PrivateKey:
     return key
 
 
+def check_signing_key() -> str:
+    """Load the signing key now and return its public PEM.
+
+    Signing happens lazily on the first activation or heartbeat, so a missing
+    or malformed key would otherwise stay invisible until an app is refused
+    with a generic ``server_error``. Called at start-up to surface that.
+    """
+    signer = TokenSigner()
+    signer.sign({"probe": True})
+    return signer.public_key_pem()
+
+
 def canonical_bytes(payload: dict[str, Any]) -> bytes:
     """The exact bytes signed by the server and verified by the app.
 

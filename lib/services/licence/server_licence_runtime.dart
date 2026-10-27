@@ -298,7 +298,19 @@ class ServerLicenceRuntime {
     }
 
     if (!session.accepted) {
-      final error = _mapError(session.error);
+      final code = session.error?.trim() ?? '';
+      if (!_lockingRefusals.contains(code)) {
+        // A refusal this build cannot interpret (or the server reporting its
+        // own fault as `server_error`) says nothing about whether the licence
+        // is still valid, so it must not lock it. Retry at the next interval;
+        // the offline guard still applies in the meantime.
+        AppLogger.warning(
+          'Licence heartbeat refused with "$code"; keeping the current '
+          'licence and retrying at the next interval.',
+        );
+        return null;
+      }
+      final error = _mapError(code);
       await _writeLock(error);
       return _lockedState(licence, error);
     }
@@ -499,6 +511,22 @@ class ServerLicenceRuntime {
 
   LicenceState _invalid(Licence licence, LicenceKeyError error) =>
       _lockedState(licence, error);
+
+  /// Refusals that say the licence or this device is no longer usable, so a
+  /// heartbeat that receives one locks the app until reactivation. Anything
+  /// else (including `server_error` and codes added after this build) is a
+  /// server-side fault and must not lock a licence that is still valid.
+  static const Set<String> _lockingRefusals = {
+    'invalid_refresh',
+    'not_found',
+    'licence_expired',
+    'licence_revoked',
+    'licence_suspended',
+    'licence_not_yet_valid',
+    'device_revoked',
+    'device_mismatch',
+    'device_pending_approval',
+  };
 
   static LicenceKeyError _mapError(String? code) => switch (code) {
     'invalid_code' || 'malformed_code' => LicenceKeyError.invalidCode,

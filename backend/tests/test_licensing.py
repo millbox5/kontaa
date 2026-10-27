@@ -64,6 +64,33 @@ def test_signing_key_accepts_a_single_line_pem():
     assert isinstance(loaded, Ed25519PrivateKey)
 
 
+def test_the_startup_key_check_loads_the_configured_key(monkeypatch):
+    from cryptography.hazmat.primitives import serialization
+
+    from app.licensing.tokens import check_signing_key
+    from app.settings import settings
+
+    key = Ed25519PrivateKey.generate()
+    pem = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode()
+    monkeypatch.setattr(settings, "licence_signing_key_pem", pem)
+
+    assert "BEGIN PUBLIC KEY" in check_signing_key()
+
+
+def test_the_startup_key_check_rejects_an_unusable_key(monkeypatch):
+    from app.licensing.tokens import check_signing_key
+    from app.settings import settings
+
+    monkeypatch.setattr(settings, "licence_signing_key_pem", "not a PEM key")
+
+    with pytest.raises(ValueError):
+        check_signing_key()
+
+
 def test_token_round_trips_and_verifies_with_the_public_half():
     key = Ed25519PrivateKey.generate()
     signer = TokenSigner(key)

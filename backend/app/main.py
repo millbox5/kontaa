@@ -36,11 +36,31 @@ async def lifespan(_: FastAPI):
             "MySQL is unreachable (see the logged error above). Refusing to "
             "start without cloud storage."
         )
+    _check_licence_signing_key()
     sweeper = asyncio.create_task(_settle_payments_forever())
     try:
         yield
     finally:
         sweeper.cancel()
+
+
+def _check_licence_signing_key() -> None:
+    """Warn loudly when the licence signer cannot load.
+
+    The server keeps serving payments, admin and sync without a key, but every
+    activation and heartbeat would fail; without this line the cause is only a
+    generic ``server_error`` in the app.
+    """
+    from app.licensing.tokens import check_signing_key
+
+    try:
+        check_signing_key()
+    except Exception:
+        logging.getLogger("licensing").exception(
+            "The licence signing key could not be loaded, so activations and "
+            "heartbeats will fail. Set LICENCE_SIGNING_KEY_PEM, or point "
+            "LICENCE_SIGNING_KEY at an Ed25519 private key."
+        )
 
 
 async def _settle_payments_forever() -> None:
