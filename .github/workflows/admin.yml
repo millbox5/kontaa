@@ -58,6 +58,8 @@ jobs:
         run: npm run build
 
       - name: Upload standalone server
+        # Artifact storage can be full; that must not block the image build.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: kontaa-admin-standalone
