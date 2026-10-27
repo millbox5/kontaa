@@ -64,10 +64,11 @@ export function TruncatePanel() {
         <ConfirmDialog
           title="Erase all system data"
           detail={
-            "Every school, app user, synced record (items, stores, requisitions, stock " +
-            "takes, movements, devices), licence, licence code, payment and coupon is " +
-            "deleted from PocketBase and, when configured, the licensing server. The " +
-            "panel's audit trail is cleared too. Superusers, backups, app releases and " +
+            "Every school, app user, sign-in session and synced record (items, " +
+            "departments, approvals, stores, requisitions, stock takes, movements, " +
+            "devices), licence, licence code, payment and coupon is deleted from " +
+            "PocketBase and, when configured, the licensing server. The panel's " +
+            "audit trail is cleared too. Superusers, backups, app releases and " +
             "plans stay."
           }
           expect={TRUNCATE_CONFIRMATION}

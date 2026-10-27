@@ -155,3 +155,88 @@ def test_import_explains_missing_setup(client, monkeypatch):
     r = client.post("/api/v1/admin/releases/import", json={"tag": "v1.6.0"}, headers=H)
     assert r.status_code == 503
     assert "GITHUB_RELEASES_REPO" in r.json()["detail"]
+
+
+def test_chunked_upload_assembles_an_apk_larger_than_the_ingress(client, tmp_path):
+    body = b"apk" * 700_000
+    chunks = [body[i : i + 512 * 1024] for i in range(0, len(body), 512 * 1024)]
+    start = client.post(
+        "/api/v1/admin/releases/chunked",
+        json={
+            "version": "1.7.0",
+            "platform": "android",
+            "filename": "kontaa-android.apk",
+            "total": len(body),
+            "sha256": hashlib.sha256(body).hexdigest(),
+        },
+        headers=H,
+    )
+    assert start.status_code == 200, start.text
+    upload_id = start.json()["uploadId"]
+    assert start.json()["filename"] == "rssms-1.7.0-android.apk"
+
+    offset = 0
+    for part in chunks:
+        response = client.put(
+            f"/api/v1/admin/releases/chunked/{upload_id}",
+            params={"offset": offset},
+            content=part,
+            headers=H,
+        )
+        assert response.status_code == 200, response.text
+        offset += len(part)
+        assert response.json()["received"] == offset
+
+    done = client.post(
+        f"/api/v1/admin/releases/chunked/{upload_id}/finish", headers=H
+    )
+    assert done.status_code == 200, done.text
+    assert done.json()["filename"] == "rssms-1.7.0-android.apk"
+    assert (tmp_path / "rssms-1.7.0-android.apk").read_bytes() == body
+
+    offer = client.get(
+        "/api/v1/app/update",
+        params={"platform": "android", "currentVersion": "1.6.0"},
+    ).json()
+    assert offer["upToDate"] is False
+    assert offer["latestVersion"] == "1.7.0"
+    assert offer["sha256"] == hashlib.sha256(body).hexdigest()
+
+
+def test_chunked_upload_refuses_a_gap_and_a_bad_checksum(client, tmp_path):
+    body = b"0123456789"
+    start = client.post(
+        "/api/v1/admin/releases/chunked",
+        json={
+            "version": "1.7.1",
+            "platform": "android",
+            "filename": "kontaa-android.apk",
+            "total": len(body),
+            "sha256": "00" * 32,
+        },
+        headers=H,
+    )
+    upload_id = start.json()["uploadId"]
+
+    gap = client.put(
+        f"/api/v1/admin/releases/chunked/{upload_id}",
+        params={"offset": 5},
+        content=b"x",
+        headers=H,
+    )
+    assert gap.status_code == 409
+
+    ok = client.put(
+        f"/api/v1/admin/releases/chunked/{upload_id}",
+        params={"offset": 0},
+        content=body,
+        headers=H,
+    )
+    assert ok.status_code == 200
+
+    finish = client.post(
+        f"/api/v1/admin/releases/chunked/{upload_id}/finish", headers=H
+    )
+    assert finish.status_code == 400
+    assert "checksum" in finish.json()["detail"]
+    assert not (tmp_path / "rssms-1.7.1-android.apk").exists()

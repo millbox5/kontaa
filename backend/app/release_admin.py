@@ -8,6 +8,8 @@ platform, so publishing is: put a correctly named file in the folder.
 Ways in, all writing atomically (temporary file, then rename):
 
 * an upload streamed from the admin panel;
+* a chunked upload for builds larger than the ingress allows in one request
+  (the APK often is);
 * a download from a direct URL, started by the panel and polled for progress;
 * an import from a GitHub release (the CI already attaches files named for
   this folder), server to server, so nothing large goes through a browser;
@@ -22,9 +24,10 @@ import logging
 import os
 import re
 import tempfile
+import time
 import uuid
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator
 from urllib.parse import unquote, urlparse
@@ -129,12 +132,52 @@ class DownloadJob:
         }
 
 
+@dataclass
+class ChunkedUpload:
+    """A build being assembled from sequential PUTs.
+
+    Each request stays under the ingress's body limit, so an APK larger than
+    that limit can still be published. `offset` makes the order explicit and a
+    retry of the same chunk harmless.
+    """
+
+    id: str
+    version: str
+    platform: str
+    filename: str
+    total: int
+    expected_sha256: str | None
+    temp: Path
+    digest: Any = field(default_factory=hashlib.sha256)
+    received: int = 0
+    created: float = field(default_factory=time.time)
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "uploadId": self.id,
+            "filename": self.filename,
+            "total": self.total,
+            "received": self.received,
+            "state": "uploading" if self.received < self.total else "uploaded",
+        }
+
+
 #: Recent downloads, kept so the panel can poll after the start call returns.
 _download_jobs: "OrderedDict[str, DownloadJob]" = OrderedDict()
 _MAX_DOWNLOAD_JOBS = 25
 
 #: Strong references to running downloads, so they are never garbage collected.
 _download_tasks: "set[asyncio.Task[None]]" = set()
+
+#: Uploads arriving in pieces, because an ingress in front of this service can
+#: refuse a single request larger than a few megabytes (413). The admin panel
+#: and CI send chunks; this assembles them into the same atomic publish.
+_chunked_uploads: "OrderedDict[str, ChunkedUpload]" = OrderedDict()
+_MAX_CHUNKED_UPLOADS = 8
+_CHUNK_TTL_SECONDS = 3600
+
+#: Refused so one request cannot make the server hold an unbounded body.
+MAX_CHUNK_BYTES = 16 * 1024 * 1024
 
 
 def find_download_job(job_id: str) -> DownloadJob | None:
@@ -334,6 +377,130 @@ async def save_stream(
     }
 
 
+def start_chunked(
+    version: str,
+    platform: str,
+    filename: str,
+    total: int,
+    *,
+    expected_sha256: str | None = None,
+) -> ChunkedUpload:
+    """Opens a chunked upload and returns its id and declared size."""
+    name = release_name(version, platform, extension_of(filename))
+    total = int(total)
+    if total <= 0:
+        raise ReleaseError("Say how many bytes the file has.")
+    limit = settings.release_max_bytes
+    if total > limit:
+        raise ReleaseError(f"The file is larger than {limit // (1024 * 1024)} MB.", 413)
+
+    _prune_chunked()
+    directory = releases_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=".chunk-", dir=directory)
+    os.close(fd)
+
+    job = ChunkedUpload(
+        id=uuid.uuid4().hex,
+        version=(version or "").strip().lstrip("v"),
+        platform=normalize_platform(platform),
+        filename=name,
+        total=total,
+        expected_sha256=(expected_sha256 or "").strip().lower() or None,
+        temp=Path(temp_name),
+    )
+    _chunked_uploads[job.id] = job
+    while len(_chunked_uploads) > _MAX_CHUNKED_UPLOADS:
+        _, old = _chunked_uploads.popitem(last=False)
+        old.temp.unlink(missing_ok=True)
+    return job
+
+
+async def append_chunk(
+    upload_id: str,
+    offset: int,
+    chunks: AsyncIterator[bytes],
+) -> ChunkedUpload:
+    """Appends one chunk, refusing a gap, an oversize body or an overrun.
+
+    The body is held in memory up to `MAX_CHUNK_BYTES` before it is written, so
+    a dropped connection never leaves half a chunk in the file: the client
+    retries from the last acknowledged offset.
+    """
+    job = _chunked_uploads.get(upload_id)
+    if job is None:
+        raise ReleaseError("That upload is not running. Start it again.", 404)
+    if offset != job.received:
+        raise ReleaseError(
+            f"Expected offset {job.received}, got {offset}.", 409
+        )
+
+    data = bytearray()
+    async for chunk in chunks:
+        if not chunk:
+            continue
+        data.extend(chunk)
+        if len(data) > MAX_CHUNK_BYTES:
+            limit = MAX_CHUNK_BYTES // (1024 * 1024)
+            raise ReleaseError(f"Send at most {limit} MB per chunk.", 413)
+    if not data:
+        return job
+    if job.received + len(data) > job.total:
+        raise ReleaseError("The upload is longer than the size it declared.")
+
+    with job.temp.open("ab") as out:
+        out.write(data)
+    job.digest.update(data)
+    job.received += len(data)
+    return job
+
+
+def finish_chunked(upload_id: str) -> dict[str, Any]:
+    """Publishes a fully received upload after checking its checksum."""
+    job = _chunked_uploads.get(upload_id)
+    if job is None:
+        raise ReleaseError("That upload is not running. Start it again.", 404)
+    if job.received != job.total:
+        missing = job.total - job.received
+        raise ReleaseError(f"The upload is still missing {missing} bytes.")
+
+    actual = job.digest.hexdigest()
+    if job.expected_sha256 and job.expected_sha256 != actual:
+        _discard_chunked(upload_id)
+        raise ReleaseError("The file arrived damaged (checksum mismatch).")
+
+    directory = releases_dir()
+    try:
+        os.replace(job.temp, directory / job.filename)
+        os.chmod(directory / job.filename, 0o644)
+    except BaseException:
+        _discard_chunked(upload_id)
+        raise
+    _chunked_uploads.pop(upload_id, None)
+
+    release = find_release(job.filename)
+    return {
+        "filename": job.filename,
+        "size": job.total,
+        "sha256": actual,
+        "version": release.version if release else None,
+        "platform": release.platform if release else None,
+    }
+
+
+def _discard_chunked(upload_id: str) -> None:
+    job = _chunked_uploads.pop(upload_id, None)
+    if job is not None:
+        job.temp.unlink(missing_ok=True)
+
+
+def _prune_chunked() -> None:
+    cutoff = time.time() - _CHUNK_TTL_SECONDS
+    for upload_id, job in list(_chunked_uploads.items()):
+        if job.created < cutoff:
+            _discard_chunked(upload_id)
+
+
 def delete_release(filename: str) -> None:
     release = find_release(filename)
     if release is None:
@@ -420,16 +587,21 @@ def offered_version(platform: str) -> str | None:
 
 __all__ = [
     "EXTENSIONS",
+    "ChunkedUpload",
     "DownloadJob",
+    "MAX_CHUNK_BYTES",
     "ReleaseError",
+    "append_chunk",
     "delete_release",
     "extension_of",
     "find_download_job",
+    "finish_chunked",
     "import_github_release",
     "is_newer",
     "list_releases",
     "offered_version",
     "release_name",
     "save_stream",
+    "start_chunked",
     "start_download",
 ]

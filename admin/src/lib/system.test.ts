@@ -14,10 +14,11 @@ import { TRUNCATE_COLLECTIONS } from "./system";
 import { TRUNCATE_CONFIRMATION } from "./system-shared";
 
 describe("TRUNCATE_COLLECTIONS", () => {
-  it("covers every collection the app syncs, plus both panel collections", () => {
+  it("covers every collection the app syncs, plus sessions and both panel collections", () => {
     for (const collection of SYNC_COLLECTIONS) {
       expect(TRUNCATE_COLLECTIONS).toContain(collection);
     }
+    expect(TRUNCATE_COLLECTIONS).toContain("user_sessions");
     expect(TRUNCATE_COLLECTIONS).toContain(LICENCES_COLLECTION);
     expect(TRUNCATE_COLLECTIONS).toContain(ADMIN_ACTIONS_COLLECTION);
   });
@@ -33,6 +34,13 @@ describe("TRUNCATE_COLLECTIONS", () => {
       );
     };
 
+    before("user_sessions", "users");
+    before("user_sessions", "schools");
+    before("department_approvers", "departments");
+    before("department_approvers", "users");
+    before("items", "departments");
+    before("requisition_approvals", "requisitions");
+    before("requisition_approvals", "users");
     before("requisition_lines", "requisitions");
     before("stock_take_lines", "stock_takes");
     before("school_users", "users");

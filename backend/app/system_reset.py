@@ -23,6 +23,8 @@ log = logging.getLogger("rssms.system")
 
 #: Parents last, so a future foreign key never blocks a delete. There are none
 #: today; keeping the order right means adding one will not quietly break this.
+#: ``sync_records_bak`` is the copy an older schema migration left behind, and
+#: it still holds the same school data as ``sync_records``.
 TRUNCATABLE_TABLES: tuple[str, ...] = (
     "licence_codes",
     "licence_devices",
@@ -34,16 +36,30 @@ TRUNCATABLE_TABLES: tuple[str, ...] = (
     "payments",
     "coupons",
     "sync_records",
+    "sync_records_bak",
     "users",
     "schools",
 )
 
 
+def _existing_tables(conn: Any) -> set[str]:
+    """The tables this user can see, so an older deployment's missing table is skipped."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT table_name AS name FROM information_schema.tables "
+            "WHERE table_schema = DATABASE()"
+        )
+        return {str(row["name"]) for row in cur.fetchall()}
+
+
 def truncate_tables(conn: Any) -> dict[str, int]:
-    """Deletes every row in [TRUNCATABLE_TABLES] and reports the counts."""
+    """Deletes every row in [TRUNCATABLE_TABLES] that exists, with counts."""
+    present = _existing_tables(conn)
     deleted: dict[str, int] = {}
     with conn.cursor() as cur:
         for table in TRUNCATABLE_TABLES:
+            if table not in present:
+                continue
             cur.execute(f"DELETE FROM `{table}`")
             deleted[table] = max(cur.rowcount, 0)
     return deleted

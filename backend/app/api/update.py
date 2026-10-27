@@ -123,6 +123,69 @@ class ImportBody(BaseModel):
     tag: str
 
 
+class ChunkedStartBody(BaseModel):
+    version: str
+    platform: str
+    filename: str
+    total: int
+    sha256: str | None = None
+
+
+@router.post("/api/v1/admin/releases/chunked")
+def admin_start_chunked(
+    body: ChunkedStartBody,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    """Opens a chunked upload for a build too large for one request.
+
+    The ingress in front of this service refuses bodies over its own limit
+    (413), which is smaller than an Android APK. CI and the panel send the file
+    in pieces and call finish once every byte has arrived.
+    """
+    _admin(x_admin_token, x_admin_actor)
+    try:
+        job = release_admin.start_chunked(
+            body.version,
+            body.platform,
+            body.filename,
+            body.total,
+            expected_sha256=body.sha256,
+        )
+    except release_admin.ReleaseError as exc:
+        raise _release_failure(exc) from exc
+    return job.to_json()
+
+
+@router.put("/api/v1/admin/releases/chunked/{upload_id}")
+async def admin_upload_chunk(
+    upload_id: str,
+    request: Request,
+    offset: int = Query(description="bytes already received"),
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    _admin(x_admin_token, x_admin_actor)
+    try:
+        job = await release_admin.append_chunk(upload_id, offset, request.stream())
+    except release_admin.ReleaseError as exc:
+        raise _release_failure(exc) from exc
+    return job.to_json()
+
+
+@router.post("/api/v1/admin/releases/chunked/{upload_id}/finish")
+def admin_finish_chunked(
+    upload_id: str,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, Any]:
+    _admin(x_admin_token, x_admin_actor)
+    try:
+        return release_admin.finish_chunked(upload_id)
+    except release_admin.ReleaseError as exc:
+        raise _release_failure(exc) from exc
+
+
 class DownloadBody(BaseModel):
     url: str
     version: str

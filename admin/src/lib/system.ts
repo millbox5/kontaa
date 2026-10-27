@@ -35,9 +35,11 @@ import {
  * Collections in deletion order: children before parents, so a relation never
  * holds a row back. `EXPORT_ORDER` is the restore order, so reversing it is the
  * same dependency graph read backwards. `schools` comes last because everything
- * else points at a tenant.
+ * else points at a tenant. Sessions go first: they reference users and schools
+ * and are not part of an export, but they are still somebody's data.
  */
 export const TRUNCATE_COLLECTIONS: readonly string[] = [
+  "user_sessions",
   ...[...EXPORT_ORDER].reverse(),
   "schools",
   LICENCES_COLLECTION,
@@ -46,6 +48,7 @@ export const TRUNCATE_COLLECTIONS: readonly string[] = [
 
 const COUNTABLE_COLLECTIONS: readonly string[] = [
   ...SYNC_COLLECTIONS,
+  "user_sessions",
   LICENCES_COLLECTION,
   ADMIN_ACTIONS_COLLECTION,
 ];
@@ -71,13 +74,30 @@ async function countRecords(pb: PocketBase, collection: string): Promise<number>
   }
 }
 
-/** Deletes every record, one page at a time, and reports how many went. */
+/** Deletes every record, one page at a time, then proves nothing is left. */
 export async function truncatePocketBase(pb: PocketBase): Promise<CollectionTally[]> {
   const tallies: CollectionTally[] = [];
   for (const collection of TRUNCATE_COLLECTIONS) {
     tallies.push({ collection, deleted: await deleteCollection(pb, collection) });
   }
+
+  const left = await remainingCollections(pb);
+  if (left.length) {
+    throw new Error(
+      `The wipe stopped before emptying ${left.join(", ")}. Run it again; ` +
+        "collections already cleared cost nothing.",
+    );
+  }
   return tallies;
+}
+
+/** A post-wipe read, so a delete PocketBase quietly refused cannot pass as done. */
+async function remainingCollections(pb: PocketBase): Promise<string[]> {
+  const left: string[] = [];
+  for (const collection of TRUNCATE_COLLECTIONS) {
+    if ((await countRecords(pb, collection)) > 0) left.push(collection);
+  }
+  return left;
 }
 
 /** Small enough that the server is not asked to delete a thousand rows at once. */
@@ -94,7 +114,16 @@ async function deleteCollection(pb: PocketBase, collection: string): Promise<num
       throw error;
     }
     if (page.items.length === 0) return deleted;
-    await Promise.all(page.items.map((row) => pb.collection(collection).delete(row.id)));
+    await Promise.all(
+      page.items.map(async (row) => {
+        try {
+          await pb.collection(collection).delete(row.id);
+        } catch (error) {
+          // A record already removed by a concurrent wipe is not a failure.
+          if (!isMissing(error)) throw error;
+        }
+      }),
+    );
     deleted += page.items.length;
   }
 }

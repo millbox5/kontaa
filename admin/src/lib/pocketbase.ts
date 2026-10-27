@@ -12,18 +12,21 @@ import PocketBase from "pocketbase";
 import { adminEmail, pocketbaseUrl } from "./env";
 
 /**
- * Collections the panel reads. These are the 14 the app syncs; see
- * `pb_hooks/sync.js:14-26` for the authoritative list.
+ * Collections the panel reads. These are the 17 the app syncs; see
+ * `pb_hooks/sync.js:14-28` for the authoritative list.
  */
 export const SYNC_COLLECTIONS = [
   "roles",
   "categories",
+  "departments",
   "stores",
   "suppliers",
   "items",
   "users",
+  "department_approvers",
   "requisitions",
   "requisition_lines",
+  "requisition_approvals",
   "stock_takes",
   "stock_take_lines",
   "stock_movements",
@@ -40,12 +43,15 @@ export const SYNC_COLLECTIONS = [
 export const EXPORT_ORDER = [
   "roles",
   "categories",
+  "departments",
   "stores",
   "suppliers",
   "items",
   "users",
+  "department_approvers",
   "requisitions",
   "requisition_lines",
+  "requisition_approvals",
   "stock_takes",
   "stock_take_lines",
   "stock_movements",

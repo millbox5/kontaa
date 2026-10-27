@@ -12,8 +12,9 @@ H = {"X-Admin-Token": TOKEN, "X-Admin-Actor": "tester"}
 
 
 class FakeCursor:
-    def __init__(self) -> None:
+    def __init__(self, tables: tuple[str, ...] | None = None) -> None:
         self.statements: list[str] = []
+        self.tables = system_reset.TRUNCATABLE_TABLES if tables is None else tables
         self.rowcount = 0
 
     def __enter__(self) -> "FakeCursor":
@@ -26,10 +27,13 @@ class FakeCursor:
         self.statements.append(statement)
         self.rowcount = 3
 
+    def fetchall(self) -> list[dict[str, str]]:
+        return [{"name": table} for table in self.tables]
+
 
 class FakeConnection:
-    def __init__(self) -> None:
-        self.cur = FakeCursor()
+    def __init__(self, tables: tuple[str, ...] | None = None) -> None:
+        self.cur = FakeCursor(tables)
 
     def cursor(self) -> FakeCursor:
         return self.cur
@@ -42,8 +46,18 @@ def test_truncate_tables_empties_every_operational_table():
 
     assert list(deleted) == list(system_reset.TRUNCATABLE_TABLES)
     assert set(deleted.values()) == {3}
-    assert len(conn.cur.statements) == len(system_reset.TRUNCATABLE_TABLES)
-    assert all(statement.startswith("DELETE FROM `") for statement in conn.cur.statements)
+    deletes = [s for s in conn.cur.statements if s.startswith("DELETE FROM `")]
+    assert len(deletes) == len(system_reset.TRUNCATABLE_TABLES)
+
+
+def test_truncate_tables_skips_a_table_this_deployment_does_not_have():
+    present = tuple(t for t in system_reset.TRUNCATABLE_TABLES if t != "sync_records_bak")
+    conn = FakeConnection(present)
+
+    deleted = system_reset.truncate_tables(conn)
+
+    assert "sync_records_bak" not in deleted
+    assert "sync_records" in deleted
 
 
 def test_plans_are_not_cleared():

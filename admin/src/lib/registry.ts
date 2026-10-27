@@ -6,7 +6,7 @@
  * the production host already has a collection called `licences`, it is readable
  * by anonymous visitors, and its fields are not this panel's — so writing keys
  * there would publish them and fail anyway. A name the panel owns is created by
- * the panel, with rules that leave it superuser-only. Unlike the 14 collections
+ * the panel, with rules that leave it superuser-only. Unlike the 17 collections
  * the app syncs, no client ever reads these.
  *
  * Creation is done through the live API rather than a `pb_migrations` file

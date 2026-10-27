@@ -316,11 +316,36 @@ jobs:
             echo "::warning::Set the RSSMS_LICENCE_ADMIN_TOKEN repository secret to publish updates from CI."
             exit 0
           fi
-          curl --fail-with-body --silent --show-error \
-            --request PUT \
-            "${UPDATE_SERVER_URL%/}/api/v1/admin/releases?version=${APP_VERSION_NAME}&platform=android&filename=kontaa-android.apk" \
+          # The APK is larger than the ingress accepts in one request (413), so
+          # send it in 4 MB pieces and let the server assemble and checksum it.
+          base="${UPDATE_SERVER_URL%/}/api/v1/admin/releases/chunked"
+          apk="kontaa-android.apk"
+          total="$(stat -c %s "$apk")"
+          sum="$(sha256sum "$apk" | cut -d' ' -f1)"
+          start="$(curl --fail-with-body --silent --show-error \
+            --request POST "$base" \
             --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
-            --upload-file kontaa-android.apk
+            --header "content-type: application/json" \
+            --data "{\"version\":\"${APP_VERSION_NAME}\",\"platform\":\"android\",\"filename\":\"${apk}\",\"total\":${total},\"sha256\":\"${sum}\"}")"
+          upload_id="$(printf '%s' "$start" | sed -n 's/.*"uploadId":"\([^"]*\)".*/\1/p')"
+          if [ -z "$upload_id" ]; then
+            echo "The update server did not return an upload id: $start"
+            exit 1
+          fi
+          split -b 4m -d -a 3 --additional-suffix=.part "$apk" apk-chunk.
+          offset=0
+          for part in apk-chunk.*.part; do
+            curl --fail-with-body --silent --show-error \
+              --request PUT "${base}/${upload_id}?offset=${offset}" \
+              --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN" \
+              --header "content-type: application/octet-stream" \
+              --data-binary "@${part}"
+            offset=$((offset + $(stat -c %s "$part")))
+          done
+          rm -f apk-chunk.*.part
+          curl --fail-with-body --silent --show-error \
+            --request POST "${base}/${upload_id}/finish" \
+            --header "X-Admin-Token: $LICENCE_ADMIN_TOKEN"
 
       - name: Upload APK
         continue-on-error: true
