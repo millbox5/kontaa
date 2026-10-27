@@ -33,9 +33,13 @@ PB="$WORK/bin/pocketbase"
 # scenario runs a stand-in for it on AUTH_PORT.
 AUTH_PORT="${AUTH_PORT:-8099}"
 export KONTAA_AUTH_URL="http://127.0.0.1:$AUTH_PORT"
+# The update routes forward to the service that publishes builds; the scenario
+# runs a stand-in for it on UPDATE_PORT.
+UPDATE_PORT="${UPDATE_PORT:-8100}"
+export KONTAA_UPDATE_URL="http://127.0.0.1:$UPDATE_PORT"
 "$PB" serve --http "127.0.0.1:$PORT" --dir "$WORK/data" \
   --migrationsDir "$WORK/migrations" --hooksDir "$ROOT/pb_hooks" >"$WORK/serve.log" 2>&1 &
 PB_PID=$!
 for _ in $(seq 1 40); do curl -fs "127.0.0.1:$PORT/api/health" >/dev/null && break; sleep 0.25; done
 
-AUTH_PORT="$AUTH_PORT" PB_URL="http://127.0.0.1:$PORT" python3 "$HERE/scenario.py"
+AUTH_PORT="$AUTH_PORT" UPDATE_PORT="$UPDATE_PORT" PB_URL="http://127.0.0.1:$PORT" python3 "$HERE/scenario.py"

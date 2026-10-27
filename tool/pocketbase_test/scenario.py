@@ -20,6 +20,35 @@ class _AuthStub(BaseHTTPRequestHandler):
 _stub = HTTPServer(("127.0.0.1", int(os.environ.get("AUTH_PORT", "8099"))), _AuthStub)
 threading.Thread(target=_stub.serve_forever, daemon=True).start()
 
+# Stand-in for the service that publishes builds: a fixed offer and a file.
+class _UpdateStub(BaseHTTPRequestHandler):
+    seen = []
+    def do_GET(self):
+        _UpdateStub.seen.append(self.path)
+        if self.path.startswith("/api/v1/app/update"):
+            out = json.dumps({
+                "upToDate": False, "platform": "android", "currentVersion": "1.0.0",
+                "latestVersion": "1.6.5",
+                "downloadUrl": "/api/v1/app/download?file=rssms-1.6.5-android.apk",
+                "filename": "rssms-1.6.5-android.apk", "size": 4, "sha256": "00",
+                "message": "Version 1.6.5 is available.",
+            }).encode()
+            self.send_response(200)
+        elif self.path.startswith("/api/v1/app/download"):
+            out = b"APK!"
+            self.send_response(200)
+        else:
+            out = b"{}"
+            self.send_response(404)
+        self.send_header("content-type", "application/json")
+        self.end_headers()
+        self.wfile.write(out)
+    def log_message(self, *a): pass
+
+UPDATE_BASE = "http://127.0.0.1:%s" % os.environ.get("UPDATE_PORT", "8100")
+_update = HTTPServer(("127.0.0.1", int(os.environ.get("UPDATE_PORT", "8100"))), _UpdateStub)
+threading.Thread(target=_update.serve_forever, daemon=True).start()
+
 def call(method, path, body=None, token=None, headers=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(B + path, data=data, method=method)
@@ -311,6 +340,32 @@ push("admin", [rec("users", "local-new", {**base, "username": "new@test.local", 
      "full_name": "New Signer", "role_id": "role_department_head", "is_active": 1, "must_change_password": 1}, "update")])
 _, probe = call("POST", "/api/rssms/account-exists", {"email": "new@test.local"})
 check("a stale copy does not reset the password state", not probe.get("needsPassword"), probe)
+
+# 26. Installs that still ask PocketBase reach the service that publishes
+#     builds, instead of getting a 404 from the sync server.
+st, offer = call("GET", "/api/v1/app/update?platform=android&currentVersion=1.0.0")
+check("an update check is answered for older installs",
+      st == 200 and offer.get("latestVersion") == "1.6.5", (st, offer))
+check("the check forwards the caller's platform and version",
+      "/api/v1/app/update?platform=android&currentVersion=1.0.0" in _UpdateStub.seen, _UpdateStub.seen)
+check("the offer points at the publisher",
+      offer.get("downloadUrl") == UPDATE_BASE + "/api/v1/app/download?file=rssms-1.6.5-android.apk",
+      offer.get("downloadUrl"))
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+try:
+    urllib.request.build_opener(_NoRedirect).open(
+        B + "/api/v1/app/download?file=rssms-1.6.5-android.apk")
+    code, location = 200, ""
+except urllib.error.HTTPError as e:
+    code, location = e.code, e.headers.get("Location", "")
+check("a download is redirected to the publisher",
+      code in (301, 302, 307) and location ==
+      UPDATE_BASE + "/api/v1/app/download?file=rssms-1.6.5-android.apk", (code, location))
+
+st, _ = call("GET", "/api/v1/app/download?file=..%2F..%2Fetc%2Fpasswd")
+check("the download route cannot be aimed at another path", st == 404, st)
 
 print("\n%d failure(s)" % len(fails))
 sys.exit(1 if fails else 0)
