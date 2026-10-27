@@ -23,8 +23,10 @@ on:
 
 concurrency:
   group: build-${{ github.ref }}
-  # A tag push is a release in progress; never cancel one of those.
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # Only a superseded pull request is worth cancelling. A push to main publishes
+  # builds to the update server, and cancelling it mid-flight leaves a red run
+  # and sometimes a half-finished upload. Tag builds are releases in progress.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FLUTTER_VERSION: '3.44.5'

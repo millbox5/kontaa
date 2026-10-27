@@ -21,7 +21,9 @@ on:
 
 concurrency:
   group: admin-${{ github.ref }}
-  cancel-in-progress: true
+  # Same rule as Build: a newer push must not cancel a run on main halfway
+  # through, which reads as a broken flow when it was only superseded.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
