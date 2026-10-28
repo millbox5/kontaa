@@ -19,7 +19,13 @@
     <application
         android:label="Kontaa"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false">
+        <!-- Backup is off because secure-storage keys live in the Android
+             keystore, which is never backed up. Restoring the encrypted
+             values onto another phone leaves them undecryptable, so the
+             licence and session data would only be broken there. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

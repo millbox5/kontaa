@@ -1,7 +1,13 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class SecureStorage {
-  static final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  // `resetOnError` clears entries this device can no longer decrypt (a wiped
+  // or broken keystore, or values restored onto another phone). Without it
+  // those phones fail every licence and session read instead of simply
+  // starting over.
+  static final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: true),
+  );
 
   /// Store a value securely
   Future<void> write({required String key, required String value}) async {
