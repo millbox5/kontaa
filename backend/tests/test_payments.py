@@ -16,7 +16,12 @@ from app.licensing.tokens import TokenSigner
 from app.payments import intouch
 from app.payments.intouch import InTouchPayClient
 from app.payments.pricing import PricingError, coupon_problem, quote
-from app.payments.service import PaymentError, PaymentService, add_months
+from app.payments.service import (
+    PaymentError,
+    PaymentService,
+    add_months,
+    uses_automatic_activation,
+)
 from app.services import email_sender
 from app.settings import settings
 
@@ -957,3 +962,54 @@ def test_seats_grow_with_new_codes_and_shrink_only_to_what_is_used(services):
     from app.licensing.errors import LicenceFailure
     with pytest.raises(LicenceFailure):
         licences.set_seats(licence_id, 1, actor="pytest")
+
+
+@pytest.mark.parametrize(
+    "version, expected",
+    [
+        ("1.6.9", False),
+        ("1.7.0", True),
+        ("1.7.0+1700", True),
+        ("1.7", True),
+        ("2.0.0-beta", True),
+        ("test", False),
+        ("", False),
+    ],
+)
+def test_only_1_7_and_later_activate_without_a_code(version, expected):
+    assert uses_automatic_activation(version) is expected
+
+
+def test_a_1_7_payment_gets_a_receipt_instead_of_codes(monkeypatch):
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        email_sender,
+        "send_licence_receipt",
+        lambda **kwargs: calls.append(("receipt", kwargs)),
+    )
+    monkeypatch.setattr(
+        email_sender,
+        "send_licence_email",
+        lambda **kwargs: calls.append(("codes", kwargs)),
+    )
+
+    service = PaymentService.__new__(PaymentService)
+    service._send_licence_codes(
+        {
+            "payment": {
+                "id": "pay-1",
+                "contact_email": "bursar@example.com",
+                "school_name": "Pytest School",
+                "app_version": "1.7.0+1700",
+                "kind": "new",
+            },
+            "codes": ["123456"],
+            "plan": "Standard",
+            "expires_at": datetime(2027, 11, 1, tzinfo=timezone.utc),
+        }
+    )
+
+    assert [name for name, _ in calls] == ["receipt"]
+    assert calls[0][1]["plan"] == "Standard"
+    assert calls[0][1]["renewed"] is False
+    assert "codes" not in calls[0][1]

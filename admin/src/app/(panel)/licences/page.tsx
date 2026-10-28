@@ -22,12 +22,12 @@ import { listLicences } from "@/lib/registry";
 import { listSchools } from "@/lib/schools";
 
 /**
- * The licence screen: mint a key, read the registry, check a key a school is
- * holding.
+ * Legacy licence keys, kept for 1.6.x installs.
  *
- * A licence key is the product's paywall and its support ticket at the same
- * time, so all three live on one page — issuing without reading back what is
- * already out there is how a school ends up with two terms.
+ * New schools are activated from the Schools screen by choosing a plan and
+ * pressing Activate. This page stays because an older app still verifies a
+ * signed key or types a six-digit code, and support must be able to read what
+ * was issued.
  */
 export default async function LicencesPage() {
   const { pb } = await currentAdmin();
@@ -53,19 +53,29 @@ export default async function LicencesPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-[28px] font-bold leading-tight text-ink">Licences</h1>
+        <h1 className="text-[28px] font-bold leading-tight text-ink">Legacy licences</h1>
         <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
-          {serverEnabled
-            ? "Server-managed licences, their single-use codes, seats and devices. The app verifies each signed token locally and checks in every few hours."
-            : "Every key this panel has minted, and the school it belongs to. A key is signed with your own Ed25519 secret and checked by the app at startup; nothing here needs the app to be online."}
+          New schools are activated from Schools: choose a plan and press Activate — no key is
+          minted. These keys and six-digit codes remain only for 1.6.x installs that still verify
+          them locally.
         </p>
       </header>
 
-      <Notice tone={serverEnabled ? "ok" : "error"}>
-        {serverEnabled
-          ? "Six-digit activation is on. Issue a licence with the number of computers, then send each code to the school."
-          : "Six-digit activation is off because LICENCE_SERVER_URL or LICENCE_ADMIN_TOKEN is missing. The form below can only mint an offline key. Set both values and restart the panel to issue activation codes."}
+      <Notice tone="ok">
+        Activate and deactivate schools on the{" "}
+        <a className="underline" href="/schools">
+          Schools
+        </a>{" "}
+        screen. Everything below is the legacy key path for the old app; a 1.7.0
+        install never asks for a key or a code.
       </Notice>
+
+      {serverEnabled ? null : (
+        <Notice tone="error">
+          Offline key minting is unavailable because LICENCE_SERVER_URL or
+          LICENCE_ADMIN_TOKEN is missing. School activation on the Schools screen still works.
+        </Notice>
+      )}
 
       <Panel
         title="Issue a licence"

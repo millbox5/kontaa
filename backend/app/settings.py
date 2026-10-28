@@ -56,6 +56,17 @@ class Settings(BaseSettings):
     # Keep the old signed-key activation path available for existing schools.
     licence_legacy_keys_enabled: bool = True
 
+    # ------------------------------------------------- PocketBase activation
+    # The app checks in against PocketBase through this service. Set the URL
+    # and a superuser login (or a long-lived admin token). Leave these empty
+    # to keep the legacy code path only; the new check-in endpoint then
+    # answers 503 and the app falls back to its cached state.
+    pb_url: str = ""
+    pb_admin_email: str = ""
+    pb_admin_password: str = ""
+    pb_admin_token: str = ""
+    pb_timeout_seconds: int = 15
+
     # Folder holding published application builds offered by /api/v1/app/*.
     # Relative paths are resolved against the backend directory.
     releases_dir: str = "releases"

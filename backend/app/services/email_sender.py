@@ -146,6 +146,10 @@ def _render_shell(
     intro_html: str,
     content_html: str,
     footer_note: str,
+    security_note: str = (
+        "For your security, never forward this code. Kontaa staff will "
+        "never ask for it outside the app."
+    ),
 ) -> str:
     """The branded frame every Kontaa email shares.
 
@@ -208,8 +212,7 @@ def _render_shell(
                 </div>
                 <div style="border-top:1px solid #edf1e8;margin-top:26px;padding-top:16px;
                             font-size:12px;line-height:1.6;color:#8a9781;">
-                  For your security, never forward this code. Kontaa staff will
-                  never ask for it outside the app.
+                  {security_note}
                 </div>
               </td>
             </tr>
@@ -466,6 +469,92 @@ Kontaa - Rwanda Schools Stock Management
     return subject, html, text
 
 
+def render_licence_receipt(
+    *,
+    school_name: str,
+    plan: str = "",
+    expires_on: str = "",
+    recipient_name: str = "",
+    renewed: bool = False,
+) -> tuple[str, str, str]:
+    """Returns `(subject, html, text)` for a 1.7+ licence receipt.
+
+    There is no code: the computer that paid checks in and activates itself.
+    The email confirms the payment and leaves a record of the plan and term.
+    """
+    school = school_name.strip()
+    name = recipient_name.strip()
+    greeting = f"Hello {name}," if name else "Hello,"
+    html_greeting = f"Hello {html_escape(name)}," if name else "Hello,"
+    subject = "Your Kontaa licence is active"
+    heading = "Your licence is active"
+    verb = "extended" if renewed else "activated"
+    intro = (
+        f"Your payment for {school or 'your school'} is confirmed. The licence "
+        f"has been {verb} and this computer turns on automatically. There is no "
+        "code to type: open Kontaa and keep working."
+    )
+    html_intro = (
+        f"Your payment for {html_escape(school or 'your school')} is confirmed. "
+        f"The licence has been {verb} and this computer turns on automatically. "
+        "There is no code to type: open Kontaa and keep working."
+    )
+    details = ""
+    if plan.strip() or expires_on.strip():
+        rows = []
+        if plan.strip():
+            rows.append(("Plan", plan.strip()))
+        if expires_on.strip():
+            rows.append(("Valid until", expires_on.strip()))
+        rows_html = "".join(
+            f"""
+                  <tr>
+                    <td style="padding:8px 0;font-size:13px;color:#7b8a70;">{html_escape(label)}</td>
+                    <td align="right" style="padding:8px 0;font-size:14px;
+                               color:#22301a;">{html_escape(value)}</td>
+                  </tr>"""
+            for label, value in rows
+        )
+        details = f"""
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                       style="margin:18px 0 20px;">
+                  {rows_html}
+                </table>"""
+    html = _render_shell(
+        subject=subject,
+        heading=heading,
+        greeting_html=html_greeting,
+        intro_html=html_intro,
+        content_html=details,
+        footer_note=(
+            "Keep this email as your payment record. If another computer needs "
+            "the licence, an administrator can add it from the panel."
+        ),
+        security_note=(
+            "You are receiving this because a licence payment was confirmed for "
+            "your school."
+        ),
+    )
+    text_details = ""
+    if plan.strip():
+        text_details += f"\nPlan: {plan.strip()}"
+    if expires_on.strip():
+        text_details += f"\nValid until: {expires_on.strip()}"
+    text = f"""{heading}
+
+{greeting}
+
+{intro}
+{text_details}
+
+Keep this email as your payment record. If another computer needs the licence,
+an administrator can add it from the panel.
+
+Kontaa - Rwanda Schools Stock Management
+"""
+    return subject, html, text
+
+
 def send_licence_email(
     *,
     email: str,
@@ -513,6 +602,35 @@ def send_licence_email(
     logger.warning(
         "Licence codes for %s are %s", address, ", ".join(clean_codes)
     )
+    return "console"
+
+
+def send_licence_receipt(
+    *,
+    email: str,
+    school_name: str,
+    plan: str = "",
+    expires_on: str = "",
+    recipient_name: str = "",
+    renewed: bool = False,
+) -> str:
+    """Emails a payment receipt for a licence that activates without a code."""
+    address = (email or "").strip().lower()
+    if not address:
+        return "skipped"
+    if not smtp_configured():
+        logger.warning("SMTP is not configured; no licence receipt for %s", address)
+        return "console"
+    subject, html, text = render_licence_receipt(
+        school_name=school_name,
+        plan=plan,
+        expires_on=expires_on,
+        recipient_name=recipient_name,
+        renewed=renewed,
+    )
+    if _deliver(email=address, subject=subject, html=html, text=text, kind="licence"):
+        logger.info("Sent licence receipt to %s", address)
+        return "email"
     return "console"
 
 

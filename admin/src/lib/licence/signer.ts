@@ -30,11 +30,12 @@ import {
   verify as ed25519Verify,
 } from "node:crypto";
 
+import { LICENCE_PLANS, type LicencePlan } from "./plans";
+
+export { LICENCE_PLANS, type LicencePlan };
+
 /** Key format version the app accepts. See OfflineLicenceCodec.supportedVersion. */
 export const LICENCE_VERSION = 1;
-
-export const LICENCE_PLANS = ["basic", "standard", "premium"] as const;
-export type LicencePlan = (typeof LICENCE_PLANS)[number];
 
 /** Seconds in a year, as the app counts it: 365 days. */
 export const YEAR_SECONDS = 31_536_000;

@@ -143,12 +143,12 @@ function Sidebar({
 
       <div className="space-y-2 border-t border-divider p-3">
         <Link
-          href="/licences#issue"
+          href="/schools"
           onClick={onNavigate}
           className="flex w-full items-center justify-center gap-1.5 rounded-control bg-primary px-3 py-2 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-dark"
         >
           <Plus size={15} strokeWidth={2.25} />
-          New licence
+          Activate a school
         </Link>
         {account}
       </div>

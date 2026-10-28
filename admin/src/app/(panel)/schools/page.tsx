@@ -1,7 +1,19 @@
 import Link from "next/link";
 
-import { Cell, Empty, Panel, Row, Table } from "@/components/ui";
+import { Cell, Empty, Notice, Panel, Row, Table } from "@/components/ui";
+import { SchoolLicenceControls, type PlanChoice } from "@/components/schools/licence-controls";
 import { currentAdmin } from "@/lib/current-admin";
+import { licenceServerConfigured } from "@/lib/env";
+import {
+  ensureSchoolLicenceSchema,
+  listLicenceDevices,
+  schoolLicence,
+  seatsUsed,
+  type SchoolDeviceRow,
+} from "@/lib/licence/activation";
+import { LICENCE_PLANS } from "@/lib/licence/plans";
+import { listPlans } from "@/lib/payments/server";
+import { pocketbaseMessage } from "@/lib/pocketbase";
 import { day, flag, text } from "@/lib/records";
 import { listSchools } from "@/lib/schools";
 
@@ -13,9 +25,76 @@ import { listSchools } from "@/lib/schools";
  * and this page links to both so an operator does not have to know which is
  * which from memory.
  */
+function planName(code: string): string {
+  return code.slice(0, 1).toUpperCase() + code.slice(1);
+}
+
+/** Defaults when the licensing server has no plans, so activation still works. */
+function fallbackPlans(): PlanChoice[] {
+  return LICENCE_PLANS.map((code) => ({ code, name: planName(code), seats: 1 }));
+}
+
+async function planChoices(): Promise<PlanChoice[]> {
+  if (!licenceServerConfigured()) return fallbackPlans();
+  try {
+    const plans = (await listPlans())
+      .filter((plan) => plan.active)
+      .map((plan) => ({ code: plan.code, name: plan.name, seats: plan.seats }));
+    return plans.length ? plans : fallbackPlans();
+  } catch {
+    return fallbackPlans();
+  }
+}
+
+/**
+ * A read-only PocketBase is a host problem, not a bad click.
+ *
+ * The raw SQLite sentence is useless to the operator on its own, so name the
+ * writable path they need to repair. Existing fields still work: the controls
+ * stay usable and the update itself is the final answer.
+ */
+function schemaNotice(error: unknown): string {
+  const message = pocketbaseMessage(error, "Licensing fields could not be prepared.");
+  if (/readonly database/i.test(message)) {
+    return (
+      `${message} PocketBase cannot write its data directory or WAL file. ` +
+      "Fix ownership/permissions on the PocketBase host (pb_data) and restart " +
+      "it. The controls below will still work when the licence fields already exist."
+    );
+  }
+  return `${message} The controls below will still work when the licence fields already exist.`;
+}
+
+function schoolIdOf(device: SchoolDeviceRow): string {
+  return Array.isArray(device.school)
+    ? String(device.school[0] ?? "")
+    : String(device.school ?? "");
+}
+
 export default async function SchoolsPage() {
   const { pb } = await currentAdmin();
-  const schools = await listSchools(pb);
+  const [schools, plans] = await Promise.all([listSchools(pb), planChoices()]);
+
+  let devices: SchoolDeviceRow[] = [];
+  let schemaError = "";
+  try {
+    await ensureSchoolLicenceSchema(pb);
+  } catch (error) {
+    schemaError = schemaNotice(error);
+  }
+  try {
+    devices = await listLicenceDevices(pb);
+  } catch (error) {
+    if (!schemaError) schemaError = schemaNotice(error);
+  }
+
+  const devicesBySchool = new Map<string, SchoolDeviceRow[]>();
+  for (const device of devices) {
+    const id = schoolIdOf(device);
+    const list = devicesBySchool.get(id) ?? [];
+    list.push(device);
+    devicesBySchool.set(id, list);
+  }
 
   return (
     <div className="space-y-6">
@@ -26,6 +105,10 @@ export default async function SchoolsPage() {
           for them.
         </p>
       </header>
+
+      {schemaError ? (
+        <Notice tone="error">Licensing controls need attention: {schemaError}</Notice>
+      ) : null}
 
       <Panel title={`${schools.length} school${schools.length === 1 ? "" : "s"}`}>
         {schools.length === 0 ? (
@@ -43,6 +126,7 @@ export default async function SchoolsPage() {
               "Head teacher",
               "Year",
               "Setup",
+              "Licence",
               "Created",
               "Data",
             ]}
@@ -77,6 +161,24 @@ export default async function SchoolsPage() {
                     <span className="text-[13px]">
                       {flag(school, "is_configured") ? "configured" : "not configured"}
                     </span>
+                  </Cell>
+                  <Cell>
+                    <SchoolLicenceControls
+                      schoolId={school.id}
+                      schoolCode={code}
+                      {...schoolLicence(school)}
+                      used={seatsUsed(devicesBySchool.get(school.id) ?? [])}
+                      plans={plans}
+                      devices={(devicesBySchool.get(school.id) ?? []).map((device) => ({
+                        id: device.id,
+                        label: text(device, "device_label"),
+                        machineId: text(device, "machine_id"),
+                        kind: text(device, "kind") || "computer",
+                        status: text(device, "status") || "active",
+                        appVersion: text(device, "app_version"),
+                        lastSeenAt: text(device, "last_seen_at"),
+                      }))}
+                    />
                   </Cell>
                   <Cell className="text-[13px]">{day(school, "created") || "—"}</Cell>
                   <Cell>

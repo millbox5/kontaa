@@ -158,6 +158,7 @@ class LicenceState {
     required this.graceDaysRemaining,
     this.payload,
     this.message = '',
+    this.cachedActivation = false,
   });
 
   const LicenceState.unlicensed()
@@ -166,7 +167,8 @@ class LicenceState {
       graceDaysUsed = 0,
       graceDaysRemaining = 0,
       payload = null,
-      message = 'No licence has been activated on this computer.';
+      message = 'No licence has been activated on this computer.',
+      cachedActivation = false;
 
   final LicenseStatus status;
 
@@ -176,6 +178,10 @@ class LicenceState {
   final int graceDaysRemaining;
   final LicencePayload? payload;
   final String message;
+
+  /// True when this state came from the cached 14-day activation window rather
+  /// than a freshly confirmed subscription term.
+  final bool cachedActivation;
 
   bool get allowsWrite => status.allowsWrite;
   bool get isActive => status == LicenseStatus.active;
@@ -204,9 +210,10 @@ class LicenceState {
         if (remaining <= const Duration(hours: 1)) {
           return LicenceUrgency.critical;
         }
-        if (remaining <= const Duration(days: 3)) {
-          return LicenceUrgency.warning;
-        }
+        final warning = cachedActivation
+            ? const Duration(days: 7)
+            : const Duration(days: 3);
+        if (remaining <= warning) return LicenceUrgency.warning;
         return LicenceUrgency.none;
     }
   }
@@ -235,8 +242,14 @@ class LicenceState {
   }
 
   /// Show a renewal banner in the last 30 days.
-  bool get isExpiringSoon =>
-      status == LicenseStatus.active && daysRemaining <= 30;
+  ///
+  /// A cached activation is a 14-day offline window, so warning from day one
+  /// would leave a permanent banner on screen. It warns from the last seven
+  /// days instead.
+  bool get isExpiringSoon {
+    if (status != LicenseStatus.active) return false;
+    return daysRemaining <= (cachedActivation ? 7 : 30);
+  }
 }
 
 /// Where a licence came from.

@@ -5,7 +5,8 @@ import { useState, type FormEvent } from "react";
 
 import { CopyButton } from "@/components/copy-button";
 import { Button, Field, Input, Notice, Select, Textarea } from "@/components/ui";
-import { DURATION_PRESETS, LICENCE_PLANS } from "@/lib/licence/signer";
+import { LICENCE_PLANS } from "@/lib/licence/plans";
+import { DURATION_PRESETS } from "@/lib/licence/signer";
 import { api, ApiError } from "@/lib/api-client";
 
 interface IssueResponse {

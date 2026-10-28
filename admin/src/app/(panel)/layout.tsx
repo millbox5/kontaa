@@ -19,7 +19,7 @@ const NAV: NavGroup[] = [
     title: "Overview",
     items: [
       { href: "/overview", label: "Overview", hint: "Health, numbers and recent activity", icon: "overview" },
-      { href: "/licences", label: "Licences", hint: "Issue and revoke keys", icon: "licence" },
+      { href: "/licences", label: "Legacy licences", hint: "Old keys and codes for 1.6.x installs", icon: "licence" },
     ],
   },
   {

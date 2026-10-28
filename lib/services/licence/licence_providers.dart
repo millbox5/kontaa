@@ -6,9 +6,9 @@ import '../../core/logging/app_logger.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/storage/secure_storage.dart';
 import '../../domain/models/licence.dart';
+import 'activation_api.dart';
+import 'activation_licence_service.dart';
 import 'licence_codec.dart';
-import 'licence_evaluator.dart';
-import 'licence_service.dart';
 import 'offline_licence.dart';
 import 'payment_api.dart';
 import 'server_licence_api.dart';
@@ -108,18 +108,31 @@ final serverLicenceRuntimeProvider = FutureProvider<ServerLicenceRuntime?>((
   );
 });
 
-/// Activation, storage and evaluation of the installed licence.
-final licenceServiceProvider = FutureProvider<LicenceService>((ref) async {
-  final data = await ref.watch(appDataProvider.future);
-  return LicenceService(
-    licences: data.licences,
-    school: data.school,
-    codec: ref.watch(licenceCodecProvider),
-    offlineCodec: await ref.watch(offlineLicenceCodecProvider.future),
-    hmacEnabled: ref.watch(_hmacEnabledProvider),
-    evaluator: const LicenceEvaluator(),
-    serverRuntime: await ref.watch(serverLicenceRuntimeProvider.future),
+/// Device check-in, through the licensing authority (not PocketBase).
+final activationApiProvider = Provider<ActivationApi>((ref) {
+  final config = ref.watch(appConfigProvider);
+  return ActivationApi(
+    client: DioClient(
+      config: config.copyWith(apiBaseUrlOverride: config.licenceApiBaseUrl),
+    ),
   );
+});
+
+/// Activation by school account, with a cached 14-day offline window.
+final licenceServiceProvider = FutureProvider<ActivationLicenceService>((
+  ref,
+) async {
+  final data = await ref.watch(appDataProvider.future);
+  return ActivationLicenceService(
+    school: data.school,
+    api: ref.watch(activationApiProvider),
+  );
+});
+
+/// The last check-in answer, for the licence screen.
+final activationStatusProvider = FutureProvider<ActivationStatus?>((ref) async {
+  final service = await ref.watch(licenceServiceProvider.future);
+  return service.activationStatus();
 });
 
 /// The current licence state, re-evaluated whenever it is invalidated.
@@ -129,12 +142,4 @@ final licenceServiceProvider = FutureProvider<LicenceService>((ref) async {
 final licenceStateProvider = FutureProvider<LicenceState>((ref) async {
   final service = await ref.watch(licenceServiceProvider.future);
   return service.currentState();
-});
-
-/// Whether this build carries a real signing secret.
-///
-/// A placeholder secret verifies nothing, so the shared-secret scheme is simply
-/// unavailable: the build loses a capability instead of refusing to start.
-final _hmacEnabledProvider = Provider<bool>((ref) {
-  return !ref.watch(appConfigProvider).usesPlaceholderLicenceSecret;
 });

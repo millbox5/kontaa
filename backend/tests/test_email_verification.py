@@ -180,3 +180,20 @@ def test_a_single_licence_code_uses_the_large_code_block():
     assert "activation code" in subject.lower()
     assert "123456" in html
     assert "Single-use activation code" in html
+
+
+def test_a_licence_receipt_has_no_code_and_keeps_the_payment_details():
+    subject, html, text = email_sender.render_licence_receipt(
+        school_name="Kigali Primary <East>",
+        plan="Standard",
+        expires_on="1 November 2027",
+        recipient_name="Bursar",
+    )
+
+    assert "active" in subject.lower()
+    assert "activation code" not in text.lower()
+    assert "123456" not in text and "123456" not in html
+    assert "Standard" in html and "1 November 2027" in html
+    assert "Kigali Primary &lt;East&gt;" in html
+    assert "Kigali Primary <East>" not in html
+    assert "never forward this code" not in html.lower()

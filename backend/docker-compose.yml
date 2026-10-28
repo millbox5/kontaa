@@ -52,6 +52,14 @@ services:
       LICENCE_HEARTBEAT_INTERVAL_SECONDS: ${LICENCE_HEARTBEAT_INTERVAL_SECONDS:-21600}
       LICENCE_HEARTBEAT_GRACE_SECONDS: ${LICENCE_HEARTBEAT_GRACE_SECONDS:-172800}
 
+      # PocketBase activation switch. Empty keeps legacy codes only; the new
+      # check-in endpoint then answers 503 and the panel can still activate.
+      PB_URL: ${PB_URL:-}
+      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:-}
+      PB_ADMIN_PASSWORD: ${PB_ADMIN_PASSWORD:-}
+      PB_ADMIN_TOKEN: ${PB_ADMIN_TOKEN:-}
+      PB_TIMEOUT_SECONDS: ${PB_TIMEOUT_SECONDS:-15}
+
       # Empty SMTP_HOST writes sign-in and verification codes to the log, which
       # is fine for a demo and wrong for real schools.
       SMTP_HOST: ${SMTP_HOST:-}

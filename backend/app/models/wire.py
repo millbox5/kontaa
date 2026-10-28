@@ -114,6 +114,29 @@ class WpUpdateInfoResponse(BaseModel):
 # ------------------------------------------------------- server licensing
 
 
+class WpLicenceCheckInBody(BaseModel):
+    """A 1.7+ computer asking whether its school is active and has a free seat."""
+
+    schoolCode: str = Field(default="", max_length=64)
+    installId: str = Field(min_length=1, max_length=128)
+    machineId: str = Field(default="", max_length=128)
+    deviceLabel: str = Field(default="", max_length=191)
+    appVersion: str = Field(default="", max_length=64)
+    kind: Literal["computer", "phone"] = "computer"
+    userId: str = Field(default="", max_length=64)
+
+
+class WpLicenceCheckInResponse(BaseModel):
+    active: bool
+    seats: int = 0
+    used: int = 0
+    schoolCode: str = ""
+    plan: str = ""
+    reason: str = ""
+    message: str = ""
+    serverTime: datetime
+
+
 class WpLicenceActivateBody(BaseModel):
     code: str
     deviceFingerprint: str

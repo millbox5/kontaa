@@ -80,74 +80,40 @@ Future<String?> _claimUnactivated(WidgetRef ref) async {
   try {
     final secrets = await ref.read(workspaceSecretsProvider.future);
     if (await secrets.read(_paidBeforeKey) == null) return null;
-    final data = await ref.read(appDataProvider.future);
-    final identity = await data.school.installIdentity();
-    final code = await ref
-        .read(paymentApiProvider)
-        .claim(
-          installId: identity.installId,
-          deviceFingerprint: identity.machineId,
-        );
-    if (code == null) return null;
     final service = await ref.read(licenceServiceProvider.future);
-    final result = await service.activateWithCode(code);
-    if (!result.succeeded) return null;
-    await (await ref.read(workspaceSecretsProvider.future)).delete(_pendingKey);
+    final state = await service.refreshAfterPayment(
+      timeout: const Duration(seconds: 15),
+    );
+    if (!state.allowsWrite) return null;
+    await secrets.delete(_pendingKey);
     ref.invalidate(licenceStateProvider);
-    ref.read(sessionProvider.notifier).applyLicence(result.state!);
+    ref.invalidate(activationStatusProvider);
+    ref.read(sessionProvider.notifier).applyLicence(state);
     return 'Your payment was confirmed. Your licence is active.';
   } on Object {
     return null;
   }
 }
 
-/// Installs what a paid payment bought. Returns a message for the user.
+/// Applies what a paid payment bought by asking the licensing service for a
+/// fresh activation answer. There is no code to install.
 Future<String> _applyPaid(WidgetRef ref, PaymentStatus status) async {
   final service = await ref.read(licenceServiceProvider.future);
-  final secrets = (await ref.read(workspaceSecretsProvider.future));
-  if (status.isRenewal) {
-    // The school's licence was extended. A computer that had no seat on it
-    // (reinstalled, or never activated) also receives a free seat's code.
-    final seatCode = status.activationCode;
-    if (seatCode != null && seatCode.isNotEmpty) {
-      final result = await service.activateWithCode(seatCode);
-      if (!result.succeeded) {
-        throw PaymentException(
-          'Payment received and the licence was extended, but this computer '
-          'could not be activated: ${result.message}. Your activation code is '
-          '$seatCode. Enter it under "Activate".',
-        );
-      }
-      await secrets.delete(_pendingKey);
-      ref.invalidate(licenceStateProvider);
-      ref.read(sessionProvider.notifier).applyLicence(result.state!);
-      return 'Payment received. Your licence has been extended and this '
-          'computer is activated.';
-    }
-    final state = await service.refreshAfterPayment();
-    await secrets.delete(_pendingKey);
-    ref.invalidate(licenceStateProvider);
-    ref.read(sessionProvider.notifier).applyLicence(state);
-    return 'Payment received. Your licence has been extended.';
-  }
-  final code = status.activationCode;
-  if (code == null || code.isEmpty) {
-    // Paid, but the server is still issuing the licence: try again shortly.
-    throw const PaymentException(
-      'Payment received. Your licence is being prepared, please wait…',
-    );
-  }
-  final result = await service.activateWithCode(code);
-  if (!result.succeeded) {
-    throw PaymentException(
-      'Payment received, but activation failed: ${result.message}. '
-      'Your activation code is $code. Enter it under "Activate".',
-    );
-  }
+  final secrets = await ref.read(workspaceSecretsProvider.future);
+  final state = await service.refreshAfterPayment();
   await secrets.delete(_pendingKey);
   ref.invalidate(licenceStateProvider);
-  ref.read(sessionProvider.notifier).applyLicence(result.state!);
-  return 'Payment received. Your licence is active.';
+  ref.invalidate(activationStatusProvider);
+  ref.read(sessionProvider.notifier).applyLicence(state);
+  if (!state.allowsWrite) {
+    return 'Payment received. Activation is still being applied, which can '
+        'take a moment. Open the licence screen and tap "Check again".';
+  }
+  return status.isRenewal
+      ? 'Payment received. Your licence has been extended and this computer '
+            'is activated.'
+      : 'Payment received. Your licence is active and this computer is '
+            'activated.';
 }
 
 enum _Step { form, waiting, done }
@@ -317,7 +283,6 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
       final identity = await data.school.installIdentity();
       _installId = identity.installId;
       _fingerprint = identity.machineId;
-      final service = await ref.read(licenceServiceProvider.future);
       if (school == null || school.code.isEmpty) {
         throw const PaymentException(
           'Finish the school details in Settings before paying.',
@@ -331,7 +296,6 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
         months: _months,
         couponCode: _appliedCoupon,
         planCode: plan.code,
-        refreshToken: await service.serverRefreshToken(),
         installId: identity.installId,
         deviceFingerprint: identity.machineId,
         machineId: identity.machineId,
@@ -430,18 +394,15 @@ class _PaymentSheetState extends ConsumerState<_PaymentSheet> {
         _step = _Step.done;
         _info = message;
       });
-    } on PaymentException catch (error) {
+    } on Object catch (error) {
       if (!mounted) return;
-      if (status.activationCode == null && !status.isRenewal) {
-        // Still being issued: poll again.
-        setState(() => _info = error.message);
-        _schedulePoll();
-      } else {
-        setState(() {
-          _step = _Step.done;
-          _error = error.message;
-        });
-      }
+      setState(() {
+        _step = _Step.done;
+        _error = error is PaymentException
+            ? error.message
+            : 'Payment received, but activation could not be checked. Open '
+                  'the licence screen and tap "Check again".';
+      });
     }
   }
 

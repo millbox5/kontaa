@@ -9,6 +9,7 @@ import 'package:kontaa/features/sync/data_changes.dart';
 import 'package:kontaa/features/sync/realtime_controller.dart';
 import 'package:kontaa/features/sync/sync_controller.dart';
 import 'package:kontaa/data/remote/realtime_transport.dart';
+import 'package:kontaa/services/licence/licence_providers.dart';
 
 /// Everything the dashboard shows, read in one pass from the local database.
 class DashboardSnapshot {
@@ -108,6 +109,8 @@ class DashboardScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 12),
             ],
+
+            const _DashboardActivationBanner(),
 
             // Quick Actions Bar for Storekeeper
             SingleChildScrollView(
@@ -343,6 +346,136 @@ class DashboardScreen extends ConsumerWidget {
       buffer.write(rounded[i]);
     }
     return buffer.toString();
+  }
+}
+
+/// One-tap activation on the dashboard, where an administrator already is.
+///
+/// The licence screen has the details; this banner is the shortest path from
+/// "the app is read-only" to "this computer is activated".
+class _DashboardActivationBanner extends ConsumerStatefulWidget {
+  const _DashboardActivationBanner();
+
+  @override
+  ConsumerState<_DashboardActivationBanner> createState() =>
+      _DashboardActivationBannerState();
+}
+
+class _DashboardActivationBannerState
+    extends ConsumerState<_DashboardActivationBanner> {
+  bool _busy = false;
+
+  Future<void> _activate() async {
+    setState(() => _busy = true);
+    try {
+      final service = await ref.read(licenceServiceProvider.future);
+      final result = await service.checkIn();
+      ref.invalidate(licenceStateProvider);
+      ref.invalidate(activationStatusProvider);
+      ref.read(sessionProvider.notifier).applyLicence(result.state);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            result.state.allowsWrite
+                ? 'This computer is activated. You can write again.'
+                : result.message.isNotEmpty
+                ? result.message
+                : result.state.message,
+          ),
+        ),
+      );
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not check activation. Check the connection and try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final licence = ref.watch(licenceStateProvider).valueOrNull;
+    if (licence == null || licence.allowsWrite) {
+      return const SizedBox.shrink();
+    }
+    final session = ref.watch(sessionProvider);
+    final canActivate = session.can('licence.activate');
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
+        elevation: 0,
+        color: AppColors.warning.withValues(alpha: 0.12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.zero,
+          side: BorderSide(color: AppColors.warning.withValues(alpha: 0.35)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                LucideIcons.shieldAlert,
+                color: AppColors.warning,
+                size: 26,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'This computer is read-only',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(licence.message, style: theme.textTheme.bodySmall),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: canActivate
+                          ? FilledButton.icon(
+                              onPressed: _busy ? null : _activate,
+                              icon: _busy
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      LucideIcons.shieldCheck,
+                                      size: 16,
+                                    ),
+                              label: const Text('Activate now'),
+                            )
+                          : TextButton(
+                              onPressed: () =>
+                                  _open(ref, ShellDestination.licence),
+                              child: const Text('View licence'),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

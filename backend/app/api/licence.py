@@ -1,20 +1,26 @@
 from __future__ import annotations
 
+import base64
 import hmac
+import json
 import logging
 from datetime import datetime
 from functools import lru_cache
 
 from fastapi import APIRouter, Header, HTTPException, Request
 
+from app import pocketbase
 from app.backend import validate_licence
 from app.licence_registry import PLAN_LABELS
 from app.licensing import errors as E
+from app.licensing.activation import ActivationError, ActivationService
 from app.licensing.errors import LicenceFailure
 from app.licensing.service import LicenceService
 from app.licensing.tokens import TokenSigner
 from app.models.wire import (
     WpLicenceActivateBody,
+    WpLicenceCheckInBody,
+    WpLicenceCheckInResponse,
     WpLicenceCodeBody,
     WpLicenceDeviceBody,
     WpLicenceExtendBody,
@@ -89,6 +95,73 @@ def _session_failure(exc: LicenceFailure) -> WpLicenceSessionResponse:
 
 
 # ------------------------------------------------------------- client API
+
+
+def _bearer(value: str | None) -> str:
+    raw = (value or "").strip()
+    if raw.lower().startswith("bearer "):
+        return raw[7:].strip()
+    return raw
+
+
+def _token_user_id(token: str) -> str:
+    """PocketBase's token carries the user id; keep older clients working."""
+    try:
+        body = token.split(".")[1]
+        padded = body + "=" * ((4 - len(body) % 4) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded))
+        return str(payload.get("id") or "")
+    except (IndexError, ValueError, TypeError):
+        return ""
+
+
+@router.post("/api/v1/licence/checkin", response_model=WpLicenceCheckInResponse)
+def licence_checkin(
+    body: WpLicenceCheckInBody,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> WpLicenceCheckInResponse:
+    """Answer whether this school may write, and count this computer's seat.
+
+    HTTP 200 is deliberate even for an inactive school or a full seat list:
+    the app needs the school code, seat counts and reason so it can show a
+    useful screen rather than a generic network error.
+    """
+    if not pocketbase.enabled():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "PocketBase activation is not configured on the licensing server. "
+                "Set PB_URL and PB_ADMIN_EMAIL/PB_ADMIN_PASSWORD (or PB_ADMIN_TOKEN)."
+            ),
+        )
+    token = _bearer(authorization)
+    if not token:
+        raise HTTPException(status_code=401, detail="Sign in with the school account.")
+    # The app's local user id is not a PocketBase record id, so never trust
+    # ``body.userId`` here: the signed token names the PocketBase account.
+    user_id = _token_user_id(token)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="The school account could not be read.")
+
+    try:
+        result = ActivationService(pocketbase.client()).check_in(
+            user_id=user_id,
+            token=token,
+            school_code=body.schoolCode,
+            install_id=body.installId,
+            machine_id=body.machineId,
+            device_label=body.deviceLabel,
+            app_version=body.appVersion,
+            kind=body.kind,
+        )
+    except pocketbase.PocketBaseAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except ActivationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except pocketbase.PocketBaseError as exc:
+        log.exception("Licence check-in could not reach PocketBase")
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return WpLicenceCheckInResponse(**result)
 
 
 @router.post("/api/v1/licence/activate", response_model=WpLicenceSessionResponse)

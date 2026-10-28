@@ -27,7 +27,8 @@ The client and server must agree on:
 
 - `POST /api/v1/sync/push` with `{ installId, protocolVersion, appVersion, records[] }`
 - `GET /api/v1/sync/pull` with query params `installId`, `since`, `entities`, `limit`
-- `POST /api/v1/licence/activate` with `{ code, deviceFingerprint, machineId, deviceName, installId, appVersion }`
+- `POST /api/v1/licence/checkin` with `{ schoolCode, installId, machineId, deviceLabel, appVersion, kind, userId }` and `Authorization: Bearer <PocketBase token>` (1.7+; no code)
+- `POST /api/v1/licence/activate` with `{ code, deviceFingerprint, machineId, deviceName, installId, appVersion }` (legacy)
 - `POST /api/v1/licence/heartbeat` with `{ refreshToken, deviceFingerprint, machineId, appVersion }`
 - `POST /api/v1/licence/validate` with `{ licenceKey, schoolCode, installId, machineId, appVersion }` (legacy)
 - `GET /api/v1/health` returning `{ reachable, version, time }`
@@ -37,6 +38,25 @@ devices, suspension, extension and revocation. They require
 `X-Admin-Token: $LICENCE_ADMIN_TOKEN`; leave that setting empty to disable
 them. See `LICENSE.md` for the activation model and `backend/.env.example` for
 signing keys, code pepper and heartbeat policy.
+
+### Activation switch (PocketBase, 1.7+)
+
+The app no longer asks a school to type a key. It signs in, then calls
+`POST /api/v1/licence/checkin`; the server verifies the PocketBase user token,
+reads the school's `licence_active` / `licence_seats` / `licence_plan`, and
+counts this computer in `licence_devices`. HTTP 200 with `active: false` is
+normal for an inactive school, a removed device, or a full seat list, so the
+app can show the reason. The app keeps a 14-day offline window.
+
+Set `PB_URL` and either `PB_ADMIN_EMAIL`/`PB_ADMIN_PASSWORD` or a long-lived
+`PB_ADMIN_TOKEN` to the same PocketBase the admin panel uses. With those empty,
+check-in answers 503 and the legacy code path still works. The service creates
+the `licence_devices` collection and the three school fields on first use, just
+like the panel does.
+
+A confirmed payment switches the school on in PocketBase automatically. If PB
+is unreachable at that moment the payment is still fulfilled (never take money
+without a licence), and the panel's **Schools** page can activate it by hand.
 
 Wherever the Dart code already parses a JSON shape, this backend mirrors it
 exactly so the two ends keep working together without a coordinated release.
@@ -83,8 +103,11 @@ created in the admin panel's **Payments** page take a percentage off.
    names a payment this server created and carries that payment's secret.
    Code `01` means paid.
 3. A paid payment issues a new licence (or extends the current one for a
-   renewal). The app polls `POST /api/v1/payments/<id>/status` and activates
-   the returned code through the normal signed-token path. Nothing to type.
+   renewal) and switches the school on in PocketBase. The app polls
+   `POST /api/v1/payments/<id>/status`, then checks in again; there is no code
+   to type. A 1.7+ app gets a receipt email instead of activation codes; older
+   apps still receive codes. If PocketBase is down, the payment is still
+   fulfilled and the panel can activate the school by hand.
 
 Going live:
 
@@ -97,6 +120,8 @@ Going live:
   app's test button approve payments, for development only.
 - If money arrived but a callback never did, use **Mark paid** on the admin
   panel's Payments page with the statement reference.
+- Set `PB_URL` and `PB_ADMIN_EMAIL`/`PB_ADMIN_PASSWORD` (or `PB_ADMIN_TOKEN`)
+  so a confirmed payment turns the school on without an administrator.
 
 ## Development
 

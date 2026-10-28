@@ -438,6 +438,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   Future<void> _refreshLicence() async {
     try {
+      // A sign-in may be the first moment this computer has an account token,
+      // so the cached "not activated" answer must not survive it.
+      ref.invalidate(licenceStateProvider);
+      ref.invalidate(activationStatusProvider);
       final licence = await ref.read(licenceStateProvider.future);
       if (mounted) ref.read(sessionProvider.notifier).applyLicence(licence);
     } catch (_) {

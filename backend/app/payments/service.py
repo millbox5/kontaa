@@ -24,12 +24,14 @@ import calendar
 import logging
 import hashlib
 import hmac
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from app import db
+from app import db, pocketbase
+from app.licensing.activation import ActivationService
 from app.licensing.service import LicenceService
 from app.licensing.store import new_id
 from app.licensing.tokens import iso, refresh_hash
@@ -85,6 +87,14 @@ def _request_txn_id() -> str:
 
 #: How often one payment is re-checked with InTouchPay.
 CHECK_EVERY = timedelta(seconds=15)
+
+
+def uses_automatic_activation(app_version: str | None) -> bool:
+    """1.7+ activates by check-in, so an emailed activation code is only noise."""
+    head = (app_version or "").split("+", 1)[0].split("-", 1)[0]
+    numbers = [int(part) for part in re.findall(r"\d+", head)[:3]]
+    numbers += [0] * (3 - len(numbers))
+    return tuple(numbers) >= (1, 7, 0)
 
 
 class PaymentService:
@@ -720,6 +730,7 @@ class PaymentService:
                     }
 
         if renewal:
+            self._activate_in_pocketbase(payment, extend=True)
             if mail:
                 self._send_licence_codes(mail)
             return
@@ -767,6 +778,7 @@ class PaymentService:
                 licence_id, reason="duplicate fulfilment", actor=actor
             )
         else:
+            self._activate_in_pocketbase(payment, extend=False)
             self._send_licence_codes(
                 {
                     "payment": payment,
@@ -774,6 +786,36 @@ class PaymentService:
                     "plan": plan.name,
                     "expires_at": add_months(now, months),
                 }
+            )
+
+    def _activate_in_pocketbase(
+        self, payment: dict[str, Any], *, extend: bool
+    ) -> None:
+        """Switches the PocketBase school on after a confirmed payment.
+
+        The older signed-code path stays valid, so a PB outage must not fail
+        the payment. The admin panel can still turn the school on by hand.
+        """
+        if not pocketbase.enabled():
+            log.warning(
+                "Payment %s paid, but PocketBase activation is not configured",
+                payment["id"],
+            )
+            return
+        plan = self.plans.get(payment.get("plan_code")) or self.plans.default()
+        seats = max(1, int(payment.get("seats") or plan.seats or 1))
+        try:
+            ActivationService(pocketbase.client()).activate_paid(
+                payment["school_code"],
+                seats=seats,
+                plan=plan.code,
+                extend=extend,
+            )
+        except Exception:  # noqa: BLE001 - the payment is already fulfilled
+            log.exception(
+                "Payment %s could not activate %s in PocketBase; use the admin panel",
+                payment["id"],
+                payment["school_code"],
             )
 
     def _send_licence_codes(self, mail: dict[str, Any]) -> None:
@@ -785,6 +827,9 @@ class PaymentService:
         payment = mail["payment"]
         address = (payment.get("contact_email") or "").strip()
         if not address:
+            return
+        if uses_automatic_activation(payment.get("app_version")):
+            self._send_licence_receipt(mail)
             return
         expires = mail.get("expires_at")
         try:
@@ -801,6 +846,28 @@ class PaymentService:
             )
         except Exception:  # noqa: BLE001 - never break a paid fulfilment
             log.exception("Could not email licence codes for %s", payment["id"])
+
+    def _send_licence_receipt(self, mail: dict[str, Any]) -> None:
+        """Confirms a 1.7+ payment without putting an unused code in the inbox."""
+        payment = mail["payment"]
+        address = (payment.get("contact_email") or "").strip()
+        if not address:
+            return
+        expires = mail.get("expires_at")
+        try:
+            email_sender.send_licence_receipt(
+                email=address,
+                school_name=payment["school_name"],
+                plan=mail.get("plan", ""),
+                expires_on=(
+                    expires.strftime("%d %B %Y").lstrip("0")
+                    if isinstance(expires, datetime)
+                    else str(expires or "")
+                ),
+                renewed=payment.get("kind") == "renewal",
+            )
+        except Exception:  # noqa: BLE001 - never break a paid fulfilment
+            log.exception("Could not email licence receipt for %s", payment["id"])
 
     # --------------------------------------------------------------- mock
     def mock_approve(self, payment_id: str, *, succeed: bool = True) -> dict[str, Any]:

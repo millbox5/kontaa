@@ -1,21 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:kontaa/features/licence/payment_sheet.dart';
-import 'package:kontaa/features/licence/phone_pairing.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/domain/enums.dart';
 import 'package:kontaa/domain/models/licence.dart';
 import 'package:kontaa/features/common/ui.dart';
+import 'package:kontaa/features/licence/payment_sheet.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
+import 'package:kontaa/services/licence/activation_licence_service.dart';
 import 'package:kontaa/services/licence/licence_providers.dart';
 
-/// Shows the installed licence and lets an administrator activate or renew it.
+/// Shows activation and lets an administrator buy or renew the licence.
 ///
-/// The licence governs whether the app may write. Reads and navigation keep
-/// working when it is missing or expired, so a school can always look at its
-/// own records.
+/// There is no code to type: the school account activates each computer, and
+/// the last answer is cached so a normal internet outage does not stop work.
 class LicenceScreen extends ConsumerStatefulWidget {
   const LicenceScreen({super.key});
 
@@ -24,9 +22,7 @@ class LicenceScreen extends ConsumerStatefulWidget {
 }
 
 class _LicenceScreenState extends ConsumerState<LicenceScreen> {
-  final _key = TextEditingController();
   bool _busy = false;
-  bool _legacyKey = false;
 
   @override
   void initState() {
@@ -45,27 +41,37 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
       renewal: renewal,
       schoolCode: schoolCode,
     );
-    if (applied && mounted) ref.invalidate(licenceStateProvider);
-  }
-
-  @override
-  void dispose() {
-    _key.dispose();
-    super.dispose();
-  }
-
-  void _onCodeChanged(String value) {
-    final digits = value.replaceAll(RegExp(r'[^0-9]'), '');
-    if (!_legacyKey && digits.length == 6 && !_busy) {
-      _activate();
+    if (applied && mounted) {
+      ref.invalidate(licenceStateProvider);
+      ref.invalidate(activationStatusProvider);
     }
   }
 
-  void _toggleLegacy() {
-    setState(() {
-      _legacyKey = !_legacyKey;
-      _key.clear();
-    });
+  Future<void> _checkAgain() async {
+    setState(() => _busy = true);
+    try {
+      final service = await ref.read(licenceServiceProvider.future);
+      final result = await service.checkIn();
+      ref.invalidate(licenceStateProvider);
+      ref.invalidate(activationStatusProvider);
+      ref.read(sessionProvider.notifier).applyLicence(result.state);
+      if (!mounted) return;
+      if (result.state.allowsWrite) {
+        _snack('Activation confirmed. Writes are enabled.');
+      } else {
+        _snack(
+          result.message.isNotEmpty ? result.message : result.state.message,
+        );
+      }
+    } on Object {
+      if (mounted) {
+        _snack(
+          'Could not check activation. Check the connection and try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _snack(String message) {
@@ -74,76 +80,12 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
     )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _activate() async {
-    final key = _key.text.trim();
-    final digits = key.replaceAll(RegExp(r'[^0-9]'), '');
-    if (_legacyKey && key.isEmpty) {
-      _snack('Paste the licence key you were given first.');
-      return;
-    }
-    if (!_legacyKey && digits.length != 6) {
-      _snack('Enter the six-digit activation code.');
-      return;
-    }
-
-    setState(() => _busy = true);
-    try {
-      final service = await ref.read(licenceServiceProvider.future);
-      final result = _legacyKey
-          ? await service.activate(key)
-          : await service.activateWithCode(digits);
-      if (!mounted) return;
-
-      if (!result.succeeded) {
-        _snack(
-          result.message.isEmpty
-              ? 'This licence key could not be used.'
-              : result.message,
-        );
-        return;
-      }
-
-      ref.invalidate(licenceStateProvider);
-      ref.read(sessionProvider.notifier).applyLicence(result.state!);
-      _key.clear();
-      _snack('Licence activated. Writes are now enabled.');
-    } catch (error) {
-      if (mounted) _snack('Activation failed. Please try again.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _deactivate() async {
-    final confirmed = await showConfirmSheet(
-      context,
-      title: 'Remove this licence?',
-      message:
-          'The app will return to read-only until a licence is activated again.',
-      confirmLabel: 'Remove',
-      destructive: true,
-    );
-    if (!confirmed || !mounted) return;
-
-    setState(() => _busy = true);
-    try {
-      final service = await ref.read(licenceServiceProvider.future);
-      await service.deactivate();
-      final state = await service.currentState();
-      if (!mounted) return;
-      ref.invalidate(licenceStateProvider);
-      ref.read(sessionProvider.notifier).applyLicence(state);
-      _snack('Licence removed from this installation.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     final state = ref.watch(licenceStateProvider);
-    final canActivate = session.can('licence.activate');
+    final activation = ref.watch(activationStatusProvider).valueOrNull;
+    final canPay = session.can('licence.activate');
 
     return AsyncPanel(
       value: state,
@@ -153,14 +95,14 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
         children: [
           _ExpiryBanner(state: licence),
           _StatusCard(licence: licence),
+          _ActivationCard(
+            status: activation,
+            busy: _busy,
+            onCheck: _checkAgain,
+          ),
           if (licence.payload case final LicencePayload payload)
-            _DetailsCard(payload: payload),
-          // A phone takes the licence of a computer by scanning its QR code;
-          // a licensed computer shows that code.
-          if (isPhone) ScanComputerCard(hasLicence: licence.payload != null),
-          if (!isPhone && canActivate && licence.payload != null)
-            const AddPhoneCard(),
-          if (canActivate)
+            _DetailsCard(payload: payload, cached: licence.cachedActivation),
+          if (canPay)
             _PayCard(
               hasLicence: licence.payload != null,
               onPay: () => _pay(
@@ -168,17 +110,6 @@ class _LicenceScreenState extends ConsumerState<LicenceScreen> {
                 schoolCode: licence.payload?.schoolCode,
               ),
             ),
-          _ActivateCard(
-            controller: _key,
-            busy: _busy,
-            canActivate: canActivate,
-            hasLicence: licence.payload != null,
-            legacyKey: _legacyKey,
-            onToggleLegacy: _toggleLegacy,
-            onChanged: _onCodeChanged,
-            onActivate: _activate,
-            onDeactivate: _deactivate,
-          ),
         ],
       ),
     );
@@ -258,7 +189,7 @@ class _ExpiryBanner extends StatelessWidget {
         LicenceUrgency.warning => (
           AppColors.accent,
           LucideIcons.triangleAlert,
-          'Renew soon',
+          'Reconnect soon',
         ),
         LicenceUrgency.critical => (
           AppColors.danger,
@@ -272,13 +203,13 @@ class _ExpiryBanner extends StatelessWidget {
         ),
         LicenceUrgency.unlicensed => (
           AppColors.info,
-          LucideIcons.keyRound,
+          LucideIcons.shieldOff,
           'No licence activated',
         ),
         LicenceUrgency.invalid => (
           AppColors.danger,
           LucideIcons.shieldX,
-          'Licence not valid here',
+          'Licence not active',
         ),
       };
 }
@@ -333,7 +264,12 @@ class _StatusCard extends StatelessWidget {
                     ),
                     if (licence.allowsWrite && licence.daysRemaining >= 0)
                       Text(
-                        licence.daysRemaining == 0
+                        licence.cachedActivation
+                            ? licence.daysRemaining == 0
+                                  ? 'Reconnect today'
+                                  : '${licence.daysRemaining} offline days '
+                                        'remaining'
+                            : licence.daysRemaining == 0
                             ? 'Expires today'
                             : '${licence.daysRemaining} days remaining',
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -371,17 +307,110 @@ class _StatusCard extends StatelessWidget {
   }
 }
 
+/// What the school's licence server last said about this computer.
+class _ActivationCard extends StatelessWidget {
+  const _ActivationCard({
+    required this.status,
+    required this.busy,
+    required this.onCheck,
+  });
+
+  final ActivationStatus? status;
+  final bool busy;
+  final Future<void> Function() onCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = this.status;
+    final active = status?.active == true && status?.expired == false;
+
+    return SectionCard(
+      title: 'Activation',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            active
+                ? 'This computer is activated by your school. No code is '
+                      'needed.'
+                : status?.expired == true
+                ? 'The offline confirmation has ended. Reconnect to confirm '
+                      'this computer is still activated.'
+                : 'Ask your school administrator to activate this computer. '
+                      'It happens automatically once the school licence is '
+                      'active and a seat is free.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (status != null) ...[
+            EntryRow(
+              title: 'Seats',
+              trailing: Text(
+                status.seats == 0
+                    ? 'None allocated'
+                    : '${status.used} of ${status.seats} used',
+              ),
+            ),
+            EntryRow(
+              title: 'Last checked',
+              trailing: Text(
+                status.checkedAt == null
+                    ? 'Never'
+                    : formatStamp(status.checkedAt!),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: busy ? null : onCheck,
+                  icon: busy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.surface,
+                          ),
+                        )
+                      : const Icon(LucideIcons.refreshCw, size: 18),
+                  label: const Text('Check again'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Activation is confirmed with the school account. After a '
+            'successful check this computer keeps writing offline for '
+            '${activationOfflineGrace.inDays} days.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DetailsCard extends StatelessWidget {
-  const _DetailsCard({required this.payload});
+  const _DetailsCard({required this.payload, required this.cached});
 
   final LicencePayload payload;
+  final bool cached;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return SectionCard(
-      title: 'Licence details',
+      title: cached ? 'Activation details' : 'Licence details',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -391,11 +420,11 @@ class _DetailsCard extends StatelessWidget {
           EntryRow(title: 'School', trailing: Text(payload.schoolName)),
           EntryRow(title: 'School code', trailing: Text(payload.schoolCode)),
           EntryRow(
-            title: 'Issued',
+            title: cached ? 'Last confirmed' : 'Issued',
             trailing: Text(formatStamp(payload.issuedAt)),
           ),
           EntryRow(
-            title: 'Expires',
+            title: cached ? 'Offline until' : 'Expires',
             trailing: Text(
               payload.isLifetime
                   ? 'Never (lifetime)'
@@ -404,14 +433,15 @@ class _DetailsCard extends StatelessWidget {
           ),
           if (payload.issuedTo.isNotEmpty)
             EntryRow(title: 'Issued to', trailing: Text(payload.issuedTo)),
-          EntryRow(
-            title: 'Machine bound',
-            trailing: Text(
-              payload.machineId == null || payload.machineId!.isEmpty
-                  ? 'Any machine'
-                  : 'This machine only',
+          if (!cached)
+            EntryRow(
+              title: 'Machine bound',
+              trailing: Text(
+                payload.machineId == null || payload.machineId!.isEmpty
+                    ? 'Any machine'
+                    : 'This machine only',
+              ),
             ),
-          ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 6,
@@ -425,156 +455,6 @@ class _DetailsCard extends StatelessWidget {
                 ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ActivateCard extends StatelessWidget {
-  const _ActivateCard({
-    required this.controller,
-    required this.busy,
-    required this.canActivate,
-    required this.hasLicence,
-    required this.legacyKey,
-    required this.onToggleLegacy,
-    required this.onChanged,
-    required this.onActivate,
-    required this.onDeactivate,
-  });
-
-  final TextEditingController controller;
-  final bool busy;
-  final bool canActivate;
-  final bool hasLicence;
-  final bool legacyKey;
-  final VoidCallback onToggleLegacy;
-  final ValueChanged<String> onChanged;
-  final Future<void> Function() onActivate;
-  final Future<void> Function() onDeactivate;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return SectionCard(
-      title: hasLicence ? 'Renew or replace' : 'Activate this installation',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            legacyKey
-                ? 'Paste the licence key from your admin. It is one long code '
-                      'that looks like a random string with a dot in the middle.'
-                : 'Enter the six-digit activation code from your admin. Each '
-                      'code works on one computer only.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (legacyKey)
-            TextField(
-              controller: controller,
-              enabled: canActivate && !busy,
-              minLines: 2,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Licence key',
-                hintText: 'Paste the whole key here',
-              ),
-            )
-          else
-            TextField(
-              controller: controller,
-              enabled: canActivate && !busy,
-              keyboardType: TextInputType.number,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                letterSpacing: 8,
-                fontWeight: FontWeight.w700,
-              ),
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
-              ],
-              onChanged: onChanged,
-              decoration: const InputDecoration(
-                labelText: 'Activation code',
-                hintText: '000000',
-                counterText: '',
-              ),
-            ),
-          const SizedBox(height: 4),
-          TextButton(
-            onPressed: busy ? null : onToggleLegacy,
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              minimumSize: const Size(0, 32),
-              alignment: Alignment.centerLeft,
-            ),
-            child: Text(
-              legacyKey
-                  ? 'Use a six-digit activation code'
-                  : 'I have an old licence key',
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (!canActivate)
-            Row(
-              children: [
-                const Icon(
-                  LucideIcons.info,
-                  size: 16,
-                  color: AppColors.warning,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Only an administrator can activate the licence. '
-                    'Ask your admin to sign in.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              ],
-            )
-          else
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: busy ? null : onActivate,
-                    icon: busy
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.surface,
-                            ),
-                          )
-                        : const Icon(LucideIcons.shieldCheck),
-                    label: Text(hasLicence ? 'Renew licence' : 'Activate'),
-                  ),
-                ),
-                if (hasLicence) ...[
-                  const SizedBox(width: 12),
-                  TextButton.icon(
-                    onPressed: busy ? null : onDeactivate,
-                    icon: const Icon(
-                      LucideIcons.trash2,
-                      size: 18,
-                      color: AppColors.danger,
-                    ),
-                    label: const Text(
-                      'Remove',
-                      style: TextStyle(color: AppColors.danger),
-                    ),
-                  ),
-                ],
-              ],
-            ),
         ],
       ),
     );
