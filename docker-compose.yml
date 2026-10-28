@@ -1,0 +1,56 @@
+# Kontaa admin panel (Next.js) — deployment for OpenShip.
+#
+# Point the OpenShip project at this repository and this file, then set the
+# domain to panel.kontaa.kaascan.com on the `admin` service and expose
+# container port 3000. OpenShip terminates TLS in front of the container, so
+# the panel speaks plain HTTP on the private network and its session cookies
+# keep their `Secure` flag (do not set ADMIN_INSECURE_COOKIES here: browsers
+# would discard the cookie and sign-in would loop).
+#
+# Required project variables (Project → Settings → Environment, or
+# `openship project env set ... --secret`):
+#
+#   PB_ADMIN_EMAIL        PocketBase superuser the panel signs in as
+#   ADMIN_SESSION_SECRET  32+ random bytes: openssl rand -hex 32
+#   LICENCE_ADMIN_TOKEN   same value as LICENCE_ADMIN_TOKEN on the backend
+#
+# Optional:
+#
+#   PB_URL                defaults to https://panel.pocketbase.kaascan.com
+#   LICENCE_SERVER_URL    defaults to https://kontaa.service.kaascan.com
+#   KONTAA_LICENCE_KEY_PEM  only to mint offline Ed25519 keys; with the licence
+#                           server configured, issuing uses six-digit codes
+#                           and no private key is needed in this container
+#   ADMIN_PORT            host port to publish, defaults to 3000
+#
+# The build context is the repository root because the image bakes in the
+# app's licence public key (assets/keys/public.pem); see admin/Dockerfile.
+
+name: kontaa-admin
+
+services:
+  admin:
+    build:
+      context: .
+      dockerfile: admin/Dockerfile
+    image: kontaa-admin:latest
+    restart: always
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+
+      PB_URL: ${PB_URL:-https://panel.pocketbase.kaascan.com}
+      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:?Set PB_ADMIN_EMAIL to the PocketBase superuser address}
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:?Set ADMIN_SESSION_SECRET (openssl rand -hex 32)}
+
+      # Baked into the image at this path by admin/Dockerfile.
+      KONTAA_LICENCE_PUBLIC_KEY_PATH: /app/keys/public.pem
+      KONTAA_LICENCE_KEY_PEM: ${KONTAA_LICENCE_KEY_PEM:-}
+
+      # Server-managed licensing. The token must match the backend's.
+      LICENCE_SERVER_URL: ${LICENCE_SERVER_URL:-https://kontaa.service.kaascan.com}
+      LICENCE_ADMIN_TOKEN: ${LICENCE_ADMIN_TOKEN:?Set LICENCE_ADMIN_TOKEN to the backend's value}
+    ports:
+      - "${ADMIN_PORT:-3000}:3000"
