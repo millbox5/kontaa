@@ -243,6 +243,15 @@ function resolveUser(app, localId, school, fallbackId) {
   return fallbackId || "";
 }
 
+// The one id a device uses for a person: the account's client id, falling
+// back to its server id. Two devices can disagree about a local id after one
+// of them links an existing account, so every stored reference is passed
+// through here before it is written or pulled.
+function canonicalUserLocalId(app, localId, school) {
+  const resolved = resolveUser(app, localId, school, "");
+  return localIdOf(app, "users", resolved) || text(localId, 64);
+}
+
 function roleCodeFor(app, roleLocalId, school) {
   const id = text(roleLocalId, 64);
   if (!id) return "viewer";
@@ -491,7 +500,14 @@ function pushUser(app, auth, payload, existing) {
   }
 
   applyCommon(record, payload);
-  record.set("client_id", text(payload.id, 64));
+  // The client id is the account's identity on every device. Once linked it
+  // must never be renamed by whichever installation pushes last, or the
+  // approver lists and "created by" references on other devices stop
+  // pointing at this person.
+  const incomingClientId = text(payload.id, 64);
+  if (incomingClientId && !record.getString("client_id")) {
+    record.set("client_id", incomingClientId);
+  }
   record.set("email", email || record.getString("email"));
   record.set("username", username || record.getString("username"));
   record.set("name", text(payload.full_name, 191));
@@ -556,10 +572,15 @@ function pushRequisition(app, auth, payload, existing) {
   // Only someone who manages departments may change it afterwards.
   const storedApprovers = existing ? ap.parseList(ap.jsonField(existing, "approver_ids")) : [];
   const sentApprovers = ap.parseList(payload.approver_ids);
-  const approvers =
+  const chosen =
     storedApprovers.length && !hasPermission(auth, "departments.manage")
       ? storedApprovers
       : sentApprovers;
+  // Store the account's canonical id, once per person. A stale local id would
+  // never match the id their own device signs in with.
+  const approvers = [
+    ...new Set(chosen.map((id) => canonicalUserLocalId(app, id, school)).filter(Boolean)),
+  ];
   if (payload.department_id !== undefined) {
     record.set(
       "department_ref",
@@ -787,7 +808,7 @@ function pushDepartmentApprover(app, auth, payload, existing) {
   applyCommon(record, payload);
   record.set("department", departmentId);
   record.set("user", userId);
-  record.set("user_local", text(payload.user_id, 64));
+  record.set("user_local", localIdOf(app, "users", userId) || text(payload.user_id, 64));
   record.set("position", Math.max(0, asInt(payload.position)));
   // Older clients do not send the place on the form: keep what is stored.
   if (payload.sign_label !== undefined) record.set("sign_label", text(payload.sign_label, 64));
@@ -804,21 +825,31 @@ function pushRequisitionApproval(app, auth, payload, existing) {
   const requisition = findById(app, "requisitions", requisitionId);
 
   // Nobody signs for someone else: the approver is the signed-in account.
+  // The payload may still carry an older local id from before this device
+  // pulled the account's canonical one, so resolve it before deciding.
   const me = localUserId(auth);
   const approverLocal = text(payload.approver_id, 64);
-  if (approverLocal !== me && approverLocal !== auth.id) {
+  const canonicalMe = localIdOf(app, "users", auth.id) || me;
+  const owns =
+    approverLocal === me ||
+    approverLocal === auth.id ||
+    canonicalUserLocalId(app, approverLocal, school) === canonicalMe;
+  if (!owns) {
     throw new ForbiddenError("You can only record your own approval.");
   }
   const decision = text(payload.decision, 16);
   if (["approved", "rejected", "override"].indexOf(decision) < 0) {
     throw new BadRequestError("Unknown decision: " + decision);
   }
-  const approverIds = ap.parseList(ap.jsonField(requisition, "approver_ids"));
+  const approverIds = ap
+    .parseList(ap.jsonField(requisition, "approver_ids"))
+    .map((id) => canonicalUserLocalId(app, id, school));
   if (decision === "override") {
     if (!hasPermission(auth, "requisitions.override")) {
       throw new ForbiddenError("Only an administrator can override approvals.");
     }
-  } else if (approverIds.length && approverIds.indexOf(approverLocal) < 0 &&
+  } else if (approverIds.length && approverIds.indexOf(canonicalMe) < 0 &&
+             approverIds.indexOf(approverLocal) < 0 &&
              !hasPermission(auth, "requisitions.override")) {
     throw new ForbiddenError("You are not an approver for this request.");
   }
@@ -828,7 +859,7 @@ function pushRequisitionApproval(app, auth, payload, existing) {
   applyCommon(record, payload);
   record.set("requisition", requisitionId);
   record.set("approver", auth.id);
-  record.set("approver_local", approverLocal);
+  record.set("approver_local", canonicalMe);
   record.set("decision", decision);
   record.set("comment", text(payload.comment, 500));
   record.set("line_quantities", ap.parseQuantities(payload.line_quantities));
@@ -1115,7 +1146,14 @@ function pullRequisition(app, record, schema) {
     const ap = require(`${__hooks}/approvals.js`);
     extra.department_id =
       localIdOf(app, "departments", record.getString("department_ref")) || null;
-    extra.approver_ids = JSON.stringify(ap.parseList(ap.jsonField(record, "approver_ids")));
+    extra.approver_ids = JSON.stringify([
+      ...new Set(
+        ap
+          .parseList(ap.jsonField(record, "approver_ids"))
+          .map((id) => canonicalUserLocalId(app, id, record.getString("school")))
+          .filter(Boolean),
+      ),
+    ]);
     extra.approvals_required = asInt(record.get("approvals_required"));
     extra.ready_at = record.getString("ready_at") || null;
     extra.override_by = localIdOf(app, "users", record.getString("override_by")) || null;
@@ -1208,7 +1246,7 @@ function pullDepartment(app, record) {
 function pullDepartmentApprover(app, record) {
   return Object.assign(pullCommon(record), {
     department_id: localIdOf(app, "departments", record.getString("department")),
-    user_id: record.getString("user_local") || localIdOf(app, "users", record.getString("user")),
+    user_id: localIdOf(app, "users", record.getString("user")) || record.getString("user_local"),
     position: asInt(record.get("position")),
     assigned_by: localIdOf(app, "users", record.getString("assigned_by")),
     sign_label: record.getString("sign_label"),
@@ -1220,7 +1258,7 @@ function pullRequisitionApproval(app, record) {
   const ap = require(`${__hooks}/approvals.js`);
   return Object.assign(pullCommon(record), {
     requisition_id: localIdOf(app, "requisitions", record.getString("requisition")),
-    approver_id: record.getString("approver_local") || localIdOf(app, "users", record.getString("approver")),
+    approver_id: localIdOf(app, "users", record.getString("approver")) || record.getString("approver_local"),
     decision: record.getString("decision"),
     comment: record.getString("comment"),
     line_quantities: JSON.stringify(ap.parseQuantities(ap.jsonField(record, "line_quantities"))),

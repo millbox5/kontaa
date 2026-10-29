@@ -701,9 +701,13 @@ class CloudAccountRepository implements EmailVerifier {
     var user =
         await data.users.findByUsername(handle) ??
         await data.users.findOneBy('email', handle);
-    final localId =
-        user?.id ??
-        (account.clientId.isNotEmpty ? account.clientId : account.recordId);
+    // The server's client id is the one every other device writes into
+    // approver lists and "created by" columns. Prefer it even when this
+    // device already has the person under another id: [UserDao.applyRemote]
+    // moves the local references across.
+    final localId = account.clientId.isNotEmpty
+        ? account.clientId
+        : (user?.id ?? account.recordId);
 
     if (localId.isEmpty) {
       return const AuthResult.failure(
@@ -839,7 +843,9 @@ class CloudAccountRepository implements EmailVerifier {
       await dio.patchJson(
         '/api/collections/users/records/${account.recordId}',
         {
-          'client_id': localUserId,
+          // A client id is only assigned once. Overwriting it on every sign-in
+          // renamed the account per device and broke approver lists.
+          if (account.clientId.isEmpty) 'client_id': localUserId,
           'full_name': displayName,
           'name': displayName,
           'last_login_at': DateTime.now().toUtc().toIso8601String(),

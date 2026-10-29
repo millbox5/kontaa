@@ -518,6 +518,23 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
       ('department_approvers', 'department_id'),
     ],
     'stock_takes': [('stock_take_lines', 'stock_take_id')],
+    // A user id is copied into transactions as a snapshot ("who raised it",
+    // "who approved it"). When the server hands an account a different id,
+    // every one of those references has to move with it or the person stops
+    // being recognised as the approver they are.
+    'users': [
+      ('department_approvers', 'user_id'),
+      ('department_approvers', 'assigned_by'),
+      ('requisitions', 'requested_by'),
+      ('requisitions', 'approved_by'),
+      ('requisitions', 'fulfilled_by'),
+      ('requisitions', 'override_by'),
+      ('requisition_approvals', 'approver_id'),
+      ('stock_movements', 'created_by'),
+      ('stock_movements', 'approved_by'),
+      ('stock_takes', 'created_by'),
+      ('stock_takes', 'completed_by'),
+    ],
   };
 
   static String _combineWithAlive(String? where, bool includeDeleted) {

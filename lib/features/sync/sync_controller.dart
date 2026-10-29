@@ -150,6 +150,29 @@ class SyncCoordinator {
     }
   }
 
+  /// Keeps the signed-in session pointing at the account's canonical row.
+  ///
+  /// A pull can move the local user onto the server id when the same username
+  /// already existed, or change their role. Without this the session keeps a
+  /// retired id, and every id-keyed list (approvals, notifications, "my
+  /// requests") silently misses the person's own work.
+  Future<void> _refreshSessionUser() async {
+    final signedIn = _ref.read(sessionProvider).user;
+    if (signedIn == null) return;
+    try {
+      final data = await _ref.read(appDataProvider.future);
+      final user =
+          await data.users.findByUsername(signedIn.username) ??
+          await data.users.findByEmail(signedIn.email) ??
+          await data.users.findById(signedIn.id);
+      if (user == null) return;
+      final role = await data.roles.findById(user.roleId);
+      _ref.read(sessionProvider.notifier).refreshIdentity(user, role: role);
+    } on Object catch (error) {
+      AppLogger.debug('Could not refresh the signed-in account: $error');
+    }
+  }
+
   /// Starts a periodic silent sync every 90 seconds.
   void _startPeriodicSync() {
     _periodicTimer?.cancel();
@@ -219,6 +242,7 @@ class SyncCoordinator {
       );
 
       await _handleEndedSession(result.error);
+      if (result.pulled > 0) await _refreshSessionUser();
 
       // A signature or letterhead saved while offline goes up now.
       if (result.error == null) {
@@ -277,6 +301,7 @@ class SyncCoordinator {
       final engine = await _ref.read(syncEngineProvider.future);
       final pulled = await engine.pullNow();
       if (pulled > 0) {
+        await _refreshSessionUser();
         _ref.read(dataVersionProvider.notifier).state++;
         _ref.invalidate(syncHealthDetailProvider);
         _ref.invalidate(openConflictsProvider);

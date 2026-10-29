@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:kontaa/data/local/workspace_registry.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kontaa/core/config/env.dart';
@@ -115,6 +116,30 @@ class SessionNotifier extends StateNotifier<Session> {
       licence: licence ?? state.licence,
       startedAt: DateTime.now(),
     );
+  }
+
+  /// Re-reads the signed-in person after a pull.
+  ///
+  /// The server may have adopted this account onto its canonical id, or
+  /// changed their role. Screens that ask the session who is signed in must
+  /// see that new identity, or "Waiting on me" and notifications keep using
+  /// the retired id.
+  void refreshIdentity(AppUser user, {Role? role}) {
+    final current = state;
+    if (current.user == null) return;
+    final nextRole = role ?? current.role;
+    if (current.user!.id == user.id &&
+        current.user!.username == user.username &&
+        current.user!.fullName == user.fullName &&
+        current.user!.roleId == user.roleId &&
+        current.role?.id == nextRole?.id &&
+        setEquals(
+          current.role?.permissions ?? const <String>{},
+          nextRole?.permissions ?? const <String>{},
+        )) {
+      return;
+    }
+    state = current.copyWith(user: user, role: nextRole);
   }
 
   void applyLicence(LicenceState licence) {

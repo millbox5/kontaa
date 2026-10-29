@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
 
@@ -79,6 +81,12 @@ class UserDao extends BaseDao<AppUser> {
             whereArgs: [id],
             limit: 1,
           );
+    // The base class adopts a server row onto the local row with the same
+    // username. Remember that local id so references the base class cannot
+    // see (JSON approver lists, device-local notifications) move too.
+    final adoptedId = id is String && id.isNotEmpty
+        ? await _localIdForUsername(exec, row['username'], id)
+        : null;
 
     await super.applyRemote({
       ...row,
@@ -93,6 +101,98 @@ class UserDao extends BaseDao<AppUser> {
           'signature': existing.single['signature'],
       },
     }, executor: executor);
+
+    if (adoptedId != null && id is String && adoptedId != id) {
+      await _mergeUserReferences(adoptedId, id, executor: executor);
+    }
+  }
+
+  Future<String?> _localIdForUsername(
+    DatabaseExecutor exec,
+    Object? username,
+    String newId,
+  ) async {
+    if (username is! String || username.isEmpty) return null;
+    final clash = await exec.query(
+      'users',
+      columns: const ['id'],
+      where: 'username = ? AND id <> ?',
+      whereArgs: [username, newId],
+      limit: 1,
+    );
+    return clash.isEmpty ? null : clash.single['id'] as String;
+  }
+
+  /// Moves the references the generic child list cannot express.
+  ///
+  /// A requisition's approver snapshot is a JSON list and notifications are
+  /// device-local, so both need rewriting by hand. Queued payloads are fixed
+  /// too: otherwise the next push would send the retired id and the server
+  /// would no longer recognise the person.
+  Future<void> _mergeUserReferences(
+    String oldId,
+    String newId, {
+    DatabaseExecutor? executor,
+  }) async {
+    Future<void> work(DatabaseExecutor exec) async {
+      final rows = await exec.query(
+        'requisitions',
+        columns: const ['id', 'approver_ids'],
+        where: 'approver_ids LIKE ?',
+        whereArgs: ['%$oldId%'],
+      );
+      for (final row in rows) {
+        final decoded = _decodeIds(row['approver_ids']);
+        if (decoded == null) continue;
+        final moved = <String>[];
+        for (final id in decoded) {
+          final next = id == oldId ? newId : id;
+          if (!moved.contains(next)) moved.add(next);
+        }
+        await exec.update(
+          'requisitions',
+          {'approver_ids': jsonEncode(moved)},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
+
+      await exec.update(
+        'notifications',
+        {'user_id': newId},
+        where: 'user_id = ?',
+        whereArgs: [oldId],
+      );
+      await exec.update(
+        'audit_logs',
+        {'performed_by': newId},
+        where: 'performed_by = ?',
+        whereArgs: [oldId],
+      );
+      await exec.rawUpdate(
+        'UPDATE sync_queue SET payload = REPLACE(payload, ?, ?) '
+        'WHERE payload LIKE ?',
+        [oldId, newId, '%$oldId%'],
+      );
+    }
+
+    if (executor != null) {
+      await work(executor);
+      return;
+    }
+    final handle = await db.database;
+    await handle.transaction(work);
+  }
+
+  static List<String>? _decodeIds(Object? value) {
+    if (value is! String || value.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is! List) return null;
+      return [for (final id in decoded) id.toString()];
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<AppUser?> findByUsername(String username) =>
