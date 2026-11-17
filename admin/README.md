@@ -58,7 +58,7 @@ documents the same list.
 | `KONTAA_LICENCE_KEY_PEM` | to issue | Private key inline. Preferred in production — nothing on disk to leak into an image. |
 | `KONTAA_LICENCE_KEY_PATH` | to issue | Private key on disk. Dev default `../tools/rssms-license/keys/private.pem`. |
 | `KONTAA_LICENCE_PUBLIC_KEY_PEM` / `KONTAA_LICENCE_PUBLIC_KEY_PATH` | to verify | The public half the app ships, used to answer "will this key activate?". |
-| `LICENCE_SERVER_URL` | no | FastAPI licensing service. When set, issuing creates server-managed six-digit codes instead of a local key. |
+| `LICENCE_SERVER_URL` | no | FastAPI licensing service. When set, issuing creates server-managed six-digit codes instead of a local key, releases are managed on it, and the Play Store page can publish. |
 | `LICENCE_ADMIN_TOKEN` | with server | Shared secret sent as `X-Admin-Token` to the licensing service. |
 | `ADMIN_INSECURE_COOKIES` | no | `1` drops the cookie `Secure` flag. Only for a plain-HTTP deployment on a trusted segment; see Deploying. |
 
@@ -77,19 +77,63 @@ suspend/resume, extend, and reissue or revoke codes. Every server action is
 recorded in the licensing audit trail.
 
 **Schools** (`/schools`) — the tenant rows and their details, including the logo path
-the branded need-list PDF uses.
+the branded need-list PDF uses. Each row also carries the panel's Remove/Restore and
+Delete-permanently actions (see Records).
+
+**Records** (`/records`) — any row of the 17 synced collections plus `user_sessions`,
+one collection at a time, filterable by school and searchable by code/name/username.
+Deleting here is offered in two modes, and neither is PocketBase's raw delete:
+
+- *Remove* stamps `deleted_at` — a tombstone. The row stays, no relation is
+  cleared, nothing cascades, the school's apps are told at their next pull
+  exactly as if the delete had come from inside the app, and Restore is one
+  click. Users also get the `status`/`is_active` flags the sync hooks honour.
+- *Delete permanently* is the only hard delete. It demands the record's label
+  typed in plus a written reason, and before deleting the panel runs a
+  dependency scan PocketBase does not: every relation field of every collection
+  is queried for live (untombstoned) rows pointing at this record. If anything
+  is found, the delete is refused and the answer names the collection, the field
+  and sample ids — the operator learns what to remove first instead of meeting
+  the fixed "record is part of a required relation reference" sentence. A
+  pointer that cannot be read counts as a blocker, never as a pass.
+
+Collections without a `deleted_at` field offer only the permanent mode. The
+migration `pb_migrations/1761780000_record_tombstones.js` adds `deleted_at` to
+every synced collection (importable by dropping it in and restarting
+PocketBase), so Remove works everywhere; `user_sessions` is left alone because
+its equivalent is `revoked_at`.
 
 **Accounts** (`/accounts`) — every app user, filterable by school. Disable sets
 `status: suspended` and `is_active: false`, which is exactly what
 `pb_hooks/sync.js:69-80` honours, so that account's next sync call is refused. Re-enable
-restores `status: active`. Delete removes the record, and delete is the stronger action
-for a stated reason: PocketBase bearer tokens are stateless, so a disabled user's
-already-issued token stays cryptographically valid until it expires, while deleting the
-record ends the session. The last `active` admin of a school cannot be disabled or
-deleted, and `_superusers` is never touched from this screen.
+restores `status: active`. Remove and Delete permanently are the Records actions on
+this screen too — the last `active` admin of a school cannot be disabled, removed or
+purged, and `_superusers` is never touched from either screen.
 
-**Devices** (`/devices`) — read-only view of `sync_devices`: install id, machine id,
-label, app version, last seen, last pull.
+**Devices** (`/devices`) — `sync_devices`: install id, machine id, label, app version,
+last seen, last pull, and the same Remove/Delete actions for retiring stale rows.
+
+**Play Store** (`/play`) — edit the Android store listing (title, short and full
+description, release notes, track and release status) and publish it. The panel
+holds neither the Play service account, the upload keystore nor a GitHub token:
+it asks the licensing server to dispatch `.github/workflows/play.yml` with the
+`GITHUB_RELEASES_REPO` and `GITHUB_TOKEN` that server already has (the token
+needs **Actions: write**). That workflow builds the signed AAB, renders the app's
+screens as 1080×1920 phone screenshots, writes the listing into
+`fastlane/metadata/android/en-US/` and uploads everything with `fastlane
+supply`. The page also lists recent runs. Pushing a `v*` tag runs the same
+workflow with the checked-in listing and the internal/draft defaults.
+
+The same page saves the **Play credentials** the workflow reads: paste the
+service-account JSON (or pick the file), upload the `.jks`, type the passwords
+and alias, and the licensing server encrypts each value with the repository's
+public key and writes it as GitHub Actions secrets (`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`,
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD`) — no GitHub visit, no `.env` edit; the token then also
+needs **Secrets: write**. Secrets are write-only by design: after saving, the
+card shows only names and "set <when>", values can never be read back, and the
+audit row records which fields were written, never what. Keep your own copy of
+the key file and keystore — once saved here, the panel is not a backup.
 
 **Backups** (`/backups`) — two kinds:
 

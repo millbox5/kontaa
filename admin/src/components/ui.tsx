@@ -6,13 +6,18 @@
  * the actions that matter. Pages compose these and never name raw colours.
  */
 
-import type {
-  ButtonHTMLAttributes,
-  InputHTMLAttributes,
-  ReactNode,
-  SelectHTMLAttributes,
-  TextareaHTMLAttributes,
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from "react";
+
+import { BentoCard } from "@/components/effects/magic-bento";
 
 type ButtonTone = "primary" | "default" | "danger" | "quiet";
 
@@ -134,7 +139,7 @@ export function StatCard({
     info: "bg-primary-2/12 text-primary-2",
   };
   return (
-    <div className="group relative overflow-hidden rounded-[16px] bg-surface p-5 shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
+    <BentoCard className="group h-full rounded-[16px] bg-surface p-5 shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
       <div className="flex items-start justify-between gap-3">
         <p className="text-[12px] font-medium uppercase tracking-[0.12em] text-ink-faint">{label}</p>
         {icon ? (
@@ -145,7 +150,7 @@ export function StatCard({
         {value}
       </p>
       {note ? <p className="mt-2 text-[12px] text-ink-soft">{note}</p> : null}
-    </div>
+    </BentoCard>
   );
 }
 
@@ -196,16 +201,31 @@ export function Select({
   );
 }
 
-/** Compact data table with quiet separators and a hover highlight. */
+/**
+ * Adds the header text to every cell so the stacked mobile layout can label
+ * each value. Cloning keeps the table call sites unchanged.
+ */
+function labelledRows(children: ReactNode, head: string[]): ReactNode {
+  return Children.map(children, (row) => {
+    if (!isValidElement<{ children?: ReactNode }>(row)) return row;
+    const cells = Children.map(row.props.children, (cell, index) => {
+      if (!isValidElement<{ label?: string }>(cell)) return cell;
+      return cloneElement(cell, { label: head[index] ?? "" });
+    });
+    return cloneElement(row, undefined, cells);
+  });
+}
+
+/** Compact data table: rows above XL, labelled cards below it. */
 export function Table({ head, children }: { head: string[]; children: ReactNode }) {
   return (
-    <div className="-mx-5 overflow-x-auto">
-      <table className="w-full border-collapse text-left text-[13.5px]">
-        <thead>
+    <div className="-mx-5 overflow-x-auto max-xl:mx-0 max-xl:overflow-visible">
+      <table className="w-full border-collapse text-left text-[13.5px] max-xl:block">
+        <thead className="max-xl:hidden">
           <tr>
-            {head.map((cell) => (
+            {head.map((cell, index) => (
               <th
-                key={cell}
+                key={index}
                 className="whitespace-nowrap border-b border-divider px-5 py-2.5 text-[11.5px] font-medium uppercase tracking-[0.1em] text-ink-faint"
               >
                 {cell}
@@ -213,7 +233,7 @@ export function Table({ head, children }: { head: string[]; children: ReactNode 
             ))}
           </tr>
         </thead>
-        <tbody>{children}</tbody>
+        <tbody className="max-xl:block">{labelledRows(children, head)}</tbody>
       </table>
     </div>
   );
@@ -221,14 +241,33 @@ export function Table({ head, children }: { head: string[]; children: ReactNode 
 
 export function Row({ children }: { children: ReactNode }) {
   return (
-    <tr className="border-b border-divider transition-colors last:border-0 hover:bg-surface-raised/60">
+    <tr className="border-b border-divider transition-colors last:border-0 hover:bg-surface-raised/60 max-xl:mb-2.5 max-xl:block max-xl:rounded-[12px] max-xl:border-0 max-xl:bg-surface-alt/50 max-xl:p-3 max-xl:ring-1 max-xl:ring-line max-xl:last:mb-0">
       {children}
     </tr>
   );
 }
 
-export function Cell({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <td className={`px-5 py-3 align-middle ${className}`}>{children}</td>;
+export function Cell({
+  children,
+  className = "",
+  label,
+}: {
+  children: ReactNode;
+  className?: string;
+  label?: string;
+}) {
+  return (
+    <td
+      data-label={label}
+      className={`px-5 py-3 align-middle max-xl:flex max-xl:items-start max-xl:justify-between max-xl:gap-4 max-xl:border-0 max-xl:px-0 max-xl:py-1 max-xl:text-right max-xl:first:block max-xl:first:pb-2 max-xl:first:text-left ${
+        label
+          ? "max-xl:before:shrink-0 max-xl:before:text-left max-xl:before:text-[10.5px] max-xl:before:font-medium max-xl:before:uppercase max-xl:before:tracking-[0.1em] max-xl:before:text-ink-faint max-xl:before:content-[attr(data-label)] max-xl:first:before:hidden"
+          : ""
+      } ${className}`}
+    >
+      {children}
+    </td>
+  );
 }
 
 type PillTone = "active" | "revoked" | "pending" | "neutral";

@@ -1,0 +1,177 @@
+import { PlayCredentialsForm } from "@/components/play/credentials-form";
+import { PlayPublishForm } from "@/components/play/play-form";
+import { Cell, Empty, Notice, Panel, Pill, Row, Table } from "@/components/ui";
+import { currentAdmin } from "@/lib/current-admin";
+import { licenceServerConfigured } from "@/lib/env";
+import {
+  listPlayRuns,
+  playCredentialStatus,
+  playStatus,
+  type PlayCredentialStatus,
+  type PlayRun,
+  type PlayStatus,
+} from "@/lib/play/server";
+import { DEFAULT_PLAY_LISTING } from "@/lib/play/listing";
+import { formatMoment } from "@/lib/records";
+
+function runLabel(run: PlayRun): string {
+  return run.status === "completed" ? (run.conclusion ?? "completed") : run.status;
+}
+
+function runTone(run: PlayRun): "active" | "pending" | "revoked" | "neutral" {
+  if (run.conclusion === "success") return "active";
+  if (run.conclusion === "failure" || run.conclusion === "timed_out") return "revoked";
+  if (run.status !== "completed") return "pending";
+  return "neutral";
+}
+
+/**
+ * Google Play publishing. The panel edits the listing and asks the licensing
+ * server to run the same workflow a version tag runs, so the AAB, keystore and
+ * Play service account never leave CI and the panel needs no GitHub token.
+ */
+export default async function PlayPage() {
+  await currentAdmin();
+  const serverConfigured = licenceServerConfigured();
+  let status: PlayStatus | null = null;
+  let runs: PlayRun[] = [];
+  let error = "";
+  if (serverConfigured) {
+    try {
+      status = await playStatus();
+      if (status.configured) runs = await listPlayRuns(10);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "The licensing server could not be read.";
+    }
+  }
+  // Credential state is fetched apart from the runs: a token that can dispatch
+  // but may lack Secrets: read should not blank the whole page.
+  let credentialStatus: PlayCredentialStatus | null = null;
+  let credentialError = "";
+  if (serverConfigured && status?.configured) {
+    try {
+      credentialStatus = await playCredentialStatus();
+    } catch (cause) {
+      credentialError =
+        cause instanceof Error ? cause.message : "The credential state could not be read.";
+    }
+  }
+  const enabled = Boolean(status?.configured);
+  const workflow = status?.workflow ?? "play.yml";
+  const ref = status?.ref ?? "main";
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h1 className="text-[28px] font-bold leading-tight text-ink">Play Store</h1>
+        <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
+          Publish the Android app to Google Play with this listing, its release notes and
+          screenshots generated from the app. The panel asks the licensing server to start
+          the same CI workflow a version tag runs; the signed AAB and the Play key stay in
+          GitHub Actions.
+        </p>
+      </header>
+
+      {!serverConfigured ? (
+        <Notice tone="error">
+          Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to publish to Google Play from this
+          panel.
+        </Notice>
+      ) : status && !status.configured ? (
+        <Notice tone="error">
+          Set GITHUB_RELEASES_REPO and a GITHUB_TOKEN with Actions: write on the licensing
+          server. The workflow is <span className="font-mono">{workflow}</span>.
+        </Notice>
+      ) : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
+
+      <Panel
+        title="Store listing"
+        description="Blank fields keep the checked-in fastlane metadata. Play rejects text over its character limits, so the panel checks them first."
+      >
+        <PlayPublishForm defaults={DEFAULT_PLAY_LISTING} enabled={enabled} />
+      </Panel>
+
+      <Panel
+        title="Play credentials"
+        description="The Play service account key and the upload keystore that the workflow reads from GitHub Actions. Saving here encrypts each value and replaces the secret on the repository — write-only, never shown again, so keep your own backup of the files."
+      >
+        {credentialError ? (
+          <Notice tone="error">
+            {credentialError} If this names a permission, give GITHUB_TOKEN “Secrets: write” on{" "}
+            {status?.repo}.
+          </Notice>
+        ) : null}
+        {credentialStatus ? (
+          <PlayCredentialsForm
+            initial={credentialStatus.credentials}
+            repo={credentialStatus.repo}
+            enabled={enabled}
+          />
+        ) : (
+          <Empty>
+            {enabled
+              ? "The credential state is unavailable; publishing still works."
+              : "Configure the licensing server's GitHub access before saving credentials."}
+          </Empty>
+        )}
+      </Panel>
+
+      <Panel
+        title="Recent publishes"
+        description={
+          enabled
+            ? `Workflow ${workflow} on ${ref}. A draft stays in Play Console until someone reviews and rolls it out.`
+            : "Configure the licensing server's GitHub access to see recent runs."
+        }
+      >
+        {!enabled ? (
+          <Empty>Nothing to show yet.</Empty>
+        ) : runs.length === 0 ? (
+          <Empty>No Play publish has run yet.</Empty>
+        ) : (
+          <Table head={["Run", "Status", "Track / branch", "Started", ""]}>
+            {runs.map((run) => (
+              <Row key={run.id}>
+                <Cell>
+                  <span className="font-medium">#{run.runNumber}</span>
+                  <span className="ml-2 text-[12.5px] text-ink-faint">{run.event}</span>
+                </Cell>
+                <Cell>
+                  <Pill tone={runTone(run)}>{runLabel(run)}</Pill>
+                </Cell>
+                <Cell className="text-[13px]">{run.branch || "—"}</Cell>
+                <Cell className="text-[13px]">{formatMoment(run.createdAt)}</Cell>
+                <Cell>
+                  <a
+                    href={run.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[13px] font-medium text-primary hover:underline"
+                  >
+                    Open run
+                  </a>
+                </Cell>
+              </Row>
+            ))}
+          </Table>
+        )}
+      </Panel>
+
+      <Panel
+        title="What the workflow does"
+        description="Everything is in .github/workflows/play.yml."
+      >
+        <ol className="list-decimal space-y-1.5 pl-5 text-[13.5px] text-ink-soft">
+          <li>Builds the signed AAB from the current default branch.</li>
+          <li>
+            Renders the app&apos;s own screens at 1080×1920 with the demo school and copies
+            up to eight of them into the Play listing.
+          </li>
+          <li>Writes the title, short description, full description and release notes.</li>
+          <li>Uploads the AAB and listing through the Google Play Developer API.</li>
+        </ol>
+      </Panel>
+    </div>
+  );
+}

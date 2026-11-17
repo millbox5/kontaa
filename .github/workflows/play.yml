@@ -1,0 +1,265 @@
+name: Play Store
+
+# Publishes the Android app to Google Play through the Play Developer API:
+# the AAB, the store listing (title, short and full description), the release
+# notes and phone screenshots generated from the app itself.
+#
+# - Pushing a tag like v1.7.0 publishes to the internal track as a draft, so a
+#   release can be reviewed before it reaches production.
+# - The admin panel's Play Store page asks the licensing server to dispatch
+#   this workflow with a chosen track, release status and listing text. The
+#   server uses its existing GITHUB_RELEASES_REPO and GITHUB_TOKEN (the token
+#   needs "Actions: write"), so the panel holds no GitHub credentials. Every
+#   input is optional; anything left blank keeps the checked-in metadata.
+# - Can also be triggered by hand from the Actions tab.
+#
+# Required repository secrets:
+#   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON  service-account JSON with Play Console
+#                                     access to com.kontaa.app
+#   ANDROID_KEYSTORE_BASE64           the upload keystore, as in Build.yml
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+#
+# The app must already exist in Play Console and have had one manual upload;
+# the Play API cannot create a brand-new app listing.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Play track'
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+      release_status:
+        description: 'Release status (draft is reviewed before rollout)'
+        type: choice
+        options: [draft, completed]
+        default: draft
+      title:
+        description: 'Store title (max 30 characters)'
+        type: string
+        default: ''
+      short_description:
+        description: 'Short description (max 80 characters)'
+        type: string
+        default: ''
+      full_description:
+        description: 'Full description (max 4000 characters)'
+        type: string
+        default: ''
+      release_notes:
+        description: 'What is new in this version (max 500 characters)'
+        type: string
+        default: ''
+      generate_screenshots:
+        description: 'Generate phone screenshots from the app'
+        type: boolean
+        default: true
+
+concurrency:
+  group: play-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.44.5'
+  PACKAGE_NAME: com.kontaa.app
+  # Same values Build.yml bakes in, so the Play build and the update-server
+  # build are the same app pointed at the same backend.
+  LICENCE_SECRET: ${{ secrets.RSSMS_LICENCE_SECRET }}
+  API_BASE_URL: ${{ vars.RSSMS_API_BASE_URL }}
+  LICENCE_API_BASE_URL: ${{ vars.RSSMS_LICENCE_API_BASE_URL }}
+  PLAY_TRACK: ${{ github.event.inputs.track || 'internal' }}
+  PLAY_RELEASE_STATUS: ${{ github.event.inputs.release_status || 'draft' }}
+  PLAY_TITLE: ${{ github.event.inputs.title }}
+  PLAY_SHORT_DESCRIPTION: ${{ github.event.inputs.short_description }}
+  PLAY_FULL_DESCRIPTION: ${{ github.event.inputs.full_description }}
+  PLAY_RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+  # False only when a dispatch explicitly turned it off; a tag push generates.
+  GENERATE_SCREENSHOTS: ${{ github.event.inputs.generate_screenshots != 'false' }}
+
+jobs:
+  publish:
+    name: Publish to Play
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Verify
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: Resolve version
+        run: bash tool/ci_set_version.sh "${GITHUB_REF_NAME}"
+
+      # A tag build without credentials should stay green (the update server
+      # still publishes the build in Build.yml) rather than turn every release
+      # red until Play is configured.
+      - name: Check publishing credentials
+        id: creds
+        env:
+          PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$PLAY_KEY" ]; then
+            echo "::warning::Set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to publish to Google Play."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Set ANDROID_KEYSTORE_BASE64 and the other ANDROID_* secrets; Play rejects a build signed with a throwaway key."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Provision the signing key
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p keystore
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keystore/upload-keystore.jks
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=../keystore/upload-keystore.jks"
+          } > android/key.properties
+
+      - name: Build AAB
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          flutter build appbundle --release \
+            --build-name="$APP_VERSION_NAME" \
+            --build-number="$APP_BUILD_NUMBER" \
+            --dart-define=APP_VERSION="$APP_VERSION" \
+            --dart-define=RSSMS_LICENCE_SECRET="${LICENCE_SECRET}" \
+            --dart-define=RSSMS_API_BASE_URL="${API_BASE_URL}" \
+            --dart-define=RSSMS_LICENCE_API_BASE_URL="${LICENCE_API_BASE_URL}"
+
+      # The store screenshots are the app's own screens with the demo school,
+      # rendered at 1080x1920 by test/screenshots. Play accepts at most eight
+      # phone screenshots, so the curated set below is copied, not all twelve.
+      - name: Generate phone screenshots
+        id: shots
+        if: steps.creds.outputs.ready == 'true' && env.GENERATE_SCREENSHOTS != 'false'
+        run: |
+          rm -rf build/play-screenshots
+          CAPTURE_SCREENSHOTS=1 \
+          CAPTURE_DEVICE=phone \
+          CAPTURE_DIR=build/play-screenshots \
+            flutter test test/screenshots
+          target=fastlane/metadata/android/en-US/images/phoneScreenshots
+          rm -f "$target"/*.png
+          for name in 01-setup 02-dashboard 03-inventory 05-requisitions \
+                      06-reports 07-suppliers 08-users 09-licence; do
+            cp "build/play-screenshots/$name.png" "$target/$name.png"
+          done
+          ls -la "$target"
+          echo "generated=true" >> "$GITHUB_OUTPUT"
+
+      # Flutter writes RGBA PNGs; Play wants 24-bit PNG with no alpha channel.
+      - name: Make screenshots 24-bit PNG
+        if: steps.shots.outputs.generated == 'true'
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+
+          folder = Path("fastlane/metadata/android/en-US/images/phoneScreenshots")
+          for path in sorted(folder.glob("*.png")):
+              image = Image.open(path)
+              if image.mode != "RGB":
+                  image = image.convert("RGB")
+              image.save(path, "PNG")
+              print(f"{path.name}: {image.size[0]}x{image.size[1]} RGB")
+          PY
+
+      - name: Write the store listing
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          meta=fastlane/metadata/android/en-US
+          [ -n "$PLAY_TITLE" ] && printf '%s\n' "$PLAY_TITLE" > "$meta/title.txt"
+          [ -n "$PLAY_SHORT_DESCRIPTION" ] && printf '%s\n' "$PLAY_SHORT_DESCRIPTION" > "$meta/short_description.txt"
+          [ -n "$PLAY_FULL_DESCRIPTION" ] && printf '%s\n' "$PLAY_FULL_DESCRIPTION" > "$meta/full_description.txt"
+
+          notes="${PLAY_RELEASE_NOTES:-Bug fixes and performance improvements.}"
+          mkdir -p "$meta/changelogs"
+          printf '%s\n' "$notes" > "$meta/changelogs/${APP_BUILD_NUMBER}.txt"
+          printf '%s\n' "$notes" > "$meta/changelogs/default.txt"
+
+          # Fail here with a clear message rather than let Play reject the edit.
+          python3 - "$meta" <<'PY'
+          import pathlib, sys
+          meta = pathlib.Path(sys.argv[1])
+          limits = {
+              "title.txt": 30,
+              "short_description.txt": 80,
+              "full_description.txt": 4000,
+              "changelogs/default.txt": 500,
+          }
+          for name, limit in limits.items():
+              text = (meta / name).read_text(encoding="utf-8").strip()
+              if not text:
+                  sys.exit(f"{name} is empty.")
+              if len(text) > limit:
+                  sys.exit(f"{name} is {len(text)} characters; Play allows {limit}.")
+          print("Listing lengths are within Play's limits.")
+          PY
+
+      - name: Write the Play service-account key
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$PLAY_KEY" > "$RUNNER_TEMP/play-service-account.json"
+
+      - name: Publish to Google Play
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          PLAY_KEY_FILE: ${{ runner.temp }}/play-service-account.json
+        run: |
+          args=(
+            --package_name "$PACKAGE_NAME"
+            --aab build/app/outputs/bundle/release/app-release.aab
+            --json_key "$PLAY_KEY_FILE"
+            --track "$PLAY_TRACK"
+            --release_status "$PLAY_RELEASE_STATUS"
+            --metadata_path fastlane/metadata/android
+            --skip_upload_apk
+          )
+          if [ "${{ steps.shots.outputs.generated }}" != "true" ]; then
+            args+=(--skip_upload_screenshots)
+          fi
+          bundle exec fastlane supply "${args[@]}"

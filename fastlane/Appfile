@@ -1,0 +1,5 @@
+# The Play application id and the service-account key fastlane authenticates
+# with. The CI workflow passes both explicitly, so this file is mainly for a
+# local run: export the path to the key before invoking a lane.
+package_name("com.kontaa.app")
+json_key_file(ENV["GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"]) if ENV["GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"]

@@ -1,14 +1,26 @@
 // Renders every screen of the real app, with a realistic school's data, to
 // PNG files for marketing (the promo video, the website, the store listing).
 //
-//   CAPTURE_SCREENSHOTS=1 flutter test test/screenshots --update-goldens
+//   CAPTURE_SCREENSHOTS=1 flutter test test/screenshots
 //
 // The PNGs land in test/screenshots/goldens/. Skipped unless asked, so CI
-// never compares against them.
+// never runs it.
+//
+// For the Play Store listing, run the same test at phone size and write the
+// PNGs straight into the fastlane metadata folder:
+//
+//   CAPTURE_SCREENSHOTS=1 CAPTURE_DEVICE=phone \
+//     CAPTURE_DIR=fastlane/metadata/android/en-US/images/phoneScreenshots \
+//     flutter test test/screenshots
+//
+// Phone captures are 1080x1920 (a 9:16 portrait image), which is what Google
+// Play asks for. The workflow in .github/workflows/play.yml does this.
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,7 +40,8 @@ import 'package:shimmer/shimmer.dart';
 
 import '../support/demo_school.dart';
 
-const _size = Size(1600, 1000);
+const _desktopSize = Size(1600, 1000);
+const _phoneSize = Size(1080, 1920);
 
 final _activeLicence = LicenceState(
   status: LicenseStatus.active,
@@ -49,6 +62,13 @@ final _activeLicence = LicenceState(
 );
 final _boundary = GlobalKey();
 final _enabled = Platform.environment['CAPTURE_SCREENSHOTS'] == '1';
+final _phone = Platform.environment['CAPTURE_DEVICE'] == 'phone';
+final _size = _phone ? _phoneSize : _desktopSize;
+// A phone screen is 360x640 logical pixels at this density; without the ratio
+// the whole UI would be laid out as if it were a very wide tablet.
+final _pixelRatio = _phone ? 3.0 : 1.0;
+final _outputDir =
+    Platform.environment['CAPTURE_DIR'] ?? 'test/screenshots/goldens';
 
 Future<void> _loadFont(String family, List<String> files) async {
   final loader = FontLoader(family);
@@ -106,16 +126,28 @@ Future<void> _settle(WidgetTester tester) async {
 
 Future<void> _shot(WidgetTester tester, String name) async {
   await _settle(tester);
-  await expectLater(
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(_boundary),
-    matchesGoldenFile('goldens/$name.png'),
   );
+  // `matchesGoldenFile` captures at 1.0 pixel ratio, which would leave the
+  // phone shots at 360x640. Writing the layer ourselves at the view's ratio
+  // produces the 1080x1920 image Play expects while keeping a 360x640 layout.
+  // Every real asynchronous step (image encoding and file I/O) has to be
+  // inside runAsync: the test's fake clock otherwise never lets them finish.
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: _pixelRatio);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    final file = File('$_outputDir/$name.png');
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(bytes!.buffer.asUint8List());
+  });
 }
 
 void main() {
   testWidgets('capture marketing screenshots', (tester) async {
     tester.view.physicalSize = _size;
-    tester.view.devicePixelRatio = 1.0;
+    tester.view.devicePixelRatio = _pixelRatio;
     addTearDown(tester.view.reset);
     await tester.runAsync(_loadFonts);
 
@@ -142,8 +174,12 @@ void main() {
     );
     await _shot(tester, '01-setup');
 
-    // Create the school's administrator, as on a real first run.
-    await tester.tap(find.text('Use a local username and password instead'));
+    // Create the school's administrator, as on a real first run. On a phone the
+    // link sits below the fold, so bring it into view before tapping it.
+    final localAccount = find.text('Use a local username and password instead');
+    await tester.ensureVisible(localAccount);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(localAccount);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.enterText(
       find.widgetWithText(TextFormField, 'School name'),

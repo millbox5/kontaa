@@ -1,0 +1,27 @@
+Kontaa is the stock management system built for Rwandan schools. It keeps the store, departments and school leadership on the same page, even when the internet is not.
+
+Track every item
+• Record stock in, stock out and transfers between the store and departments.
+• Set reorder levels and see what is running low before a lesson is affected.
+• Organise items by category, supplier and department.
+
+Requisitions that move
+• Staff raise requests from their phone or computer.
+• Department heads and the head teacher approve with a clear audit trail.
+• Generate printable requisition forms and need lists with the school's logo.
+
+Reports and accountability
+• Stock balances, movement history and department spending at a glance.
+• Export reports for meetings, audits and district reporting.
+• Every change is recorded, so the school can answer "who took what, and when?".
+
+Works offline
+• The app keeps working when the connection drops and syncs when it returns.
+• Designed for the real conditions of a Rwandan school, not a perfect network.
+
+Built for schools
+• Separate roles for storekeepers, department heads, teachers and administrators.
+• English interface with Rwandan school terminology.
+• Licence activation and support from the Kontaa team.
+
+Kontaa helps a school spend less time chasing paper and more time running the school.

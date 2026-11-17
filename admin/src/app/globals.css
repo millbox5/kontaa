@@ -310,3 +310,106 @@
   color: var(--th-text-strong);
   font-weight: 500;
 }
+
+/* ---------------------------------------------------------------------------
+   Bento cards (MagicBento-style): a cursor-following spotlight, a border glow
+   and a click ripple, all drawn from the active theme variables.
+   --------------------------------------------------------------------------- */
+.bento-grid {
+  display: grid;
+  gap: var(--bento-gap, 12px);
+  grid-template-columns: repeat(var(--bento-columns, 4), minmax(0, 1fr));
+}
+
+@media (max-width: 1279px) {
+  .bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .bento-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bento-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.bento-card::before,
+.bento-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 260ms ease;
+  z-index: 0;
+}
+
+.bento-card--glow::before {
+  padding: 1px;
+  background: radial-gradient(
+    var(--bento-spotlight-radius, 300px) circle at var(--bento-card-x, 50%)
+      var(--bento-card-y, 50%),
+    color-mix(in srgb, var(--th-accent) 70%, transparent),
+    transparent 68%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.bento-card--spotlight::after {
+  background: radial-gradient(
+    var(--bento-spotlight-radius, 300px) circle at var(--bento-card-x, 50%)
+      var(--bento-card-y, 50%),
+    color-mix(in srgb, var(--th-accent) 9%, transparent),
+    transparent 65%
+  );
+}
+
+.bento-card--glow:hover::before,
+.bento-card--glow:focus-within::before,
+.bento-card--spotlight:hover::after {
+  opacity: 1;
+}
+
+.bento-ripple {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--th-accent) 35%, transparent);
+  animation: bento-ripple 620ms ease-out forwards;
+  pointer-events: none;
+  z-index: 0;
+}
+
+@keyframes bento-ripple {
+  from {
+    transform: scale(0);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(24);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bento-card::before,
+  .bento-card::after {
+    transition: none;
+  }
+
+  .bento-ripple {
+    display: none;
+  }
+}

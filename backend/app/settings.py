@@ -74,8 +74,15 @@ class Settings(BaseSettings):
     release_max_bytes: int = 600 * 1024 * 1024
     # Importing builds from a GitHub release: "owner/name", and a token with
     # read access to its releases when the repository is private.
+    # The same repository and token dispatch the Play publish workflow, so the
+    # token also needs "Actions: write" when the admin panel publishes to Play,
+    # and "Secrets: write" when it saves Play credentials from the panel.
     github_releases_repo: str = ""
     github_token: str = ""
+    # Workflow the panel asks GitHub to run, and the ref it runs from. The
+    # default is the Play publish workflow on the main branch.
+    github_play_workflow: str = "play.yml"
+    github_play_ref: str = "main"
 
     # ------------------------------------------------------- cloud sign-in
     # Signs OTP hashes and session tokens. Give every deployment its own value.

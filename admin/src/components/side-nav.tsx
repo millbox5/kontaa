@@ -12,6 +12,8 @@ import {
   Plus,
   Rocket,
   School,
+  Store,
+  Table2,
   Trash2,
   Users,
   X,
@@ -31,9 +33,11 @@ export type NavIcon =
   | "plans"
   | "payments"
   | "releases"
+  | "play"
   | "schools"
   | "accounts"
   | "devices"
+  | "records"
   | "backups"
   | "tokens"
   | "danger";
@@ -44,9 +48,11 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   plans: Layers,
   payments: CreditCard,
   releases: Rocket,
+  play: Store,
   schools: School,
   accounts: Users,
   devices: MonitorSmartphone,
+  records: Table2,
   backups: DatabaseBackup,
   tokens: Palette,
   danger: Trash2,

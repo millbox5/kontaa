@@ -87,3 +87,10 @@ node_modules/
 
 # Marketing renders (copied to branding/promo/screenshots)
 test/screenshots/goldens/
+
+# Play listing screenshots are generated in CI from test/screenshots, and
+# fastlane writes these while it runs.
+/fastlane/metadata/android/*/images/phoneScreenshots/*.png
+/fastlane/report.xml
+/fastlane/Preview.html
+/fastlane/screenshots/

@@ -1,0 +1,36 @@
+# Publishes Kontaa to Google Play: the AAB, the store listing, the release
+# notes and the phone screenshots, all through the Play Developer API.
+#
+# CI calls the same `supply` action directly (see .github/workflows/play.yml)
+# so the exact flags are visible there. This lane is for a local dry run:
+#
+#   bundle exec fastlane android play
+#
+# Every value has an environment override, so nothing secret lives in the repo.
+
+default_platform(:android)
+
+platform :android do
+  desc "Upload the AAB and listing to Play (draft by default)"
+  lane :play do
+    aab = ENV.fetch("PLAY_AAB", "build/app/outputs/bundle/release/app-release.aab")
+    key = ENV["GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"]
+    UI.user_error!("Set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to the service-account JSON file.") if key.to_s.empty?
+    UI.user_error!("No AAB at #{aab}; run `flutter build appbundle --release` first.") unless File.exist?(aab)
+
+    supply(
+      package_name: ENV.fetch("PLAY_PACKAGE_NAME", "com.kontaa.app"),
+      aab: aab,
+      json_key: key,
+      track: ENV.fetch("PLAY_TRACK", "internal"),
+      release_status: ENV.fetch("PLAY_RELEASE_STATUS", "draft"),
+      metadata_path: ENV.fetch("PLAY_METADATA_PATH", "fastlane/metadata/android"),
+      skip_upload_apk: true,
+      skip_upload_aab: false,
+      skip_upload_metadata: false,
+      skip_upload_images: false,
+      skip_upload_screenshots: ENV["PLAY_SKIP_SCREENSHOTS"] == "1",
+      skip_upload_changelogs: false
+    )
+  end
+end

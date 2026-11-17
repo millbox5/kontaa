@@ -3,18 +3,21 @@ import Link from "next/link";
 import { AccountActions } from "@/components/accounts/account-actions";
 import { Cell, Empty, Panel, Pill, Row, Table, pillTone } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
+import { isRemoved, loadCollectionMetas } from "@/lib/deletions";
 import { pbFilter, type UnknownRecord } from "@/lib/pocketbase";
 import { moment, text } from "@/lib/records";
 import { listSchools } from "@/lib/schools";
 
 /**
- * Every account, with the two things an operator actually needs to do: stop one
- * from syncing, or remove it.
+ * Every account, with the actions an operator actually needs: stop one from
+ * syncing, remove it (a reversible tombstone, exactly what the app does from
+ * inside a school), or — only when nothing points at it any more — delete it
+ * permanently.
  *
  * The list is per school because that is how a call arrives — "the bursar at
  * GS Kigarama cannot sign in" — and the guard the route applies (a school's last
- * active admin cannot be switched off) only makes sense once the school is
- * named.
+ * active admin cannot be switched off or removed) only makes sense once the
+ * school is named.
  */
 export default async function AccountsPage({
   searchParams,
@@ -24,13 +27,15 @@ export default async function AccountsPage({
   const { school: wanted } = await searchParams;
   const { pb } = await currentAdmin();
 
-  const [schools, list] = await Promise.all([
+  const [schools, metas, list] = await Promise.all([
     listSchools(pb),
+    loadCollectionMetas(pb),
     pb.collection("users").getList<UnknownRecord>(1, 300, {
       filter: wanted ? pbFilter("school", wanted) : "",
       sort: "created",
     }),
   ]);
+  const usersTombstone = metas.find((meta) => meta.name === "users")?.hasDeletedAt ?? false;
 
   const names = new Map(schools.map((school) => [school.id, text(school, "name") || text(school, "code")]));
 
@@ -68,7 +73,7 @@ export default async function AccountsPage({
 
       <Panel
         title={`${list.items.length} account${list.items.length === 1 ? "" : "s"}`}
-        description="Disabling stops a person from syncing on their next call and is reversible. Deleting is not, so it asks for the username typed out."
+        description="Disabling stops a person from syncing on their next call. Remove is a reversible tombstone the apps sync too; Delete permanently only runs once no requisition, approval or session still points at the account."
       >
         {list.items.length === 0 ? (
           <Empty>
@@ -79,6 +84,7 @@ export default async function AccountsPage({
           <Table head={["Account", "School", "Role", "Status", "Last seen", ""]}>
             {list.items.map((user) => {
               const status = text(user, "status") || "active";
+              const gone = isRemoved(user);
               return (
                 <Row key={user.id}>
                   <Cell>
@@ -96,7 +102,11 @@ export default async function AccountsPage({
                     {text(user, "role") || "—"}
                   </Cell>
                   <Cell>
-                    <Pill tone={pillTone(status)}>{status}</Pill>
+                    {gone ? (
+                      <Pill tone={pillTone("expired")}>removed</Pill>
+                    ) : (
+                      <Pill tone={pillTone(status)}>{status}</Pill>
+                    )}
                   </Cell>
                   <Cell className="text-[13px]">
                     {moment(user, "last_login_at") || "never"}
@@ -107,6 +117,8 @@ export default async function AccountsPage({
                       name={text(user, "username") || text(user, "email") || user.id}
                       status={status}
                       role={text(user, "role")}
+                      removed={gone}
+                      tombstone={usersTombstone}
                     />
                   </Cell>
                 </Row>

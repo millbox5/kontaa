@@ -33,7 +33,8 @@ const NAV: NavGroup[] = [
     title: "Schools",
     items: [
       { href: "/schools", label: "Schools", hint: "Tenants and their details", icon: "schools" },
-      { href: "/accounts", label: "Accounts", hint: "Disable or delete users", icon: "accounts" },
+      { href: "/accounts", label: "Accounts", hint: "Disable or remove users", icon: "accounts" },
+      { href: "/records", label: "Records", hint: "Remove, restore, or purge any row", icon: "records" },
       { href: "/devices", label: "Devices", hint: "What has been syncing", icon: "devices" },
     ],
   },
@@ -41,6 +42,7 @@ const NAV: NavGroup[] = [
     title: "Infrastructure",
     items: [
       { href: "/releases", label: "App releases", hint: "Publish updates to schools", icon: "releases" },
+      { href: "/play", label: "Play Store", hint: "Publish the AAB, listing and screenshots", icon: "play" },
       { href: "/backups", label: "Backups", hint: "Whole instance and per school", icon: "backups" },
     ],
   },

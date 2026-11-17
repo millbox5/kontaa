@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { BentoCard, MagicBento } from "@/components/effects/magic-bento";
 import { Icon, type IconName } from "@/components/icons";
 import { NetworkLogo, networkLabel } from "@/components/payments/network-logo";
 import { Cell, Empty, PageHeader, Panel, Pill, Row, StatCard, Table, pillTone } from "@/components/ui";
@@ -68,7 +69,7 @@ export default async function OverviewPage() {
         description="Health of every Kontaa service, what schools are using, and what changed recently."
       />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <MagicBento columns={4} rowHeight={200} gap={12} radius={20}>
         <StatCard
           label="Schools"
           value={schools.value?.length ?? "—"}
@@ -102,9 +103,9 @@ export default async function OverviewPage() {
           tone="primary"
           icon={<Icon name="payments" />}
         />
-      </section>
+      </MagicBento>
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <MagicBento columns={4} rowHeight={200} gap={12} radius={20}>
         <ServiceCard
           icon="server"
           name="PocketBase"
@@ -147,7 +148,7 @@ export default async function OverviewPage() {
           }
           href="/releases"
         />
-      </section>
+      </MagicBento>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Panel
@@ -273,20 +274,22 @@ function ServiceCard({
     off: { label: "Not set up", tone: "neutral" as const },
   }[state];
   const body = (
-    <div className="flex h-full flex-col rounded-[16px] bg-surface p-5 shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
-      <div className="flex items-start justify-between gap-3">
-        <span className="grid size-9 place-items-center rounded-[10px] bg-surface-alt text-ink-soft ring-1 ring-line">
-          <Icon name={icon} />
-        </span>
-        <Pill tone={chip.tone}>{chip.label}</Pill>
+    <BentoCard className="h-full rounded-[16px] bg-surface shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
+      <div className="flex h-full flex-col p-5">
+        <div className="flex items-start justify-between gap-3">
+          <span className="grid size-9 place-items-center rounded-[10px] bg-surface-alt text-ink-soft ring-1 ring-line">
+            <Icon name={icon} />
+          </span>
+          <Pill tone={chip.tone}>{chip.label}</Pill>
+        </div>
+        <h3 className="mt-4 text-[15px] font-bold text-ink">{name}</h3>
+        <p className="text-[12.5px] text-ink-faint">{detail}</p>
+        <p className="mt-3 text-[12.5px] text-ink-soft">{note}</p>
       </div>
-      <h3 className="mt-4 text-[15px] font-bold text-ink">{name}</h3>
-      <p className="text-[12.5px] text-ink-faint">{detail}</p>
-      <p className="mt-3 text-[12.5px] text-ink-soft">{note}</p>
-    </div>
+    </BentoCard>
   );
   return href ? (
-    <Link href={href} className="block">
+    <Link href={href} className="block h-full">
       {body}
     </Link>
   ) : (

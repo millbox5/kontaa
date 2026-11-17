@@ -76,6 +76,13 @@ in the releases volume under the name the update check expects. Uploads are
 streamed; keep any reverse proxy's body limit above `RELEASE_MAX_BYTES`
 (600 MB by default).
 
+The panel's **Play Store** page also goes through this server: it dispatches
+`.github/workflows/play.yml` with the same `GITHUB_RELEASES_REPO` and
+`GITHUB_TOKEN`, so the panel needs no GitHub credentials of its own. That token
+must additionally have **Actions: write** on the repository. Set
+`GITHUB_PLAY_WORKFLOW` / `GITHUB_PLAY_REF` only to use a different workflow or
+branch.
+
 By hand, copy a build into the releases volume with this exact name:
 
 | Platform | File |

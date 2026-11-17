@@ -126,7 +126,7 @@ export function SchoolLicenceControls({
   }
 
   return (
-    <div className="min-w-[230px] space-y-2.5">
+    <div className="w-full min-w-0 space-y-2.5 sm:min-w-[230px]">
       <div className="flex flex-wrap items-center gap-2">
         <Pill tone={active ? "active" : "neutral"}>{active ? "Active" : "Inactive"}</Pill>
         <span className="text-[12.5px] text-ink-soft">

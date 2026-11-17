@@ -597,9 +597,13 @@ class BottomStatus extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [
-          Text(
-            'v${AppConstants.appVersion} · ${config.environment.label}',
-            style: text?.copyWith(color: AppColors.textDisabled),
+          Flexible(
+            child: Text(
+              'v${AppConstants.appVersion} · ${config.environment.label}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text?.copyWith(color: AppColors.textDisabled),
+            ),
           ),
           const SizedBox(width: 16),
           if (sync.hasEverRun)
@@ -652,9 +656,13 @@ class BottomStatus extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              displayName,
-              style: text?.copyWith(color: AppColors.textPrimary),
+            Flexible(
+              child: Text(
+                displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text?.copyWith(color: AppColors.textPrimary),
+              ),
             ),
           ],
         ],

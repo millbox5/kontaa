@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import { PixelCard } from "@/components/effects/pixel-card";
 import { Button, Field, Input, Notice, Pill, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api-client";
 import type { Plan } from "@/lib/payments/server";
@@ -140,9 +141,12 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
       <div className="grid content-start gap-4 sm:grid-cols-2">
         {plans.map((plan) => (
-          <article
+          <PixelCard
             key={plan.code}
-            className={`relative rounded-[16px] bg-surface p-5 shadow-card ring-1 transition-colors ${
+            trigger="hover"
+            clickPulse
+            intro
+            className={`h-full bg-surface p-5 shadow-card ring-1 transition-colors ${
               editing === plan.code ? "ring-primary/60" : "ring-line hover:ring-line-strong"
             } ${plan.active ? "" : "opacity-60"}`}
           >
@@ -180,7 +184,7 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
             <Button type="button" className="mt-4 w-full" onClick={() => edit(plan)}>
               Edit plan
             </Button>
-          </article>
+          </PixelCard>
         ))}
       </div>
 
