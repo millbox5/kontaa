@@ -9,6 +9,8 @@ the account, and the token is only used when the device can reach the server
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
@@ -149,6 +151,7 @@ def _issue_code(
         )
 
     code = store.issue(address)
+    logging.warning("OTP for %s: %s", address, code)
     channel = email_sender.send_otp_code(
         email=address,
         code=code,
