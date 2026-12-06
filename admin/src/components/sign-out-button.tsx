@@ -20,7 +20,7 @@ export function SignOutButton() {
       onClick={signOut}
       title="Sign out"
       aria-label="Sign out"
-      className="grid size-8 shrink-0 place-items-center rounded-[8px] text-ink-faint transition-colors hover:bg-danger/10 hover:text-danger"
+      className="grid size-8 shrink-0 place-items-center rounded-[8px] text-side-ink/50 transition-colors hover:bg-danger/15 hover:text-danger"
     >
       <Icon name="logout" />
     </button>

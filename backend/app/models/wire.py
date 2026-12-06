@@ -238,3 +238,14 @@ class WpLicenceCodeBody(BaseModel):
 class WpLicenceIssueResponse(BaseModel):
     licence: dict[str, Any]
     codes: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class WpSupportIssueStatusBody(BaseModel):
+    status: Literal["open", "resolved", "dismissed"]
+    resolution: str = Field(default="", max_length=255)
+
+
+class WpSupportResolveSchoolBody(BaseModel):
+    schoolCode: str = Field(min_length=1, max_length=64)
+    reasons: list[str] = Field(default_factory=list)
+    resolution: str = Field(default="", max_length=255)

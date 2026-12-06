@@ -1,32 +1,15 @@
 import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
-import { licenceServerConfigured } from "@/lib/env";
+import { allowedPlans } from "@/lib/licence/allowed-plans";
 import {
   LicenceInputError,
   removeLicenceDevice,
   schoolLicence,
   setSchoolLicence,
 } from "@/lib/licence/activation";
-import { LICENCE_PLANS } from "@/lib/licence/plans";
-import { listPlans } from "@/lib/payments/server";
 import { logAction } from "@/lib/registry";
 
 const ACTIONS = ["activate", "deactivate", "removeDevice"] as const;
 type Action = (typeof ACTIONS)[number];
-
-/** Plans the panel accepts, including any custom plans on the licensing server. */
-async function allowedPlans(): Promise<string[]> {
-  const plans = new Set<string>(LICENCE_PLANS);
-  if (!licenceServerConfigured()) return [...plans];
-  try {
-    const active = await listPlans();
-    for (const plan of active) {
-      if (plan.active && plan.code) plans.add(plan.code);
-    }
-  } catch {
-    // The activation switch must keep working when billing is unreachable.
-  }
-  return [...plans];
-}
 
 /**
  * Turns a school's licence on or off, or frees a computer's seat.

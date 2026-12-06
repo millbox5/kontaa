@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { QuickActivate } from "@/components/issues/quick-activate";
 import { Cell, Empty, Notice, Panel, Pill, Row, Table, pillTone } from "@/components/ui";
 import { SchoolLicenceControls, type PlanChoice } from "@/components/schools/licence-controls";
 import { RecordActions } from "@/components/records/record-actions";
@@ -17,7 +18,7 @@ import { LICENCE_PLANS } from "@/lib/licence/plans";
 import { listPlans } from "@/lib/payments/server";
 import { isRemoved, loadCollectionMetas } from "@/lib/deletions";
 import { pocketbaseMessage } from "@/lib/pocketbase";
-import { day, flag, text } from "@/lib/records";
+import { day, flag, formatMoment, text } from "@/lib/records";
 import { listSchools, type SchoolRow } from "@/lib/schools";
 
 /**
@@ -119,6 +120,15 @@ function schoolView(
   };
 }
 
+/** The most recent contact among a school's computers, as PocketBase stored it. */
+function lastContact(devices: { lastSeenAt: string }[]): string {
+  return devices
+    .map((device) => device.lastSeenAt)
+    .filter(Boolean)
+    .sort()
+    .at(-1) ?? "";
+}
+
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
@@ -163,6 +173,8 @@ export default async function SchoolsPage() {
     schoolView(school, devicesBySchool.get(school.id) ?? [], plans),
   );
 
+  const waiting = rows.filter((school) => !school.removed && !school.licence.active);
+
   return (
     <div className="space-y-6">
       <header>
@@ -176,6 +188,46 @@ export default async function SchoolsPage() {
       {schemaError ? (
         <Notice tone="error">Licensing controls need attention: {schemaError}</Notice>
       ) : null}
+
+      <section id="waiting" className="scroll-mt-6">
+        <Panel
+          title={`Waiting for activation${waiting.length ? ` · ${waiting.length}` : ""}`}
+          description="Schools whose licence is switched off, so their computers are read-only. Activating gives the plan's default seats; open the controls below for a custom plan or seat count."
+        >
+          {waiting.length === 0 ? (
+            <Empty>Every school is active. A new sign-up that needs switching on will appear here.</Empty>
+          ) : (
+            <ul className="-mx-5 divide-y divide-divider">
+              {waiting.map((school) => {
+                const seen = lastContact(school.licence.devices);
+                return (
+                  <li
+                    key={school.id}
+                    className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-3.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[15px] font-semibold text-ink">{school.name}</p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px] text-ink-faint">
+                        <span className="font-mono">{school.code}</span>
+                        {school.phone ? <span>{school.phone}</span> : null}
+                        {school.email ? <span className="break-all">{school.email}</span> : null}
+                        <span>
+                          {school.licence.devices.length === 0
+                            ? "no computers yet"
+                            : `${school.licence.devices.length} computer${
+                                school.licence.devices.length === 1 ? "" : "s"
+                              } registered${seen ? `, last seen ${formatMoment(seen)}` : ""}`}
+                        </span>
+                      </p>
+                    </div>
+                    <QuickActivate schoolId={school.id} schoolName={school.name} />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
+      </section>
 
       <Panel title={`${schools.length} school${schools.length === 1 ? "" : "s"}`}>
         {schools.length === 0 ? (

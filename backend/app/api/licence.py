@@ -15,6 +15,7 @@ from app.licence_registry import PLAN_LABELS
 from app.licensing import errors as E
 from app.licensing.activation import ActivationError, ActivationService
 from app.licensing.errors import LicenceFailure
+from app.licensing.issues import IssueStoreUnavailable, MySqlIssueStore
 from app.licensing.service import LicenceService
 from app.licensing.tokens import TokenSigner
 from app.models.wire import (
@@ -35,6 +36,8 @@ from app.models.wire import (
     WpLicenceSessionResponse,
     WpLicenceValidateBody,
     WpLicenceValidateResponse,
+    WpSupportIssueStatusBody,
+    WpSupportResolveSchoolBody,
 )
 from app.services import email_sender
 from app.settings import settings
@@ -47,6 +50,11 @@ router = APIRouter(tags=["licence"])
 @lru_cache(maxsize=1)
 def _service() -> LicenceService:
     return LicenceService()
+
+
+@lru_cache(maxsize=1)
+def _issues() -> MySqlIssueStore:
+    return MySqlIssueStore()
 
 
 def _ip(request: Request) -> str:
@@ -119,6 +127,7 @@ def _token_user_id(token: str) -> str:
 def licence_checkin(
     body: WpLicenceCheckInBody,
     authorization: str | None = Header(default=None, alias="Authorization"),
+    request: Request = None,  # type: ignore[assignment]  # FastAPI injects it; direct calls may omit it
 ) -> WpLicenceCheckInResponse:
     """Answer whether this school may write, and count this computer's seat.
 
@@ -144,7 +153,8 @@ def licence_checkin(
         raise HTTPException(status_code=401, detail="The school account could not be read.")
 
     try:
-        result = ActivationService(pocketbase.client()).check_in(
+        result = ActivationService(pocketbase.client(), issues=_issues()).check_in(
+            ip=_ip(request) if request is not None else "",
             user_id=user_id,
             token=token,
             school_code=body.schoolCode,
@@ -488,6 +498,60 @@ def admin_events(
 ) -> dict:
     _admin(x_admin_token, x_admin_actor)
     return {"events": _service().events(licence_id=licence_id, limit=limit)}
+
+
+@router.get("/api/v1/admin/support-issues")
+def admin_support_issues(
+    status: str = "open",
+    limit: int = 200,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict:
+    """What schools' computers were refused, grouped per computer and reason."""
+    _admin(x_admin_token, x_admin_actor)
+    try:
+        return _issues().list(status=status, limit=limit)
+    except IssueStoreUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/api/v1/admin/support-issues/resolve-school")
+def admin_resolve_school_issues(
+    body: WpSupportResolveSchoolBody,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict:
+    """Close a school's open issues once the panel has fixed the cause."""
+    actor = _admin(x_admin_token, x_admin_actor)
+    try:
+        closed = _issues().resolve_school(
+            body.schoolCode,
+            reasons=body.reasons,
+            actor=actor,
+            resolution=body.resolution or "Fixed from the admin panel.",
+        )
+    except IssueStoreUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"closed": closed}
+
+
+@router.post("/api/v1/admin/support-issues/{issue_id}/status")
+def admin_set_issue_status(
+    issue_id: int,
+    body: WpSupportIssueStatusBody,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict:
+    actor = _admin(x_admin_token, x_admin_actor)
+    try:
+        found = _issues().set_status(
+            issue_id, status=body.status, actor=actor, resolution=body.resolution
+        )
+    except IssueStoreUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not found:
+        raise HTTPException(status_code=404, detail="No such issue.")
+    return {"id": issue_id, "status": body.status}
 
 
 @router.get("/api/v1/admin/licence-public-key")

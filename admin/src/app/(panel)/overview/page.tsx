@@ -7,6 +7,8 @@ import { NetworkLogo, networkLabel } from "@/components/payments/network-logo";
 import { Cell, Empty, PageHeader, Panel, Pill, Row, StatCard, Table, pillTone } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
 import { licenceServerConfigured } from "@/lib/env";
+import { loadIssues } from "@/lib/issues";
+import { needsAttention } from "@/lib/issues-model";
 import { call, listServerLicences, type ServerLicence } from "@/lib/licence/server";
 import { listPayments, type Payment } from "@/lib/payments/server";
 import { type UnknownRecord } from "@/lib/pocketbase";
@@ -39,7 +41,7 @@ export default async function OverviewPage() {
   const { pb } = await currentAdmin();
   const server = licenceServerConfigured();
 
-  const [schools, devices, actions, licences, payments, releases, gateway] = await Promise.all([
+  const [schools, devices, actions, licences, payments, releases, gateway, issues] = await Promise.all([
     settle(listSchools(pb)),
     settle(pb.collection("sync_devices").getList<UnknownRecord>(1, 300, { sort: "-last_seen_at" })),
     settle(recentActions(pb, 8)),
@@ -47,7 +49,9 @@ export default async function OverviewPage() {
     server ? settle(listPayments()) : off<Payment[]>(),
     server ? settle(listReleases()) : off<ReleaseListing>(),
     server ? settle(call<GatewayState>("/api/v1/payments/plan")) : off<GatewayState>(),
+    settle(loadIssues(pb)),
   ]);
+  const stuck = (issues.value?.issues ?? []).filter(needsAttention);
 
   const deviceRows = devices.value?.items ?? [];
   const seenToday = deviceRows.filter((row) => withinLastDay(text(row, "last_seen_at"))).length;
@@ -104,6 +108,51 @@ export default async function OverviewPage() {
           icon={<Icon name="payments" />}
         />
       </MagicBento>
+
+      <Panel
+        title={stuck.length ? `Needs attention · ${stuck.length}` : "Needs attention"}
+        description="Schools that are stuck right now, found from what the servers see."
+        actions={
+          <Link href="/issues" className="text-[13px] font-semibold text-primary hover:underline">
+            Open the issues board
+          </Link>
+        }
+      >
+        {issues.error ? (
+          <Empty>{issues.error}</Empty>
+        ) : stuck.length === 0 ? (
+          <Empty>All clear. Nobody is blocked and no payment is waiting on a school.</Empty>
+        ) : (
+          <ul className="-mx-5 divide-y divide-divider">
+            {stuck.slice(0, 4).map((issue) => (
+              <li key={issue.id}>
+                <Link
+                  href="/issues"
+                  className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-raised/60"
+                >
+                  <span
+                    className={`size-2 shrink-0 rounded-full ${
+                      issue.severity === "high" ? "bg-danger" : "bg-warning"
+                    }`}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-semibold text-ink">{issue.title}</span>
+                    <span className="block truncate text-[12.5px] text-ink-faint">
+                      {issue.schoolName || "Unknown school"}
+                      {issue.schoolCode ? ` · ${issue.schoolCode}` : ""}
+                    </span>
+                  </span>
+                  <span className="text-[13px] font-semibold text-primary">Fix</span>
+                </Link>
+              </li>
+            ))}
+            {stuck.length > 4 ? (
+              <li className="px-5 pt-3 text-[12.5px] text-ink-faint">+{stuck.length - 4} more on the board</li>
+            ) : null}
+          </ul>
+        )}
+      </Panel>
 
       <MagicBento columns={4} rowHeight={200} gap={12} radius={20}>
         <ServiceCard
@@ -274,7 +323,7 @@ function ServiceCard({
     off: { label: "Not set up", tone: "neutral" as const },
   }[state];
   const body = (
-    <BentoCard className="h-full rounded-[16px] bg-surface shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
+    <BentoCard className="h-full rounded-[14px] bg-surface shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
       <div className="flex h-full flex-col p-5">
         <div className="flex items-start justify-between gap-3">
           <span className="grid size-9 place-items-center rounded-[10px] bg-surface-alt text-ink-soft ring-1 ring-line">

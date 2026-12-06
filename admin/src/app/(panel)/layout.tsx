@@ -19,6 +19,7 @@ const NAV: NavGroup[] = [
     title: "Overview",
     items: [
       { href: "/overview", label: "Overview", hint: "Health, numbers and recent activity", icon: "overview" },
+      { href: "/issues", label: "Issues", hint: "What schools are stuck on, with one-click fixes", icon: "issues", live: "issues" },
       { href: "/licences", label: "Legacy licences", hint: "Old keys and codes for 1.6.x installs", icon: "licence" },
     ],
   },
@@ -49,7 +50,6 @@ const NAV: NavGroup[] = [
   {
     title: "Settings",
     items: [
-      { href: "/appearance", label: "Design tokens", hint: "Theme colours, fonts and sizes", icon: "tokens" },
       { href: "/danger", label: "Danger zone", hint: "Erase all test data", icon: "danger" },
     ],
   },
@@ -84,12 +84,12 @@ export default async function PanelLayout({ children }: { children: ReactNode })
       production={isProduction()}
       account={
         <div className="flex items-center gap-2.5 rounded-control px-1 py-1">
-          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-raised text-[12px] font-semibold text-ink ring-1 ring-line">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-side-ink/10 text-[12px] font-semibold text-side-ink">
             {guard.email.slice(0, 1).toUpperCase()}
           </span>
           <div className="min-w-0 flex-1 leading-tight">
-            <p className="truncate text-[12.5px] font-medium text-ink">Kontaa workspace</p>
-            <p className="truncate text-[11.5px] text-ink-faint" title={guard.email}>
+            <p className="truncate text-[12.5px] font-semibold text-side-ink">Kontaa workspace</p>
+            <p className="truncate text-[11.5px] text-side-ink/50" title={guard.email}>
               {guard.email}
             </p>
           </div>
