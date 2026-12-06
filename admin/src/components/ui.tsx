@@ -22,11 +22,10 @@ import { BentoCard } from "@/components/effects/magic-bento";
 type ButtonTone = "primary" | "default" | "danger" | "quiet";
 
 const BUTTON_BASE =
-  "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-medium transition-all duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45";
+  "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold transition-all duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45";
 
 const BUTTON_TONES: Record<ButtonTone, string> = {
-  primary:
-    "bg-gradient-to-b from-primary to-primary-dark text-white shadow-glow hover:brightness-110",
+  primary: "bg-brand text-white hover:bg-brand-hover",
   default:
     "bg-surface-alt text-ink ring-1 ring-line hover:bg-surface-raised hover:ring-line-strong",
   danger: "bg-danger/12 text-danger ring-1 ring-danger/25 hover:bg-danger/20",
@@ -102,7 +101,7 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-[16px] bg-surface shadow-card ring-1 ring-card-bd">
+    <section className="rounded-[14px] bg-surface shadow-card ring-1 ring-card-bd">
       <header className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3">
         <div className="min-w-0">
           <h2 className="text-[16px] font-bold leading-tight text-ink">{title}</h2>
@@ -139,7 +138,7 @@ export function StatCard({
     info: "bg-primary-2/12 text-primary-2",
   };
   return (
-    <BentoCard className="group h-full rounded-[16px] bg-surface p-5 shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
+    <BentoCard className="group h-full rounded-[14px] bg-surface p-5 shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
       <div className="flex items-start justify-between gap-3">
         <p className="text-[12px] font-medium uppercase tracking-[0.12em] text-ink-faint">{label}</p>
         {icon ? (

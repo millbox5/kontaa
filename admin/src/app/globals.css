@@ -1,59 +1,36 @@
 /*
   Kontaa admin panel theme.
 
-  The --th-* variables are the theme. "Dim" (#141414) is the default; "Dark",
-  "Light" and "System" are chosen in the top bar and stored per browser
-  (components/theme.ts). Any variable can also be overridden on the Design
-  tokens page, which writes inline values on <html> before first paint.
+  The look is the Somakadi panel's: shadow-grey page, graphite cards separated
+  by a hairline instead of shadows, a shadow-grey sidebar in every mode,
+  Persian blue for actions and yellow-green for good news.
+
+  The --th-* variables are the theme. "Dim" (the Somakadi dark, #1e1f23) is the
+  default; "Dark", "Light" and "System" are chosen in the top bar and stored
+  per browser (components/theme.ts).
 
   Components never use these directly: the @theme block maps them onto the
   Tailwind names they use (bg-canvas, bg-surface, border-line, text-ink,
-  bg-primary...), so a theme is this file and nothing else.
+  bg-brand...), so a theme is this file and nothing else.
 
-  Fonts: Gilroy for the interface (the same family the app uses), JetBrains
-  Mono for codes and values. The Gilroy files ship in public/fonts. Gellix is
-  licensed and not bundled: it is used only when it is already installed on
-  the machine, so the panel never requests a font file that is not there.
+  Fonts: Gilroy Light for text and Gilroy SemiBold for everything heavier, the
+  same two faces the Somakadi panel ships; JetBrains Mono for codes and values.
 */
 
 @import "tailwindcss";
 
 @font-face {
-  font-family: "Gellix";
-  src: local("Gellix"), local("Gellix-Regular");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Gellix";
-  src: local("Gellix Medium"), local("Gellix-Medium");
-  font-weight: 500 600;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Gellix";
-  src: local("Gellix Bold"), local("Gellix-Bold");
-  font-weight: 700 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
   font-family: "Gilroy";
   src: url("/fonts/Gilroy-Light.otf") format("opentype");
-  font-weight: 300 599;
+  font-weight: 100 500;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
   font-family: "Gilroy";
-  src: url("/fonts/Gilroy-ExtraBold.otf") format("opentype");
-  font-weight: 600 900;
+  src: url("/fonts/Gilroy-SemiBold.woff2") format("woff2");
+  font-weight: 501 900;
   font-style: normal;
   font-display: swap;
 }
@@ -83,113 +60,132 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Dim (default)
+   Dim (default): Somakadi dark. Shadow grey #1e1f23, graphite #2a2a2a.
    --------------------------------------------------------------------------- */
 :root {
   color-scheme: dark;
 
   /* Surfaces */
-  --th-bg-page: #141414;
-  --th-bg-card: #1e1e1e;
-  --th-bg-subtle: rgba(255, 255, 255, 0.03);
-  --th-bg-hover: rgba(255, 255, 255, 0.05);
-  --th-bg-inset: rgba(255, 255, 255, 0.02);
-  --th-bd-default: rgba(255, 255, 255, 0.08);
-  --th-bd-subtle: rgba(255, 255, 255, 0.05);
-  --th-bd-strong: rgba(255, 255, 255, 0.14);
-  --th-bd-card: rgba(255, 255, 255, 0.08);
-  --th-card-bg: #1e1e1e;
-  --th-card-on-page: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --th-card-bg-solid: #1e1e1e;
-  --th-card-bd: rgba(255, 255, 255, 0.08);
-  --th-card-bd-hover: rgba(255, 255, 255, 0.14);
-  --th-divider: rgba(255, 255, 255, 0.06);
-  --th-dropdown-bg: #1e1e1e;
-  --th-dropdown-bd: rgba(255, 255, 255, 0.1);
+  --th-bg-page: #1e1f23;
+  --th-bg-card: #2a2a2a;
+  --th-bg-subtle: rgba(255, 255, 255, 0.035);
+  --th-bg-hover: rgba(255, 255, 255, 0.06);
+  --th-bg-inset: #232428;
+  --th-bd-default: #3a3b40;
+  --th-bd-subtle: #323338;
+  --th-bd-strong: #4c4d54;
+  --th-bd-card: #3a3b40;
+  --th-card-bg: #2a2a2a;
+  --th-card-on-page: none;
+  --th-card-bg-solid: #2a2a2a;
+  --th-card-bd: #3a3b40;
+  --th-card-bd-hover: #4c4d54;
+  --th-divider: #35363b;
+  --th-dropdown-bg: #2a2a2a;
+  --th-dropdown-bd: #4c4d54;
+
+  /* The sidebar stays shadow grey in every mode, as in Somakadi. */
+  --th-side: #1e1f23;
+  --th-side-ink: #ffffff;
+  --th-side-accent: #7a96ff;
 
   /* Text */
-  --th-text-strong: #ededed;
-  --th-text-muted: #a1a1a1;
-  --th-text-faint: #6b6b6b;
+  --th-text-strong: #f2f2ee;
+  --th-text-muted: #bebfc4;
+  --th-text-faint: #8c8e96;
 
-  /* Controls */
-  --th-accent: #c5f74f;
-  --th-accent-strong: #b2e63a;
-  --th-on-accent: #0b0b0b;
-  --th-accent-2: #3b82f6;
-  --th-control-bg: rgba(255, 255, 255, 0.04);
-  --th-pill-active: rgba(255, 255, 255, 0.09);
-  --th-focus: rgba(197, 247, 79, 0.55);
+  /* Controls: --th-accent is for text and tints (readable on the surface),
+     --th-brand-fill for solid buttons (always Persian blue). */
+  --th-accent: #7a96ff;
+  --th-accent-strong: #5d7cff;
+  --th-on-accent: #ffffff;
+  --th-brand-fill: #0e38cd;
+  --th-brand-fill-hover: #0b2db0;
+  --th-accent-2: #7a96ff;
+  --th-control-bg: rgba(255, 255, 255, 0.05);
+  --th-pill-active: rgba(255, 255, 255, 0.1);
+  --th-focus: rgba(122, 150, 255, 0.6);
 
   /* Status */
-  --th-success: #22c55e;
-  --th-warning: #eab308;
-  --th-danger: #ef4444;
-  --th-info: #3b82f6;
-  --th-toast-bg: #1d2a14;
-  --th-toast-text: #9ad36a;
+  --th-success: #9fcb00;
+  --th-warning: #f5b041;
+  --th-danger: #ff5a5a;
+  --th-info: #7a96ff;
+  --th-toast-bg: #26321a;
+  --th-toast-text: #b7dd4a;
 
   /* Effects */
-  --th-shadow-pop: 0 20px 50px -12px rgba(0, 0, 0, 0.7);
-  --th-glow: 0 0 0 1px rgba(197, 247, 79, 0.25);
+  --th-shadow-pop: 0 20px 50px -12px rgba(0, 0, 0, 0.6);
+  --th-glow: 0 0 0 1px rgba(122, 150, 255, 0.25);
 
   /* Scales */
-  --th-font-ui: "Gellix", "Gilroy", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+  --th-font-ui: "Gilroy", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     Arial, sans-serif;
   --th-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --th-font-size-ui: 13px;
   --th-font-size-mono: 12px;
   --th-line-height: 1.5;
   --th-font-weight: 400;
-  --th-radius-card: 12px;
-  --th-radius-control: 8px;
-  --th-brand: #72ba1d;
+  --th-radius-card: 14px;
+  --th-radius-control: 10px;
 }
 
 /* Dark: deeper than Dim, same structure. */
 :root[data-theme="dark"] {
-  --th-bg-page: #0a0a0a;
-  --th-bg-card: #141414;
-  --th-card-bg: #141414;
-  --th-card-bg-solid: #141414;
-  --th-dropdown-bg: #161616;
+  --th-bg-page: #141518;
+  --th-bg-card: #1f2023;
+  --th-bg-inset: #18191c;
+  --th-card-bg: #1f2023;
+  --th-card-bg-solid: #1f2023;
+  --th-bd-default: #2e2f34;
+  --th-bd-subtle: #26272b;
+  --th-bd-card: #2e2f34;
+  --th-card-bd: #2e2f34;
+  --th-divider: #2a2b30;
+  --th-dropdown-bg: #1f2023;
+  --th-side: #101114;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --th-bg-page: #f6f6f5;
+  --th-bg-page: #f4f5f7;
   --th-bg-card: #ffffff;
-  --th-bg-subtle: rgba(0, 0, 0, 0.03);
-  --th-bg-hover: rgba(0, 0, 0, 0.05);
-  --th-bg-inset: rgba(0, 0, 0, 0.025);
-  --th-bd-default: rgba(0, 0, 0, 0.09);
-  --th-bd-subtle: rgba(0, 0, 0, 0.05);
-  --th-bd-strong: rgba(0, 0, 0, 0.16);
-  --th-bd-card: rgba(0, 0, 0, 0.08);
+  --th-bg-subtle: rgba(30, 31, 35, 0.035);
+  --th-bg-hover: rgba(30, 31, 35, 0.055);
+  --th-bg-inset: #f7f8fa;
+  --th-bd-default: #e4e5e9;
+  --th-bd-subtle: #eceef1;
+  --th-bd-strong: #d2d4da;
+  --th-bd-card: #e4e5e9;
   --th-card-bg: #ffffff;
-  --th-card-on-page: 0 1px 2px rgba(0, 0, 0, 0.05);
   --th-card-bg-solid: #ffffff;
-  --th-card-bd: rgba(0, 0, 0, 0.08);
-  --th-card-bd-hover: rgba(0, 0, 0, 0.16);
-  --th-divider: rgba(0, 0, 0, 0.07);
+  --th-card-bd: #e4e5e9;
+  --th-card-bd-hover: #d2d4da;
+  --th-divider: #eceef1;
   --th-dropdown-bg: #ffffff;
-  --th-dropdown-bd: rgba(0, 0, 0, 0.12);
+  --th-dropdown-bd: #d2d4da;
 
-  --th-text-strong: #111111;
-  --th-text-muted: #555555;
-  --th-text-faint: #8d8d8d;
+  --th-text-strong: #1e1f23;
+  --th-text-muted: #42444c;
+  --th-text-faint: #70737d;
 
-  /* Lime on white needs a deeper shade to stay readable as text. */
-  --th-accent: #a3e635;
-  --th-accent-strong: #84cc16;
-  --th-control-bg: rgba(0, 0, 0, 0.04);
-  --th-pill-active: rgba(0, 0, 0, 0.07);
-  --th-focus: rgba(132, 204, 22, 0.6);
-  --th-toast-bg: #ecfccb;
-  --th-toast-text: #3f6212;
+  --th-accent: #0e38cd;
+  --th-accent-strong: #0b2db0;
+  --th-accent-2: #0e38cd;
+  --th-control-bg: rgba(30, 31, 35, 0.045);
+  --th-pill-active: rgba(30, 31, 35, 0.08);
+  --th-focus: rgba(14, 56, 205, 0.55);
 
-  --th-shadow-pop: 0 20px 50px -12px rgba(0, 0, 0, 0.25);
+  --th-success: #709100;
+  --th-warning: #a15c00;
+  --th-danger: #e60000;
+  --th-info: #0e38cd;
+  --th-toast-bg: #f2f9de;
+  --th-toast-text: #4f6600;
+
+  --th-shadow-pop: 0 20px 50px -12px rgba(30, 31, 35, 0.25);
+  --th-glow: 0 0 0 1px rgba(14, 56, 205, 0.25);
 }
 
 /* The theme variables, as the Tailwind names components use. */
@@ -215,6 +211,10 @@
   --color-dropdown: var(--th-dropdown-bg);
   --color-dropdown-bd: var(--th-dropdown-bd);
 
+  --color-side: var(--th-side);
+  --color-side-ink: var(--th-side-ink);
+  --color-side-accent: var(--th-side-accent);
+
   --color-ink: var(--th-text-strong);
   --color-ink-soft: var(--th-text-muted);
   --color-ink-faint: var(--th-text-faint);
@@ -223,7 +223,8 @@
   --color-primary-dark: var(--th-accent-strong);
   --color-on-primary: var(--th-on-accent);
   --color-primary-2: var(--th-accent-2);
-  --color-brand-green: var(--th-brand);
+  --color-brand: var(--th-brand-fill);
+  --color-brand-hover: var(--th-brand-fill-hover);
   --color-success: var(--th-success);
   --color-warning: var(--th-warning);
   --color-danger: var(--th-danger);
@@ -283,7 +284,7 @@
   }
 
   ::selection {
-    background: rgba(197, 247, 79, 0.3);
+    background: rgba(14, 56, 205, 0.35);
   }
 
   :focus-visible {

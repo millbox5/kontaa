@@ -57,13 +57,24 @@ export function platformLabel(platform: DevicePlatform): string {
 }
 
 /** The platform's mark in a small rounded tile. */
-export function PlatformIcon({ platform, size = 16 }: { platform: DevicePlatform; size?: number }) {
+export function PlatformIcon({
+  platform,
+  size = 16,
+  small = false,
+}: {
+  platform: DevicePlatform;
+  size?: number;
+  /** A tighter tile, for chips inside a list row. */
+  small?: boolean;
+}) {
   const colour = COLOURS[platform];
   return (
     <span
       title={LABELS[platform]}
       aria-label={LABELS[platform]}
-      className="grid size-8 shrink-0 place-items-center rounded-control bg-surface-alt ring-1 ring-line"
+      className={`grid shrink-0 place-items-center bg-surface-alt ring-1 ring-line ${
+        small ? "size-6 rounded-md" : "size-8 rounded-control"
+      }`}
     >
       <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="text-ink-soft">
         {platform === "windows" ? (

@@ -198,6 +198,38 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
     """
+    CREATE TABLE IF NOT EXISTS support_issues (
+        id           BIGINT       NOT NULL AUTO_INCREMENT,
+        issue_key    CHAR(64)     NOT NULL,
+        reason       VARCHAR(32)  NOT NULL,
+        school_id    VARCHAR(64)  NOT NULL DEFAULT '',
+        school_code  VARCHAR(64)  NOT NULL DEFAULT '',
+        user_id      VARCHAR(64)  NOT NULL DEFAULT '',
+        install_id   VARCHAR(64)  NOT NULL DEFAULT '',
+        machine_id   VARCHAR(128) NOT NULL DEFAULT '',
+        device_label VARCHAR(191) NOT NULL DEFAULT '',
+        app_version  VARCHAR(48)  NOT NULL DEFAULT '',
+        kind         VARCHAR(16)  NOT NULL DEFAULT 'computer',
+        plan         VARCHAR(64)  NOT NULL DEFAULT '',
+        seats        INT          NOT NULL DEFAULT 0,
+        seats_used   INT          NOT NULL DEFAULT 0,
+        message      VARCHAR(512) NOT NULL DEFAULT '',
+        ip           VARCHAR(64)  NOT NULL DEFAULT '',
+        status       VARCHAR(16)  NOT NULL DEFAULT 'open',
+        occurrences  INT          NOT NULL DEFAULT 1,
+        first_seen   DATETIME(6)  NOT NULL,
+        last_seen    DATETIME(6)  NOT NULL,
+        resolved_at  DATETIME(6)  NULL,
+        resolved_by  VARCHAR(191) NOT NULL DEFAULT '',
+        resolution   VARCHAR(255) NOT NULL DEFAULT '',
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_support_issue_key (issue_key),
+        KEY idx_support_issues_status (status, last_seen),
+        KEY idx_support_issues_school (school_code, status),
+        KEY idx_support_issues_install (install_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
     CREATE TABLE IF NOT EXISTS licence_token_jti (
         jti        VARCHAR(64)  NOT NULL,
         licence_id VARCHAR(64)  NOT NULL,

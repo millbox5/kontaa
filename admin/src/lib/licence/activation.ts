@@ -322,14 +322,36 @@ export async function setSchoolLicence(
   }
 }
 
-export async function removeLicenceDevice(
+export function removeLicenceDevice(
   pb: PocketBase,
   input: Record<string, unknown>,
+): Promise<UnknownRecord> {
+  return setDeviceStatus(pb, input, "revoked");
+}
+
+/**
+ * Puts a removed computer back on its school's licence.
+ *
+ * Check-in only refuses a computer that is currently `revoked`, and an already
+ * known computer is never turned away for a full seat list, so flipping the
+ * status is the whole fix.
+ */
+export function restoreLicenceDevice(
+  pb: PocketBase,
+  input: Record<string, unknown>,
+): Promise<UnknownRecord> {
+  return setDeviceStatus(pb, input, "active");
+}
+
+async function setDeviceStatus(
+  pb: PocketBase,
+  input: Record<string, unknown>,
+  status: "active" | "revoked",
 ): Promise<UnknownRecord> {
   const schoolId = String(input.schoolId ?? "").trim();
   const deviceId = String(input.deviceId ?? "").trim();
   if (!schoolId || !deviceId) {
-    throw new LicenceInputError("Choose a device to remove.");
+    throw new LicenceInputError("Choose a device first.");
   }
 
   const schemaProblem = await repairSchema(pb);
@@ -338,11 +360,9 @@ export async function removeLicenceDevice(
     if (relationId(device.school) !== schoolId) {
       throw new LicenceInputError("That device belongs to another school.");
     }
-    if (text(device, "status") === "revoked") return device;
+    if (text(device, "status") === status) return device;
 
-    return await pb.collection(LICENCE_DEVICES_COLLECTION).update(deviceId, {
-      status: "revoked",
-    });
+    return await pb.collection(LICENCE_DEVICES_COLLECTION).update(deviceId, { status });
   } catch (error) {
     if (error instanceof LicenceInputError) throw error;
     throw withSchemaProblem(error, schemaProblem);

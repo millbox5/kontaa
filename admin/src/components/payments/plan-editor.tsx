@@ -190,7 +190,7 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
 
       <form
         onSubmit={submit}
-        className="h-fit space-y-4 rounded-[16px] bg-surface p-5 shadow-card ring-1 ring-card-bd xl:sticky xl:top-20"
+        className="h-fit space-y-4 rounded-[14px] bg-surface p-5 shadow-card ring-1 ring-card-bd xl:sticky xl:top-20"
       >
         <div>
           <h2 className="text-[16px] font-bold text-ink">

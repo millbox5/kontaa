@@ -6,12 +6,12 @@ import {
   KeyRound,
   Layers,
   LayoutGrid,
+  LifeBuoy,
   Menu,
   MonitorSmartphone,
-  Palette,
-  Plus,
   Rocket,
   School,
+  Sparkles,
   Store,
   Table2,
   Trash2,
@@ -24,11 +24,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { useIssueCount } from "./issues/use-issue-count";
 import { applyMode, readMode } from "./theme";
 import { ThemeToggle } from "./theme-toggle";
 
 export type NavIcon =
   | "overview"
+  | "issues"
   | "licence"
   | "plans"
   | "payments"
@@ -39,11 +41,11 @@ export type NavIcon =
   | "devices"
   | "records"
   | "backups"
-  | "tokens"
   | "danger";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   overview: LayoutGrid,
+  issues: LifeBuoy,
   licence: KeyRound,
   plans: Layers,
   payments: CreditCard,
@@ -54,7 +56,6 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   devices: MonitorSmartphone,
   records: Table2,
   backups: DatabaseBackup,
-  tokens: Palette,
   danger: Trash2,
 };
 
@@ -63,7 +64,8 @@ export interface NavItem {
   label: string;
   hint: string;
   icon: NavIcon;
-  badge?: number;
+  /** Show the live count of problems blocking a school. */
+  live?: "issues";
 }
 
 export interface NavGroup {
@@ -75,9 +77,6 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Pages that lay out their own columns and scrolling. */
-const FULL_BLEED = ["/appearance"];
-
 function Sidebar({
   groups,
   account,
@@ -88,73 +87,84 @@ function Sidebar({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
+  const issues = useIssueCount();
+
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full w-full flex-col bg-side text-side-ink">
       <Link
         href="/overview"
         onClick={onNavigate}
-        className="mx-3 mt-3 flex items-center gap-2.5 rounded-control px-2 py-2 hover:bg-surface-raised"
+        aria-label="Kontaa admin home"
+        className="flex h-16 shrink-0 items-center gap-2.5 px-5"
       >
-        <Image
-          src="/logo.png"
-          alt=""
-          width={21}
-          height={24}
-          className="h-6 w-auto"
-          aria-hidden
-        />
-        <span className="text-[13px] font-semibold text-ink">Kontaa</span>
-        <span className="ml-auto rounded-full bg-pill px-1.5 text-[11px] font-medium text-ink-soft">
+        <Image src="/logo.png" alt="" width={21} height={24} className="h-6 w-auto" aria-hidden />
+        <span className="font-display text-[17px] font-semibold tracking-tight">Kontaa</span>
+        <span className="rounded-full bg-side-ink/[0.12] px-2 py-px text-[10px] font-semibold uppercase tracking-wide text-side-ink/60">
           admin
         </span>
       </Link>
 
-      <nav className="mt-2 min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-3">
+      <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 py-3" aria-label="Main">
         {groups.map((group) => (
           <div key={group.title}>
-            <p className="px-2 pb-1 text-[10.5px] font-medium uppercase tracking-[0.08em] text-ink-faint">
+            <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-side-ink/45">
               {group.title}
             </p>
-            <div className="space-y-px">
+            <ul className="space-y-0.5">
               {group.items.map((item) => {
                 const Icon = ICONS[item.icon];
                 const active = isActive(pathname, item.href);
+                const count = item.live === "issues" ? issues : 0;
                 return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={onNavigate}
-                    title={item.hint}
-                    aria-current={active ? "page" : undefined}
-                    className={`flex items-center gap-2.5 rounded-control px-2 py-1.5 text-[13px] transition-colors ${
-                      active
-                        ? "bg-pill font-medium text-ink"
-                        : "text-ink-soft hover:bg-surface-raised hover:text-ink"
-                    }`}
-                  >
-                    <Icon size={15} strokeWidth={1.75} className={active ? "text-ink" : "text-ink-faint"} />
-                    <span className="truncate">{item.label}</span>
-                    {item.badge ? (
-                      <span className="ml-auto grid min-w-[18px] place-items-center rounded-full bg-warning/15 px-1 text-[10.5px] font-semibold text-warning">
-                        {item.badge}
-                      </span>
-                    ) : null}
-                  </Link>
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={onNavigate}
+                      title={item.hint}
+                      aria-current={active ? "page" : undefined}
+                      className={`group flex h-9 items-center gap-3 rounded-lg px-3 text-[13.5px] font-medium transition-colors ${
+                        active
+                          ? "bg-side-ink/10 text-side-ink"
+                          : "text-side-ink/70 hover:bg-side-ink/5 hover:text-side-ink"
+                      }`}
+                    >
+                      <Icon
+                        size={18}
+                        strokeWidth={2}
+                        className={
+                          active
+                            ? "text-side-accent"
+                            : "text-side-ink/55 group-hover:text-side-ink/85"
+                        }
+                      />
+                      <span className="flex-1 truncate">{item.label}</span>
+                      {count > 0 ? (
+                        <span className="rounded-full bg-brand px-1.5 py-px text-[11px] font-semibold tabular-nums text-white">
+                          {count > 99 ? "99+" : count}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           </div>
         ))}
       </nav>
 
-      <div className="space-y-2 border-t border-divider p-3">
+      <div className="space-y-3 border-t border-side-ink/10 p-3">
         <Link
-          href="/schools"
+          href="/schools#waiting"
           onClick={onNavigate}
-          className="flex w-full items-center justify-center gap-1.5 rounded-control bg-primary px-3 py-2 text-[13px] font-semibold text-on-primary transition-colors hover:bg-primary-dark"
+          className="relative block overflow-hidden rounded-xl bg-brand px-3.5 py-3 text-white transition-colors hover:bg-brand-hover"
         >
-          <Plus size={15} strokeWidth={2.25} />
-          Activate a school
+          <span className="absolute -bottom-10 -right-8 h-16 w-16 rounded-full bg-[#9fcb00]" aria-hidden />
+          <span className="absolute -bottom-11 -right-6 h-16 w-16 rounded-full bg-white" aria-hidden />
+          <span className="relative flex items-center gap-1.5 text-[13px] font-semibold">
+            <Sparkles size={14} strokeWidth={2.25} />
+            Activate a school
+          </span>
+          <span className="relative block text-xs text-white/70">One click. No keys to send.</span>
         </Link>
         {account}
       </div>
@@ -163,9 +173,9 @@ function Sidebar({
 }
 
 /**
- * The panel frame: a fixed left sidebar (a slide-over on narrow screens), a
- * top bar with the section and the theme switch, and a content area that
- * scrolls on its own so the page itself never does.
+ * The panel frame: a fixed shadow-grey sidebar (a slide-over on narrow
+ * screens), a top bar with the section and the theme switch, and a content area
+ * that scrolls on its own so the page itself never does.
  */
 export function PanelShell({
   groups,
@@ -182,7 +192,6 @@ export function PanelShell({
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === pathname;
   const current = groups.flatMap((g) => g.items).find((item) => isActive(pathname, item.href));
-  const fullBleed = FULL_BLEED.some((path) => isActive(pathname, path));
 
   // "System" follows the operating system as it changes.
   useEffect(() => {
@@ -196,7 +205,7 @@ export function PanelShell({
 
   return (
     <div className="flex h-screen overflow-hidden bg-canvas">
-      <aside className="hidden w-[250px] shrink-0 border-r border-divider lg:block">
+      <aside className="hidden w-60 shrink-0 border-r border-side-ink/10 lg:block">
         <Sidebar groups={groups} account={account} />
       </aside>
 
@@ -208,14 +217,14 @@ export function PanelShell({
             className="absolute inset-0 bg-black/60"
             onClick={() => setOpenOn(null)}
           />
-          <aside className="absolute inset-y-0 left-0 w-[270px] border-r border-divider bg-canvas shadow-pop">
+          <aside className="absolute inset-y-0 left-0 w-[270px] shadow-pop">
             <button
               type="button"
               aria-label="Close menu"
-              className="absolute right-3 top-3.5 z-10 grid size-7 place-items-center rounded-control text-ink-soft hover:bg-surface-raised"
+              className="absolute right-3 top-4 z-10 grid size-8 place-items-center rounded-lg text-side-ink/70 hover:bg-side-ink/10"
               onClick={() => setOpenOn(null)}
             >
-              <X size={15} />
+              <X size={16} />
             </button>
             <Sidebar groups={groups} account={account} onNavigate={() => setOpenOn(null)} />
           </aside>
@@ -223,24 +232,26 @@ export function PanelShell({
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b border-divider px-4 sm:px-5">
+        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur sm:px-8">
           <button
             type="button"
             aria-label="Open menu"
-            className="grid size-8 place-items-center rounded-control text-ink-soft hover:bg-surface-raised lg:hidden"
+            className="grid size-9 place-items-center rounded-lg text-ink-soft hover:bg-surface-raised lg:hidden"
             onClick={() => setOpenOn(pathname)}
           >
-            <Menu size={16} />
+            <Menu size={18} />
           </button>
           <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
             <span className="text-ink-faint">Kontaa</span>
             <span className="text-ink-faint">/</span>
-            <span className="truncate font-medium text-ink">{current?.label ?? "Panel"}</span>
+            <span className="truncate font-semibold text-ink">{current?.label ?? "Panel"}</span>
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2.5">
             <span
-              className={`hidden items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium sm:inline-flex ${
-                production ? "bg-success/12 text-success" : "bg-warning/12 text-warning"
+              className={`hidden items-center gap-2 rounded-full border px-3 py-1 text-[12px] font-semibold sm:inline-flex ${
+                production
+                  ? "border-line bg-surface text-ink-soft"
+                  : "border-warning/30 bg-warning/10 text-warning"
               }`}
             >
               <span
@@ -254,15 +265,9 @@ export function PanelShell({
         </header>
 
         <main className="min-h-0 flex-1 overflow-hidden">
-          {fullBleed ? (
-            children
-          ) : (
-            <div className="h-full overflow-y-auto">
-              <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-6 lg:px-8">
-                {children}
-              </div>
-            </div>
-          )}
+          <div className="h-full overflow-y-auto">
+            <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-8 lg:py-8">{children}</div>
+          </div>
         </main>
       </div>
     </div>
