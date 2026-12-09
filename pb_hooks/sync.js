@@ -107,10 +107,28 @@ function isSuperuser(e) {
   return typeof e.hasSuperuserAuth === "function" && e.hasSuperuserAuth();
 }
 
+function hasBearerCredential(e) {
+  try {
+    const value = String(e.request.header.get("Authorization") || "").trim();
+    return /^Bearer\s+\S+/i.test(value);
+  } catch (_) {
+    return false;
+  }
+}
+
 function requireActiveUser(e) {
   if (isSuperuser(e)) return null;
   const auth = e.auth;
-  if (!auth) throw new UnauthorizedError("Sign in to sync.");
+  if (!auth) {
+    // No credentials at all is the normal "not signed in yet" state — the app
+    // starts its background sync before the user signs in. Returning null lets
+    // the route answer 400 so the client does not treat it as a rejected
+    // session and wipe a valid saved token. A Bearer header that PocketBase
+    // did not accept really is invalid/expired, so that still earns a 401 and
+    // the client can ask the user to sign in again.
+    if (hasBearerCredential(e)) throw new UnauthorizedError("Sign in to sync.");
+    return null;
+  }
   if (auth.getString("status") !== "active") {
     throw new ForbiddenError("This account is not active.");
   }
@@ -391,11 +409,21 @@ function pushItem(app, auth, payload, existing) {
       resolveRelation(app, "departments", payload.department_id, school),
     );
   }
-  record.set("code", text(payload.code, 64));
+  const code = text(payload.code, 64);
+  // These four catalogue items are sold by weight. Older app builds still
+  // push "piece", which silently reverted the unit after the first sync.
+  // Keep the server authoritative so Qty stays editable and the label stays
+  // clean, but only for these known codes; every other item is unchanged.
+  const kilogramCodes = ["ITM-0015", "ITM-0016", "ITM-0017", "ITM-0018"];
+  const isKilogramItem =
+    kilogramCodes.indexOf(code) >= 0 ||
+    !!(existing && kilogramCodes.indexOf(existing.getString("code")) >= 0);
+
+  record.set("code", code);
   record.set("name", text(payload.name, 191));
   record.set("description", text(payload.description, 500));
   record.set("barcode", text(payload.barcode, 64));
-  record.set("unit", text(payload.unit, 32) || "piece");
+  record.set("unit", isKilogramItem ? "kilogram" : (text(payload.unit, 32) || "piece"));
   record.set("reorder_level", Math.max(0, asInt(payload.reorder_level)));
   record.set("reorder_quantity", Math.max(0, asInt(payload.reorder_quantity)));
   record.set("unit_cost", Math.max(0, asFloat(payload.unit_cost)));
@@ -1100,7 +1128,15 @@ function pullItem(app, record, schema, auth) {
     category_id: localIdOf(app, "categories", record.getString("category")),
     description: record.getString("description"),
     barcode: record.getString("barcode"),
-    supplier_id: localIdOf(app, "suppliers", record.getString("supplier")),
+    // Normal staff never get a suppliers table on their device, so leaving a
+    // supplier reference here makes the client's foreign key reject the whole
+    // item. Emit NULL for staff (not "" — SQLite treats "" as a non-NULL FK
+    // value) so every item always inserts and is visible to them.
+    supplier_id: isStaff(auth) ? null : localIdOf(app, "suppliers", record.getString("supplier")),
+    // Keep the real unit for everyone. The requisition quantity field is
+    // controlled by the role/permission bundle, not by the item unit, so
+    // normal staff get the single correct label (e.g. Kilogram) and can still
+    // edit the quantity now that their role record is delivered to devices.
     unit: record.getString("unit"),
     reorder_level: asInt(record.get("reorder_level")),
     reorder_quantity: asInt(record.get("reorder_quantity")),

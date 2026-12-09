@@ -14,6 +14,7 @@ import {
   Sparkles,
   Store,
   Table2,
+  Terminal,
   Trash2,
   Users,
   X,
@@ -35,6 +36,7 @@ export type NavIcon =
   | "plans"
   | "payments"
   | "releases"
+  | "rollout"
   | "play"
   | "schools"
   | "accounts"
@@ -50,6 +52,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   plans: Layers,
   payments: CreditCard,
   releases: Rocket,
+  rollout: Terminal,
   play: Store,
   schools: School,
   accounts: Users,

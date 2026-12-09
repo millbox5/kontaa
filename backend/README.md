@@ -94,6 +94,45 @@ By hand, copy a build into the releases volume with this exact name:
 `<version>` is the release, e.g. `1.5.0`. Only a version higher than the
 installed one is offered.
 
+## IT rollout CLI
+
+The admin panel's **IT rollout** page hands a school's IT person one line to
+paste into a terminal. It works in cmd.exe, PowerShell and Windows Terminal on
+Windows 7 and later (PowerShell 2.0 is enough), and in any Linux shell:
+
+```text
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=3072;iex ((New-Object Net.WebClient).DownloadString('https://api.kontaa.kaascan.com/k/<code>.ps1'))"
+curl -fsSL https://api.kontaa.kaascan.com/k/<code> | bash          # add sudo for every user
+```
+
+On each computer the script, after showing the green KONTAA banner:
+
+1. finds the installed app (a running copy, shortcuts or launchers, the usual
+   folders) and every local database (`%APPDATA%\com.kontaa.app\Kontaa`,
+   `~/.local/share/com.kontaa.app`), for every user when run as administrator;
+2. closes Kontaa after a 10-second warning, so nothing is written mid-copy;
+3. backs the data up on the computer (`%ProgramData%\Kontaa\backups` or
+   `%LOCALAPPDATA%\Kontaa\backups`, `/var/backups/kontaa` or
+   `~/.local/share/kontaa-backups`; the last five are kept). If this fails,
+   nothing else happens;
+4. uploads each database, gzip'd. The server checks it, stores it under
+   `FLEET_DIR/snapshots` as a server-side backup, and replays every row still
+   in its `sync_queue` (rows the cloud never accepted) through the sync engine
+   as the school's administrator. Replay is idempotent, so the app pushing the
+   same outbox later duplicates nothing. A command scoped to a school only
+   replays that school's databases;
+5. downloads the newest published build (see **App updates**), checks its
+   SHA-256, and swaps the app folder, keeping `<folder>.previous` and rolling
+   back on failure;
+6. reopens Kontaa if it was open.
+
+Every step is posted to the server and shown live in the panel. Commands
+expire (or never, if chosen) and can be switched off. Routes live in
+`app/api/fleet.py`; the scripts are `app/fleet/scripts/kontaa.{sh,ps1}`.
+Storage is a SQLite file in `FLEET_DIR` (`/data/fleet` in Docker), so the
+rollout keeps reporting even while MySQL is being repaired. The pasted commands
+use `PUBLIC_BASE_URL` (or the address the panel reached the server on).
+
 ## Licence payments (InTouchPay)
 
 Schools buy or renew their licence in the app with MTN MoMo or Airtel Money.

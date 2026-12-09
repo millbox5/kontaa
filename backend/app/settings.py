@@ -141,6 +141,16 @@ class Settings(BaseSettings):
     # A payment with no answer after this long is shown as expired.
     payment_pending_ttl_seconds: int = 15 * 60
 
+    # ------------------------------------------------------------ IT rollout
+    # Where the rollout CLI's links, runs, events and uploaded database
+    # snapshots live (a small SQLite file plus a snapshots folder). Relative
+    # paths are resolved against the backend directory; point it at a volume.
+    fleet_dir: str = "data/fleet"
+    # Largest gzip-compressed database a machine may upload in one request.
+    fleet_snapshot_max_bytes: int = 256 * 1024 * 1024
+    # Snapshots older than this many days are deleted when a new run starts.
+    fleet_snapshot_keep_days: int = 30
+
     model_config = {
         "env_file": ".env",
         "env_file_encoding": "utf-8",
