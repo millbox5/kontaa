@@ -236,12 +236,17 @@ class RequisitionsScreen extends ConsumerWidget {
       _say(context, 'There are no items to ask for yet.');
       return;
     }
+    final data = await ref.read(appDataProvider.future);
+    final categories = await data.categories.active();
+    final categoryNames = {for (final c in categories) c.id: c.name};
+    if (!context.mounted) return;
     final draft = await showModalBottomSheet<_RequestDraft>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => _RequestSheet(items: items),
+      builder: (_) =>
+          _RequestSheet(items: items, categoryNames: categoryNames),
     );
     if (draft == null || !context.mounted) return;
 
@@ -1319,9 +1324,12 @@ class _RequestDraft {
 }
 
 class _RequestSheet extends StatefulWidget {
-  const _RequestSheet({required this.items});
+  const _RequestSheet({required this.items, this.categoryNames = const {}});
 
   final List<Item> items;
+
+  /// Category id -> name, so the item picker can filter by category.
+  final Map<String, String> categoryNames;
 
   @override
   State<_RequestSheet> createState() => _RequestSheetState();
@@ -1351,6 +1359,27 @@ class _RequestSheetState extends State<_RequestSheet> {
     (i) => i.id == id,
     orElse: () => widget.items.first,
   );
+
+  Future<void> _pickItem(int index) async {
+    final used = <String>{
+      for (final (i, line) in _lines.indexed)
+        if (i != index) line.itemId,
+    };
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _ItemPickerSheet(
+        items: widget.items,
+        categoryNames: widget.categoryNames,
+        excludeIds: used,
+        selectedId: _lines[index].itemId,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _lines[index].itemId = picked);
+  }
 
   void _submit() {
     final lines = <RequestedLine>[];
@@ -1409,25 +1438,22 @@ class _RequestSheetState extends State<_RequestSheet> {
                       child: Row(
                         children: [
                           Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: line.itemId,
-                              isExpanded: true,
-                              decoration: InputDecoration(
-                                isDense: true,
-                                labelText: 'Item ${index + 1}',
-                              ),
-                              items: [
-                                for (final item in widget.items)
-                                  DropdownMenuItem(
-                                    value: item.id,
-                                    child: Text(
-                                      '${item.name} (${item.unit.label})',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                            child: InkWell(
+                              onTap: () => _pickItem(index),
+                              child: InputDecorator(
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  labelText: 'Item ${index + 1}',
+                                  suffixIcon: const Icon(
+                                    LucideIcons.search,
+                                    size: 18,
                                   ),
-                              ],
-                              onChanged: (value) => setState(
-                                () => line.itemId = value ?? line.itemId,
+                                ),
+                                child: Text(
+                                  '${_item(line.itemId).name} '
+                                  '(${_item(line.itemId).unit.label})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
                           ),
@@ -1512,6 +1538,159 @@ class _RequestSheetState extends State<_RequestSheet> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A searchable, category-filtered item chooser. Returns the picked item id.
+class _ItemPickerSheet extends StatefulWidget {
+  const _ItemPickerSheet({
+    required this.items,
+    required this.categoryNames,
+    required this.excludeIds,
+    required this.selectedId,
+  });
+
+  final List<Item> items;
+  final Map<String, String> categoryNames;
+  final Set<String> excludeIds;
+  final String selectedId;
+
+  @override
+  State<_ItemPickerSheet> createState() => _ItemPickerSheetState();
+}
+
+class _ItemPickerSheetState extends State<_ItemPickerSheet> {
+  final _search = TextEditingController();
+  String? _category;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  String _categoryName(Item item) => widget.categoryNames[item.categoryId] ?? '';
+
+  List<String> get _categories {
+    final names = <String>{
+      for (final item in widget.items)
+        if (_categoryName(item).trim().isNotEmpty) _categoryName(item).trim(),
+    }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return names;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final needle = _search.text.trim().toLowerCase();
+    final categories = _categories;
+    if (_category != null && !categories.contains(_category)) _category = null;
+
+    final matches = <Item>[
+      for (final item in widget.items)
+        if (!widget.excludeIds.contains(item.id) &&
+            (_category == null || _categoryName(item).trim() == _category) &&
+            (needle.isEmpty ||
+                item.name.toLowerCase().contains(needle) ||
+                item.code.toLowerCase().contains(needle) ||
+                _categoryName(item).toLowerCase().contains(needle)))
+          item,
+    ];
+
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.8,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Choose an item', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _search,
+              autofocus: true,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                isDense: true,
+                hintText: 'Search by name, code or category',
+                prefixIcon: Icon(LucideIcons.search, size: 18),
+              ),
+            ),
+            if (categories.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 38,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('All'),
+                      selected: _category == null,
+                      onSelected: (_) => setState(() => _category = null),
+                    ),
+                    for (final name in categories) ...[
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: Text(name),
+                        selected: _category == name,
+                        onSelected: (_) => setState(
+                          () => _category = _category == name ? null : name,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Expanded(
+              child: matches.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No item matches this search.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: matches.length,
+                      itemBuilder: (context, i) {
+                        final item = matches[i];
+                        final category = _categoryName(item);
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            item.id == widget.selectedId
+                                ? LucideIcons.checkCheck
+                                : LucideIcons.package,
+                            size: 20,
+                            color: item.id == widget.selectedId
+                                ? AppColors.primary
+                                : AppColors.textSecondary,
+                          ),
+                          title: Text(item.name),
+                          subtitle: Text(
+                            [
+                              item.code,
+                              if (category.trim().isNotEmpty) category,
+                              item.unit.label,
+                            ].join(' · '),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          onTap: () => Navigator.of(context).pop(item.id),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -25,6 +25,12 @@ enum ShellDestination {
     'requisitions.approve',
     'requisitions.fulfil',
   ]),
+  documentTemplates(
+    'Document templates',
+    LucideIcons.files,
+    'requisitions.view',
+    ['reports.view'],
+  ),
   reports('Reports', LucideIcons.chartBar, 'reports.view'),
   files('Files', LucideIcons.folderOpen, 'dashboard.view'),
   users('Users & roles', LucideIcons.users, 'users.view'),

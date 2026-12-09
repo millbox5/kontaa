@@ -15,14 +15,31 @@ class RequisitionFormLine {
     required this.quantityRequisitioned,
     this.quantityReceived,
     this.observation = '',
+    this.unit = '',
+    this.quantity = '',
+    this.specification = '',
   });
 
   final String item;
+
+  /// Quantity with its unit, e.g. "4 kg" — used by the consumables form which
+  /// has a single "Quantity Requisitioned" column.
   final String quantityRequisitioned;
 
   /// Empty until the store issues the item.
   final String? quantityReceived;
   final String observation;
+
+  /// The bare unit, e.g. "kg" — the food form has its own Unit column.
+  final String unit;
+
+  /// The requested quantity as a number only, e.g. "4" — for the food form's
+  /// separate "QTY Requested" column.
+  final String quantity;
+
+  /// Free text describing the item (grade, brand, size…). Shown in the food
+  /// form's "Specification" column.
+  final String specification;
 }
 
 /// Someone whose name and signature go on the form.
@@ -101,6 +118,9 @@ class RequisitionForm {
           item: line.itemName.isEmpty ? line.itemCode : line.itemName,
           quantityRequisitioned: _quantity(line.quantityRequested, line.unit),
           observation: line.note,
+          unit: line.unit,
+          quantity: '${line.quantityRequested}',
+          specification: line.note,
         ),
     ],
     requester: RequisitionFormSigner(
@@ -137,6 +157,9 @@ class RequisitionForm {
               ? _quantity(row['quantity_issued'], _text(row['unit']))
               : null,
           observation: _text(row['note']),
+          unit: _text(row['unit']),
+          quantity: '${_int(row['quantity_requested'])}',
+          specification: _text(row['note']),
         ),
     ];
 
