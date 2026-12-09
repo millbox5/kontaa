@@ -36,9 +36,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app import app_content as content
+from app import db
 from app import feedback
 from app.api._admin import admin_actor
 from app.settings import settings
+from app.sync import auth as sync_auth
 
 router = APIRouter(tags=["app-content"])
 
@@ -68,6 +70,73 @@ def app_content(school: str = Query(default="", max_length=64)) -> dict[str, Any
         # The app polls; this tells it how often, so it can change server-side.
         "refreshSeconds": 60,
     }
+
+
+@router.get("/api/v1/app/feedback")
+def app_feedback(
+    school: str = Query(default="", max_length=64),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Feedback prompts are polled more often than the rest of app content."""
+    return {"surveys": feedback.live_surveys(school, _who(authorization).get("userId", ""))}
+
+
+@router.get("/api/v1/admin/content/feedback-recipients")
+def admin_feedback_recipients(
+    school: str = Query(min_length=1, max_length=64),
+    _actor: str = Depends(admin_actor),
+) -> dict[str, Any]:
+    school_code = school.strip()
+    if not school_code:
+        raise HTTPException(status_code=400, detail="Choose a school first.")
+    if not db.enabled():
+        raise HTTPException(status_code=503, detail="Cloud accounts are not available.")
+    with db.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT u.record_id, u.full_name, u.username, u.email, "
+                "MAX(us.presence_at) AS presence_at "
+                "FROM users u LEFT JOIN user_sessions us ON us.user_id = u.record_id "
+                "AND us.school_code = u.school_code "
+                "AND (us.revoked_at IS NULL OR us.revoked_at = '') "
+                "WHERE u.school_code = %s AND u.is_active = 1 AND u.status = 'active' "
+                "AND u.deactivated_at IS NULL "
+                "GROUP BY u.record_id, u.full_name, u.username, u.email "
+                "ORDER BY u.full_name, u.username, u.email",
+                (school_code,),
+            )
+            rows = cur.fetchall()
+    return {
+        "recipients": [
+            {
+                "id": row["record_id"],
+                "name": row.get("full_name") or row.get("username") or row.get("email") or "",
+                "email": row.get("email") or "",
+                "active": sync_auth._seconds_since(row.get("presence_at") or "") < 45,
+            }
+            for row in rows
+        ]
+    }
+
+
+def _validate_feedback_target(body: dict[str, Any]) -> None:
+    target_id = str(body.get("targetUserId") or "").strip()
+    if not target_id:
+        return
+    school_code = str(body.get("schoolCode") or "").strip()
+    if not school_code:
+        raise content.ContentError(400, "A school is required for individual feedback.")
+    if not db.enabled():
+        raise HTTPException(status_code=503, detail="Cloud accounts are not available.")
+    with db.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT record_id FROM users WHERE record_id = %s AND school_code = %s "
+                "AND is_active = 1 AND status = 'active' AND deactivated_at IS NULL LIMIT 1",
+                (target_id, school_code),
+            )
+            if cur.fetchone() is None:
+                raise content.ContentError(400, "That person is not an active member of this school.")
 
 
 def _who(authorization: str | None) -> dict[str, str]:
@@ -221,6 +290,7 @@ def admin_delete_announcement(announcement_id: str, _actor: str = Depends(admin_
 @router.post("/api/v1/admin/content/surveys")
 def admin_create_survey(body: dict[str, Any], actor: str = Depends(admin_actor)) -> dict[str, Any]:
     try:
+        _validate_feedback_target(body)
         return feedback.create_survey(body, actor)
     except content.ContentError as exc:
         raise _failure(exc) from exc
@@ -229,6 +299,7 @@ def admin_create_survey(body: dict[str, Any], actor: str = Depends(admin_actor))
 @router.put("/api/v1/admin/content/surveys/{survey_id}")
 def admin_update_survey(survey_id: str, body: dict[str, Any], _actor: str = Depends(admin_actor)) -> dict[str, Any]:
     try:
+        _validate_feedback_target(body)
         return feedback.update_survey(survey_id, body)
     except content.ContentError as exc:
         raise _failure(exc) from exc

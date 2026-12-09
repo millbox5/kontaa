@@ -39,6 +39,7 @@ import 'package:kontaa/features/users/users_screen.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:kontaa/services/licence/licence_providers.dart';
 import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/services/auth/auth_tokens.dart';
 
 /// Root widget: splash while the app initializes, then the app shell or an
 /// error screen if initialization fails.
@@ -53,24 +54,39 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
+class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   bool _booting = true;
+  bool _isForeground = true;
+  bool _presenceInFlight = false;
   String? _startupError;
   String? _fatalError;
   Timer? _licenceTimer;
+  Timer? _presenceTimer;
   UpdateScheduler? _updates;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _isForeground =
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden;
     _boot();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
+    if (_isForeground) unawaited(_presenceHeartbeat());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _licenceTimer?.cancel();
+    _presenceTimer?.cancel();
     _updates?.stop();
     super.dispose();
   }
@@ -131,6 +147,11 @@ class _AppShellState extends ConsumerState<AppShell> {
         const Duration(seconds: AppConstants.licenceHeartbeatCheckSeconds),
         (_) => _heartbeat(),
       );
+      _presenceTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => unawaited(_presenceHeartbeat()),
+      );
+      unawaited(_presenceHeartbeat());
       ref.read(syncCoordinatorProvider);
       // Realtime only speaks when a cloud session exists; start() checks that
       // itself and stays silent otherwise. The periodic sync is unaffected.
@@ -153,6 +174,32 @@ class _AppShellState extends ConsumerState<AppShell> {
               setState(() => _startupError = e.toString());
             }),
       );
+    }
+  }
+
+  Future<void> _presenceHeartbeat() async {
+    if (!_isForeground || _booting || _fatalError != null || _presenceInFlight) {
+      return;
+    }
+    _presenceInFlight = true;
+    try {
+      final data = await ref.read(appDataProvider.future);
+      final token = await data.school.setting(AuthStorageKeys.token);
+      final sessionId = await data.school.setting(AuthStorageKeys.sessionId);
+      if (token == null || token.isEmpty || sessionId == null || sessionId.isEmpty) {
+        return;
+      }
+      final client = DioClient(
+        config: ref.read(appConfigProvider),
+        timeout: const Duration(seconds: 8),
+        tokenProvider: () async => token,
+        headersProvider: () async => {'X-Kontaa-Session': sessionId},
+      );
+      await client.postJson('/api/v1/session/presence', const {});
+    } on Object catch (error, stack) {
+      AppLogger.debug('Presence heartbeat skipped: $error', stackTrace: stack);
+    } finally {
+      _presenceInFlight = false;
     }
   }
 

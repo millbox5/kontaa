@@ -157,6 +157,13 @@ def _db() -> Iterator[sqlite3.Connection]:
                 conn.execute("PRAGMA journal_mode=WAL")
                 for statement in _SCHEMA:
                     conn.execute(statement)
+                survey_columns = {
+                    row["name"] for row in conn.execute("PRAGMA table_info(surveys)")
+                }
+                if "target_user_id" not in survey_columns:
+                    conn.execute(
+                        "ALTER TABLE surveys ADD COLUMN target_user_id TEXT NOT NULL DEFAULT ''"
+                    )
                 _ready.add(path)
             yield conn
             conn.commit()

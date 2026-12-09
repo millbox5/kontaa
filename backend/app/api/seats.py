@@ -102,6 +102,21 @@ async def session_end(request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
+@router.post("/api/v1/session/presence")
+def session_presence(request: Request) -> dict[str, bool]:
+    with db.connection() as conn:
+        auth = _auth(conn, request)
+        sid = engine.text(request.headers.get("x-kontaa-session"), 64)
+        if not sid:
+            raise HTTPException(status_code=400, detail="This device session is missing.")
+        try:
+            sync_auth.seat_check(conn, auth, sid)
+        except sync_auth.AuthError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+        engine._update(conn, "user_sessions", sid, {"presence_at": engine.now_text()})
+    return {"ok": True}
+
+
 @router.get("/api/v1/sessions")
 def sessions_list(request: Request) -> dict[str, Any]:
     with db.connection() as conn:
@@ -128,6 +143,8 @@ def sessions_list(request: Request) -> dict[str, Any]:
                 "startedAt": r.get("started_at") or "",
                 "lastSeenAt": r.get("last_seen_at") or "",
                 "live": _is_live(r, now),
+                "active": sync_auth._seconds_since(r.get("presence_at") or "")
+                < sync_auth.PRESENCE_SECONDS,
             }
             for r in rows
         ]

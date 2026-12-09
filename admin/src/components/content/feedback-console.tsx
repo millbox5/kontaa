@@ -1,11 +1,18 @@
 "use client";
 
-import { MessageSquareHeart, Plus, Send, Star, X } from "lucide-react";
+import { MessageSquareHeart, Monitor, Plus, Send, Star, UserRound, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { Button, Empty, Field, Input, Notice, Panel, Pill, Select, Textarea } from "@/components/ui";
 import { api, ApiError } from "@/lib/api-client";
-import type { AppContentOverview, Survey, SurveyInput, SurveyKind, SurveyResults } from "@/lib/content/server";
+import type {
+  AppContentOverview,
+  FeedbackRecipient,
+  Survey,
+  SurveyInput,
+  SurveyKind,
+  SurveyResults,
+} from "@/lib/content/server";
 
 const PRESETS: { code: string; name: string }[] = [
   { code: "en", name: "English" },
@@ -70,6 +77,7 @@ interface Draft {
   texts: Record<string, { title: string; body: string; options: string[] }>;
   defaultLanguage: string;
   schoolCode: string;
+  targetUserId: string;
   allowComment: boolean;
   startsAt: string;
   endsAt: string;
@@ -84,6 +92,7 @@ function emptyDraft(): Draft {
     texts: {},
     defaultLanguage: "en",
     schoolCode: "",
+    targetUserId: "",
     allowComment: true,
     startsAt: "",
     endsAt: "",
@@ -103,6 +112,7 @@ function draftOf(survey: Survey): Draft {
     ),
     defaultLanguage: survey.defaultLanguage,
     schoolCode: survey.schoolCode,
+    targetUserId: survey.targetUserId,
     allowComment: survey.allowComment,
     startsAt: toLocalInput(survey.startsAt),
     endsAt: toLocalInput(survey.endsAt),
@@ -125,11 +135,39 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [viewing, setViewing] = useState<string | null>(null);
+  const [recipients, setRecipients] = useState<FeedbackRecipient[]>([]);
+  const [recipientsBusy, setRecipientsBusy] = useState(false);
+  const [recipientsError, setRecipientsError] = useState("");
 
   const refresh = useCallback(async () => {
     const overview = await api<AppContentOverview>("/api/content");
     setList(overview.surveys ?? []);
   }, []);
+
+  useEffect(() => {
+    const school = draft.schoolCode.trim();
+    let cancelled = false;
+    setRecipients([]);
+    setRecipientsError("");
+    if (!school) {
+      setRecipientsBusy(false);
+      return;
+    }
+    setRecipientsBusy(true);
+    api<{ recipients: FeedbackRecipient[] }>(`/api/content?recipients=${encodeURIComponent(school)}`)
+      .then(({ recipients: rows }) => {
+        if (!cancelled) setRecipients(rows);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setRecipientsError(message(cause));
+      })
+      .finally(() => {
+        if (!cancelled) setRecipientsBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draft.schoolCode]);
 
   const ready = written(draft);
   const defaultLanguage = ready.includes(draft.defaultLanguage) ? draft.defaultLanguage : ready[0] ?? "en";
@@ -205,6 +243,7 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
       translations,
       defaultLanguage,
       schoolCode: draft.schoolCode.trim(),
+      targetUserId: draft.targetUserId,
       allowComment: draft.allowComment,
       active: editing ? editing.active : true,
       startsAt,
@@ -217,7 +256,7 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
           () => api("/api/content", { body: { action: "survey-create", survey } }),
           startsAt && new Date(startsAt) > new Date()
             ? "Scheduled."
-            : "Sent. Signed-in computers show the popup within about a minute.",
+            : "Sent. Signed-in computers show the popup within about 8 seconds.",
         );
     if (ok) reset();
   }
@@ -227,10 +266,90 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <Panel
           title={editing ? "Edit feedback request" : "Ask for feedback"}
-          description="A popup in the app for everyone signed in (or one school). Each person answers once per round; “Not now” asks them again the next day."
+          description={
+            draft.targetUserId
+              ? "A private popup for the selected active person. Only that account can receive and answer it."
+              : "A popup in the app for everyone signed in (or one school). Each person answers once per round; “Not now” asks them again the next day."
+          }
           actions={editing ? <Button tone="quiet" onClick={reset}>New instead</Button> : null}
         >
           <form onSubmit={submit} className="space-y-4">
+            <section className="space-y-3 rounded-[14px] bg-surface-alt/60 p-4 ring-1 ring-line">
+              <div>
+                <h3 className="text-[13px] font-semibold text-ink">Who should receive it?</h3>
+                <p className="mt-1 text-[12px] text-ink-soft">
+                  Enter a school code below to see staff. Green means their app is open now;
+                  gray means offline. Only active people can be selected.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  aria-pressed={!draft.targetUserId}
+                  onClick={() => patch({ targetUserId: "" })}
+                  className={`rounded-full px-3 py-1.5 text-[12px] font-medium ring-1 ${
+                    !draft.targetUserId
+                      ? "bg-primary text-white ring-primary"
+                      : "bg-surface text-ink-soft ring-line hover:text-ink"
+                  }`}
+                >
+                  Everyone in scope
+                </button>
+                {recipients.map((recipient) => {
+                  const selected = draft.targetUserId === recipient.id;
+                  const active = recipient.active;
+                  return (
+                    <button
+                      key={recipient.id}
+                      type="button"
+                      disabled={!active}
+                      aria-pressed={selected}
+                      onClick={() => patch({ targetUserId: recipient.id })}
+                      className={`flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3 text-left ring-1 transition-colors ${
+                        selected
+                          ? "bg-primary/10 text-primary ring-primary"
+                          : active
+                            ? "bg-surface text-ink ring-line hover:ring-primary"
+                            : "cursor-not-allowed bg-surface-alt text-ink-faint ring-line opacity-75"
+                      }`}
+                    >
+                      <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-white ring-1 ring-line">
+                        <UserRound
+                          className={`absolute top-0.5 size-4 ${active ? "text-primary" : "text-ink-faint"}`}
+                          aria-hidden
+                        />
+                        <Monitor
+                          className={`absolute bottom-0.5 size-4 ${active ? "text-success" : "text-ink-faint"}`}
+                          aria-hidden
+                        />
+                        <span
+                          className={`absolute right-0 top-0 size-2.5 rounded-full ring-2 ring-white ${
+                            active ? "bg-success" : "bg-ink-faint"
+                          }`}
+                          aria-hidden
+                        />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-[12px] font-semibold">{recipient.name}</span>
+                        <span className="block truncate text-[10.5px] text-ink-faint">
+                          {active ? "Active now" : "Offline"}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {!draft.schoolCode.trim() ? (
+                <p className="text-[12px] text-ink-faint">Leave no person selected to ask everyone.</p>
+              ) : recipientsBusy ? (
+                <p className="text-[12px] text-ink-faint">Checking who is online…</p>
+              ) : recipientsError ? (
+                <Notice tone="error">{recipientsError}</Notice>
+              ) : recipients.length === 0 ? (
+                <p className="text-[12px] text-ink-faint">No active staff accounts found for this school.</p>
+              ) : null}
+            </section>
+
             <Field label="Question type" hint={KINDS[draft.kind].hint}>
               <Select
                 value={draft.kind}
@@ -360,8 +479,13 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
                   ))}
                 </Select>
               </Field>
-              <Field label="School" hint="Blank: every school.">
-                <Input value={draft.schoolCode} maxLength={64} onChange={(event) => patch({ schoolCode: event.target.value })} placeholder="All schools" />
+              <Field label="School" hint="Blank: every school. Required to choose one person.">
+                <Input
+                  value={draft.schoolCode}
+                  maxLength={64}
+                  onChange={(event) => patch({ schoolCode: event.target.value, targetUserId: "" })}
+                  placeholder="All schools"
+                />
               </Field>
               <Field label="Comment box">
                 <Select

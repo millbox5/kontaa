@@ -100,11 +100,16 @@ def _values(body: dict[str, Any]) -> dict[str, Any]:
     ends = _parse_moment(body.get("endsAt"), "The end")
     if starts and ends and ends <= starts:
         raise ContentError(400, "The end must be after the start.")
+    school_code = _clip(body.get("schoolCode"), 64)
+    target_user_id = _clip(body.get("targetUserId"), 64)
+    if target_user_id and not school_code:
+        raise ContentError(400, "A school is required for individual feedback.")
     return {
         "kind": kind,
         "translations": json.dumps(translations, ensure_ascii=False),
         "default_language": default,
-        "school_code": _clip(body.get("schoolCode"), 64),
+        "school_code": school_code,
+        "target_user_id": target_user_id,
         "allow_comment": int(body.get("allowComment", True) is not False),
         "active": int(body.get("active", True) is not False),
         "starts_at": starts,
@@ -130,6 +135,7 @@ def _survey_json(row: sqlite3.Row, answers: int = 0) -> dict[str, Any]:
         "translations": json.loads(row["translations"]),
         "defaultLanguage": row["default_language"],
         "schoolCode": row["school_code"],
+        "targetUserId": row["target_user_id"],
         "allowComment": bool(row["allow_comment"]),
         "active": bool(row["active"]),
         "round": row["round"],
@@ -163,9 +169,9 @@ def create_survey(body: dict[str, Any], actor: str = "") -> dict[str, Any]:
     survey_id = secrets.token_hex(8)
     with _db() as conn:
         conn.execute(
-            "INSERT INTO surveys (id, kind, translations, default_language, school_code, allow_comment, "
+            "INSERT INTO surveys (id, kind, translations, default_language, school_code, target_user_id, allow_comment, "
             "active, round, starts_at, ends_at, created_at, updated_at, created_by) VALUES (:id, :kind, "
-            ":translations, :default_language, :school_code, :allow_comment, :active, 1, :starts_at, "
+            ":translations, :default_language, :school_code, :target_user_id, :allow_comment, :active, 1, :starts_at, "
             ":ends_at, :stamp, :stamp, :actor)",
             {**values, "id": survey_id, "stamp": stamp, "actor": _clip(actor, 191)},
         )
@@ -182,6 +188,7 @@ def update_survey(survey_id: str, body: dict[str, Any]) -> dict[str, Any]:
         conn.execute(
             "UPDATE surveys SET kind = :kind, translations = :translations, "
             "default_language = :default_language, school_code = :school_code, "
+            "target_user_id = :target_user_id, "
             "allow_comment = :allow_comment, active = :active, starts_at = :starts_at, "
             "ends_at = :ends_at, updated_at = :stamp WHERE id = :id",
             {**values, "id": survey_id, "stamp": _iso(_now())},
@@ -218,7 +225,7 @@ def list_surveys() -> list[dict[str, Any]]:
     return [_survey_json(row, counts.get((row["id"], row["round"]), 0)) for row in rows]
 
 
-def live_surveys(school_code: str = "") -> list[dict[str, Any]]:
+def live_surveys(school_code: str = "", user_id: str = "") -> list[dict[str, Any]]:
     """What one installation should ask now, newest first."""
     school = school_code.strip().lower()
     out = []
@@ -227,6 +234,9 @@ def live_surveys(school_code: str = "") -> list[dict[str, Any]]:
             continue
         target = item["schoolCode"].strip().lower()
         if target and target != school:
+            continue
+        target_user = item["targetUserId"]
+        if target_user and target_user != user_id:
             continue
         out.append(
             {
@@ -248,6 +258,8 @@ def record_answer(survey_id: str, body: dict[str, Any], who: dict[str, str]) -> 
         row = _get(conn, survey_id)
         if _state(row) != "live":
             raise ContentError(410, "This feedback request is closed.")
+        if row["target_user_id"] and who.get("userId") != row["target_user_id"]:
+            raise ContentError(403, "This feedback request was sent to someone else.")
         kind = row["kind"]
         translations = json.loads(row["translations"])
         raw = body.get("value")

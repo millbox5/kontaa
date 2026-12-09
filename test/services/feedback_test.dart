@@ -35,7 +35,17 @@ class _Server implements HttpClientAdapter {
       throw DioException.connectionError(requestOptions: options, reason: 'x');
     }
     return ResponseBody.fromString(
-      jsonEncode(status == 200 ? {'ok': true} : {'detail': 'closed'}),
+      jsonEncode(
+        status == 200
+            ? options.path == '/api/v1/app/feedback'
+                  ? {
+                      'surveys': [
+                        _survey(),
+                      ],
+                    }
+                  : {'ok': true}
+            : {'detail': 'closed'},
+      ),
       status,
       headers: {
         Headers.contentTypeHeader: ['application/json'],
@@ -157,6 +167,13 @@ void main() {
       expect(server.requests.single.path, '/api/v1/app/feedback/s1');
       expect(server.requests.single.headers['Authorization'], 'Bearer tok');
       expect((server.bodies.single as Map)['value'], 4);
+    });
+
+    test('fetches feedback prompts independently for the selected school', () async {
+      final prompts = await repository.liveRequests(schoolCode: 'GSK');
+      expect(prompts.single.id, 's1');
+      expect(server.requests.single.path, '/api/v1/app/feedback');
+      expect(server.requests.single.queryParameters['school'], 'GSK');
     });
 
     test('offline keeps it for later; a closed request drops it', () async {

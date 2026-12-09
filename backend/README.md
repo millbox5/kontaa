@@ -124,7 +124,11 @@ On each computer the script, after showing the green KONTAA banner:
 5. downloads the newest published build (see **App updates**), checks its
    SHA-256, and swaps the app folder, keeping `<folder>.previous` and rolling
    back on failure;
-6. reopens Kontaa if it was open.
+6. ensures a desktop shortcut and a quick-launch entry exist (Windows desktop
+   and Start menu; Linux desktop and applications menu), including when Kontaa
+   was already installed and needed no update;
+7. reopens Kontaa if it was open. `--no-launch` only skips reopening the app;
+   shortcuts are still ensured.
 
 Every step is posted to the server and shown live in the panel. Commands
 expire (or never, if chosen) and can be switched off. Routes live in
@@ -148,7 +152,10 @@ The admin panel's **App content** page publishes two things the app shows:
   one school or all, an optional start and end, and whether it can be closed.
 
 Apps read `GET /api/v1/app/content?school=<code>` at start and every
-minute. Admin routes are under `/api/v1/admin/content` (`app/api/app_content.py`).
+minute. Feedback prompts are checked separately at
+`GET /api/v1/app/feedback?school=<code>` every 8 seconds, so a new prompt
+appears promptly without polling illustrations and announcements that often.
+Admin routes are under `/api/v1/admin/content` (`app/api/app_content.py`).
 Storage is a SQLite file and the image in `CONTENT_DIR` (`/data/content` in
 Docker).
 
