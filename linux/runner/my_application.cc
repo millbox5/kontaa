@@ -7,6 +7,18 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+// Impeller's OpenGL renderer, the Linux default from Flutter 3.50, can wedge
+// the raster thread at 100% CPU on Mesa / hybrid Intel+NVIDIA machines: the
+// window freezes, or never leaves the splash screen. Kontaa draws plain 2D UI,
+// so it uses the mature Skia renderer instead. Set KONTAA_IMPELLER=1 to try
+// Impeller anyway.
+//
+// Declared weak because older engines (CI pins one) do not have the function;
+// there it is null, the call is skipped, and those engines use Skia already.
+extern "C" __attribute__((weak)) void fl_dart_project_set_enable_impeller(
+    FlDartProject* project,
+    gboolean enable_impeller);
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
@@ -80,6 +92,10 @@ static void my_application_activate(GApplication* application) {
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
+  if (fl_dart_project_set_enable_impeller != nullptr) {
+    fl_dart_project_set_enable_impeller(
+        project, g_strcmp0(g_getenv("KONTAA_IMPELLER"), "1") == 0);
+  }
 
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;
