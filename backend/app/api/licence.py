@@ -10,7 +10,7 @@ from functools import lru_cache
 
 from fastapi import APIRouter, Header, HTTPException, Request
 
-from app import pocketbase
+from app import db, pocketbase
 from app.backend import validate_licence
 from app.licence_registry import PLAN_LABELS
 from app.licensing import errors as E
@@ -238,6 +238,29 @@ def licence_checkin(
     useful screen rather than a generic network error.
     """
     if settings.licence_full_access:
+        # No licence server any more — the only gate is the admin activate/
+        # deactivate switch. The school (or the signed-in account) is allowed
+        # unless an operator has explicitly turned it off in the web admin.
+        blocked = db.school_deactivated(body.schoolCode or "")
+        if not blocked:
+            token = _bearer(authorization)
+            user_id = _token_user_id(token) if token else ""
+            if user_id and db.user_deactivated(user_id):
+                blocked = True
+        if blocked:
+            return WpLicenceCheckInResponse(
+                active=False,
+                seats=_FULL_ACCESS_SEATS,
+                used=1,
+                schoolCode=body.schoolCode or "",
+                plan="premium",
+                reason="deactivated",
+                message=(
+                    "This account has been deactivated by the administrator. "
+                    "Please contact your supplier to restore access."
+                ),
+                serverTime=datetime.now(timezone.utc),
+            )
         return WpLicenceCheckInResponse(
             active=True,
             seats=_FULL_ACCESS_SEATS,

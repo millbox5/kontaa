@@ -13,9 +13,11 @@ enum Environment {
   ),
   staging(apiBaseUrl: 'https://staging-api.rssms.rw', label: 'Staging'),
   production(
-    // PocketBase is the only production backend: auth, data, sync and the
-    // admin panel all live in the same deployment.
-    apiBaseUrl: 'https://panel.pocketbase.kaascan.com',
+    // One unified Python/FastAPI + MySQL backend serves everything: auth,
+    // data, sync, realtime, email codes and the activate/deactivate switch.
+    // It shims the old PocketBase request paths, so the app talks to a single
+    // host. (PocketBase and the old kontaa.service licence host are retired.)
+    apiBaseUrl: 'https://api.kontaa.kaascan.com',
     label: 'Production',
   );
 
@@ -114,7 +116,7 @@ class AppConfig {
     // Only the built-in default is guarded: a shipped build must never talk to
     // a developer's machine by accident.
     if (!isDevelopment && base.contains('localhost')) {
-      return 'https://panel.pocketbase.kaascan.com';
+      return 'https://api.kontaa.kaascan.com';
     }
     return base;
   }
@@ -166,11 +168,12 @@ class AppConfig {
     return null;
   }
 
-  /// The Python backend that issues and verifies licences and email codes.
-  ///
-  /// Auth and sync stay on PocketBase, so this is separate from [apiBaseUrl].
+  /// The Python backend that answers the activation check and issues email
+  /// codes. It is now the same deployment as [apiBaseUrl] — auth and sync no
+  /// longer live anywhere else — but the constant is kept so the licensing
+  /// client has an explicit base it can be pointed at independently.
   static const String productionLicenceBaseUrl =
-      'https://kontaa.service.kaascan.com';
+      'https://api.kontaa.kaascan.com';
 
   /// Where `uvicorn` listens during development. Android emulators reach the
   /// host through a different address, so those runs still need an explicit

@@ -1218,6 +1218,48 @@ def set_user_deactivated(record_id: str, deactivated: bool) -> bool:
             return cur.rowcount > 0
 
 
+def school_deactivated(code: str) -> bool:
+    """True when the school is switched off by an admin.
+
+    A missing/empty code or an unknown school is treated as *not* blocked so a
+    first-run or signed-up-but-not-yet-synced school is never locked out by a
+    lookup miss; the only thing that blocks is an explicit admin deactivation.
+    """
+    needle = (code or "").strip()
+    if not needle:
+        return False
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT deactivated_at FROM schools WHERE code=%s LIMIT 1",
+                (needle,),
+            )
+            row = cur.fetchone()
+    return bool(row and row.get("deactivated_at") is not None)
+
+
+def user_deactivated(record_id: str) -> bool:
+    """True when this account (or its school) is switched off by an admin."""
+    needle = (record_id or "").strip()
+    if not needle:
+        return False
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT u.deactivated_at, s.deactivated_at AS school_deactivated_at "
+                "FROM users u LEFT JOIN schools s ON s.code = u.school_code "
+                "WHERE u.record_id=%s LIMIT 1",
+                (needle,),
+            )
+            row = cur.fetchone()
+    if not row:
+        return False
+    return (
+        row.get("deactivated_at") is not None
+        or row.get("school_deactivated_at") is not None
+    )
+
+
 # --------------------------------------------------------------------------- #
 # Session tokens (durable, so a restart does not sign everyone out)
 # --------------------------------------------------------------------------- #

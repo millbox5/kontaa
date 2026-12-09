@@ -77,11 +77,12 @@ void main() {
     test('a production build uses the deployed licence service', () {
       const config = AppConfig(environment: Environment.production);
 
-      expect(config.licenceApiBaseUrl, 'https://kontaa.service.kaascan.com');
-      // Email codes come from the same Python backend; PocketBase answers 404.
+      expect(config.licenceApiBaseUrl, 'https://api.kontaa.kaascan.com');
+      // Auth, sync, the activation check and email codes are all one Python
+      // backend now, reached at the same unified host.
       expect(
         config.verificationApiBaseUrl,
-        'https://kontaa.service.kaascan.com',
+        'https://api.kontaa.kaascan.com',
       );
     });
 
