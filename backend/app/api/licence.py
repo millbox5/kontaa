@@ -714,7 +714,14 @@ def admin_public_key(
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
 ) -> dict:
     _admin(x_admin_token, x_admin_actor)
-    return {"publicKeyPem": TokenSigner().public_key_pem()}
+    try:
+        return {"publicKeyPem": TokenSigner().public_key_pem()}
+    except Exception as exc:  # noqa: BLE001 - no key on a full-access server
+        raise HTTPException(
+            status_code=503,
+            detail="This server has no licence signing key: licensing is retired "
+            "(LICENCE_FULL_ACCESS) and keys are no longer issued.",
+        ) from exc
 
 
 # ------------------------------------------------------------- legacy API

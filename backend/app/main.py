@@ -65,6 +65,14 @@ def _check_licence_signing_key() -> None:
     """
     from app.licensing.tokens import check_signing_key
 
+    if settings.licence_full_access:
+        # Licensing is retired: every school has full access, activations and
+        # heartbeats are answered without a signed token, and the only gate is
+        # the panel's pause/deactivate switch. No key is needed.
+        logging.getLogger("licensing").info(
+            "LICENCE_FULL_ACCESS is on; no licence signing key is needed."
+        )
+        return
     try:
         check_signing_key()
     except Exception:
