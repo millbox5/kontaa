@@ -4,7 +4,7 @@ name: Play Store
 # the AAB, the store listing (title, short and full description), the release
 # notes and phone screenshots generated from the app itself.
 #
-# - Pushing a tag like v1.7.0 publishes to the internal track as a draft, so a
+# - Pushing a tag like v1.8.0 publishes to the internal track as a draft, so a
 #   release can be reviewed before it reaches production.
 # - The admin panel's Play Store page asks the licensing server to dispatch
 #   this workflow with a chosen track, release status and listing text. The
