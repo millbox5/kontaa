@@ -63,6 +63,8 @@ export interface Illustration {
 export interface AppContentOverview {
   illustration: Illustration | null;
   announcements: Announcement[];
+  /** Absent on a server that predates feedback requests. */
+  surveys?: Survey[];
   maxImageBytes: number;
   kinds: AnnouncementKind[];
 }
@@ -113,4 +115,90 @@ export function illustrationUploadTarget(alt: string): { url: string; token: str
   }
   const query = alt ? `?alt=${encodeURIComponent(alt)}` : "";
   return { url: `${base}/api/v1/admin/content/illustration${query}`, token: licenceAdminToken() };
+}
+
+// --------------------------------------------------------------------------- //
+// Feedback requests: a popup in the app asking one question.
+// --------------------------------------------------------------------------- //
+
+export type SurveyKind = "rating" | "choice" | "yesno" | "text";
+
+export interface SurveyText {
+  title: string;
+  body: string;
+  /** Choice questions only; the same order in every language. */
+  options?: string[];
+}
+
+export interface Survey {
+  id: string;
+  kind: SurveyKind;
+  translations: Record<string, SurveyText>;
+  defaultLanguage: string;
+  schoolCode: string;
+  allowComment: boolean;
+  active: boolean;
+  /** Bumped by "Ask again": each round pops up once per person. */
+  round: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  state: "live" | "scheduled" | "ended" | "paused";
+  /** Answers in the current round. */
+  answers: number;
+}
+
+export type SurveyInput = Pick<
+  Survey,
+  "kind" | "translations" | "defaultLanguage" | "schoolCode" | "allowComment" | "active" | "startsAt" | "endsAt"
+>;
+
+export interface SurveyAnswer {
+  id: string;
+  schoolCode: string;
+  userName: string;
+  userEmail: string;
+  language: string;
+  appVersion: string;
+  value: number | null;
+  comment: string;
+  createdAt: string;
+}
+
+export interface SurveyResults {
+  survey: Survey;
+  round: number;
+  rounds: number[];
+  summary: { total: number; average?: number | null; counts?: number[] };
+  answers: SurveyAnswer[];
+}
+
+export async function surveys(): Promise<Survey[]> {
+  return (await contentOverview()).surveys ?? [];
+}
+
+export async function createSurvey(body: SurveyInput, actor: string): Promise<Survey> {
+  return call<Survey>("/api/v1/admin/content/surveys", { body, actor });
+}
+
+export async function updateSurvey(id: string, body: Partial<SurveyInput>, actor: string): Promise<Survey> {
+  return call<Survey>(`/api/v1/admin/content/surveys/${encodeURIComponent(id)}`, { method: "PUT", body, actor });
+}
+
+export async function askSurveyAgain(id: string, actor: string): Promise<Survey> {
+  return call<Survey>(`/api/v1/admin/content/surveys/${encodeURIComponent(id)}/ask-again`, {
+    method: "POST",
+    actor,
+  });
+}
+
+export async function deleteSurvey(id: string, actor: string): Promise<unknown> {
+  return call(`/api/v1/admin/content/surveys/${encodeURIComponent(id)}`, { method: "DELETE", actor });
+}
+
+export async function surveyResults(id: string, round?: number): Promise<SurveyResults> {
+  const query = round ? `?round=${round}` : "";
+  return call<SurveyResults>(`/api/v1/admin/content/surveys/${encodeURIComponent(id)}/results${query}`);
 }

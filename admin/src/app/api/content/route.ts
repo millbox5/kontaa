@@ -1,7 +1,13 @@
 import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
 import {
+  askSurveyAgain,
   contentOverview,
   createAnnouncement,
+  createSurvey,
+  deleteSurvey,
+  surveyResults,
+  updateSurvey,
+  type SurveyInput,
   deleteAnnouncement,
   deleteIllustration,
   patchIllustration,
@@ -19,6 +25,13 @@ export async function GET(request: Request) {
       throw new Forbidden(400, "The licensing server is not configured on this panel.");
     }
     requireAdmin(request);
+    const url = new URL(request.url);
+    const results = url.searchParams.get("results");
+    if (results) {
+      if (!ID.test(results)) throw new Forbidden(400, "That feedback request id is not valid.");
+      const round = Number(url.searchParams.get("round") ?? "") || undefined;
+      return json(await surveyResults(results, round));
+    }
     return json(await contentOverview());
   } catch (error) {
     return jsonError(error);
@@ -56,6 +69,17 @@ export async function POST(request: Request) {
             email,
           ),
         );
+      case "survey-create":
+        return json(await createSurvey(body.survey as SurveyInput, email));
+      case "survey-update":
+        if (!ID.test(id)) throw new Forbidden(400, "The feedback request was not named.");
+        return json(await updateSurvey(id, body.survey as Partial<SurveyInput>, email));
+      case "survey-ask-again":
+        if (!ID.test(id)) throw new Forbidden(400, "The feedback request was not named.");
+        return json(await askSurveyAgain(id, email));
+      case "survey-delete":
+        if (!ID.test(id)) throw new Forbidden(400, "The feedback request was not named.");
+        return json(await deleteSurvey(id, email));
       case "remove-illustration":
         return json(await deleteIllustration(email));
       default:

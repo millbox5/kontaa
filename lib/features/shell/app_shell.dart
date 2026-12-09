@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:kontaa/features/content/announcement_banner.dart';
+import 'package:kontaa/features/content/feedback_prompt.dart';
 import 'package:kontaa/features/access/access_locked_screen.dart';
 import 'package:kontaa/features/access/access_providers.dart';
 import 'package:kontaa/features/settings/signature_section.dart';
@@ -288,6 +289,8 @@ class _AppShellState extends ConsumerState<AppShell> {
               if (session.isSignedIn && block == null) const UpdateBanner(),
               if (session.isSignedIn && block == null)
                 const AnnouncementBanner(),
+              if (session.isSignedIn && block == null)
+                const FeedbackPromptHost(),
               Expanded(
                 child: block != null
                     ? AccessLockedScreen(block: block)

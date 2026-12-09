@@ -5,6 +5,8 @@ announcements.
   dashboard's header card. The file is stored under ``CONTENT_DIR`` with a
   version (its SHA-256 prefix), so the app caches it forever and re-downloads
   only when the version changes.
+* **Feedback requests** — see ``app.feedback``: a popup asking a question
+  (rating, choice, yes/no or free text), with the answers collected here.
 * **Announcements** — a banner at the top of the app. Each one carries a text
   per language (``translations``: language code -> title and body); the app
   shows the language matching the computer and falls back to the
@@ -83,6 +85,42 @@ _SCHEMA = (
         created_by       TEXT NOT NULL DEFAULT ''
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS surveys (
+        id               TEXT PRIMARY KEY,
+        kind             TEXT NOT NULL,
+        translations     TEXT NOT NULL,
+        default_language TEXT NOT NULL,
+        school_code      TEXT NOT NULL DEFAULT '',
+        allow_comment    INTEGER NOT NULL DEFAULT 1,
+        active           INTEGER NOT NULL DEFAULT 1,
+        round            INTEGER NOT NULL DEFAULT 1,
+        starts_at        TEXT,
+        ends_at          TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL,
+        created_by       TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS survey_responses (
+        id          TEXT PRIMARY KEY,
+        survey_id   TEXT NOT NULL,
+        round       INTEGER NOT NULL,
+        school_code TEXT NOT NULL DEFAULT '',
+        install_id  TEXT NOT NULL DEFAULT '',
+        user_id     TEXT NOT NULL DEFAULT '',
+        user_name   TEXT NOT NULL DEFAULT '',
+        user_email  TEXT NOT NULL DEFAULT '',
+        language    TEXT NOT NULL DEFAULT '',
+        app_version TEXT NOT NULL DEFAULT '',
+        value       INTEGER,
+        comment     TEXT NOT NULL DEFAULT '',
+        created_at  TEXT NOT NULL,
+        UNIQUE (survey_id, round, install_id, user_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_survey_responses ON survey_responses (survey_id, round)",
 )
 
 

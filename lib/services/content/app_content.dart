@@ -7,6 +7,32 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/logging/app_logger.dart';
 import '../../core/network/dio_client.dart';
+import 'feedback.dart';
+
+export 'feedback.dart';
+
+/// The language to show from those the admin wrote ([available]): the first
+/// of [preferred] (exact, then base language, then same base), then the
+/// admin's default, then English, then anything.
+String pickLanguage(
+  Iterable<String> available,
+  String defaultLanguage,
+  List<String> preferred,
+) {
+  final keys = available.toList();
+  for (final wanted in preferred) {
+    final code = wanted.toLowerCase();
+    if (keys.contains(code)) return code;
+    final base = code.split(RegExp('[-_]')).first;
+    if (keys.contains(base)) return base;
+    for (final key in keys) {
+      if (key.split('-').first == base) return key;
+    }
+  }
+  if (keys.contains(defaultLanguage)) return defaultLanguage;
+  if (keys.contains('en')) return 'en';
+  return keys.first;
+}
 
 /// One language's text of an announcement.
 class AnnouncementText {
@@ -54,20 +80,8 @@ class AppAnnouncement {
 
   /// The language to show: the first of [preferred] the admin wrote, then the
   /// admin's default, then English, then anything.
-  String languageFor(List<String> preferred) {
-    for (final wanted in preferred) {
-      final code = wanted.toLowerCase();
-      if (translations.containsKey(code)) return code;
-      final base = code.split(RegExp('[-_]')).first;
-      if (translations.containsKey(base)) return base;
-      for (final key in translations.keys) {
-        if (key.split('-').first == base) return key;
-      }
-    }
-    if (translations.containsKey(defaultLanguage)) return defaultLanguage;
-    if (translations.containsKey('en')) return 'en';
-    return translations.keys.first;
-  }
+  String languageFor(List<String> preferred) =>
+      pickLanguage(translations.keys, defaultLanguage, preferred);
 
   AnnouncementText textFor(List<String> preferred) =>
       translations[languageFor(preferred)]!;
@@ -157,11 +171,15 @@ class AppContent {
   const AppContent({
     this.illustration,
     this.announcements = const [],
+    this.surveys = const [],
     this.refreshSeconds = 60,
   });
 
   final DashboardIllustration? illustration;
   final List<AppAnnouncement> announcements;
+
+  /// Feedback requests to pop up, newest first.
+  final List<AppSurvey> surveys;
   final int refreshSeconds;
 
   static const empty = AppContent();
@@ -169,6 +187,7 @@ class AppContent {
   AppContent copyWith({DashboardIllustration? illustration}) => AppContent(
     illustration: illustration ?? this.illustration,
     announcements: announcements,
+    surveys: surveys,
     refreshSeconds: refreshSeconds,
   );
 
@@ -177,6 +196,10 @@ class AppContent {
     announcements: [
       for (final raw in (json['announcements'] as List? ?? const []))
         ?AppAnnouncement.fromJson(raw),
+    ],
+    surveys: [
+      for (final raw in (json['surveys'] as List? ?? const []))
+        ?AppSurvey.fromJson(raw),
     ],
     refreshSeconds: ((json['refreshSeconds'] as num?)?.toInt() ?? 60).clamp(
       60,
