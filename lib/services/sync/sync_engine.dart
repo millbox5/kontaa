@@ -268,7 +268,7 @@ class SyncEngine {
           // attempt: send the batch back to the pending pool and let a fresh
           // sign-in deliver it.
           await outbox.resetInFlight();
-          _lastServer = await _refusedSessionHealth();
+          _lastServer = await _refusedSessionHealth(error);
           AppLogger.warning('Sync push refused: ${error.message}');
           return _PushOutcome(
             accepted: accepted,
@@ -435,7 +435,15 @@ class SyncEngine {
   /// server for that — but sync must stop presenting a credential that is
   /// known to be dead. Keeping it is what made every run answer 401 while the
   /// app still looked signed in.
-  Future<ServerHealth> _refusedSessionHealth() async {
+  ///
+  /// A 403 is different: the sign-in is valid but the account or its school
+  /// has been blocked by an operator. The token is kept so the access guard
+  /// can keep asking the server, and lift its lock screen by itself the
+  /// moment access is restored.
+  Future<ServerHealth> _refusedSessionHealth(Object error) async {
+    if (error is ServerException && error.code == 403) {
+      return ServerHealth(reachable: true, message: error.message);
+    }
     final String? token;
     try {
       token = await school.setting(AuthStorageKeys.token);
@@ -542,7 +550,7 @@ class SyncEngine {
         );
       } on AppException catch (error) {
         if (_isSessionRefusal(error)) {
-          _lastServer = await _refusedSessionHealth();
+          _lastServer = await _refusedSessionHealth(error);
           AppLogger.warning('Sync pull refused: ${error.message}');
           await _saveDeferred(waiting);
           return applied;

@@ -137,6 +137,15 @@ def test_deactivation_blocks_sync_but_me_reports_it(client):
     r = client.get("/api/v1/auth/me", headers=headers)
     assert r.status_code == 200
     assert r.json()["deactivated"] is True
+    assert r.json()["deactivatedScope"] == "school"
+
+    # The panel's list shows the pause and the school's accounts.
+    r = client.get("/api/v1/admin/schools", headers=admin_headers)
+    row = next(s for s in r.json()["schools"] if s["code"] == record["school"])
+    assert row["deactivated"] is True and row["users"] >= 1
+
+    r = client.get("/api/v1/app/access", params={"school": record["school"]})
+    assert r.json()["paused"] is True
 
     # Reactivating restores sync.
     client.post(
@@ -144,6 +153,40 @@ def test_deactivation_blocks_sync_but_me_reports_it(client):
     )
     r = client.get("/api/v1/sync/pull", params={"installId": "x"}, headers=headers)
     assert r.status_code == 200
+    r = client.get("/api/v1/app/access", params={"school": record["school"]})
+    assert r.json()["paused"] is False
+
+
+def test_account_deactivation_is_per_person(client):
+    email, record, headers = _signup(client)
+    admin_token = settings.licence_admin_token
+    if not admin_token:
+        pytest.skip("LICENCE_ADMIN_TOKEN not set")
+    admin_headers = {"X-Admin-Token": admin_token, "X-Admin-Actor": "ops@test"}
+
+    r = client.get(
+        "/api/v1/admin/users", params={"q": email.split("@")[0]}, headers=admin_headers
+    )
+    assert r.status_code == 200
+    users = r.json()["users"]
+    assert [u["id"] for u in users] == [record["id"]]
+    assert users[0]["schoolName"] == "Pytest School" and users[0]["deactivated"] is False
+
+    r = client.post(f"/api/v1/admin/users/{record['id']}/deactivate", headers=admin_headers)
+    assert r.status_code == 200 and r.json()["deactivated"] is True
+    r = client.get("/api/v1/sync/pull", params={"installId": "x"}, headers=headers)
+    assert r.status_code == 403
+    me = client.get("/api/v1/auth/me", headers=headers).json()
+    assert me["deactivated"] is True and me["deactivatedScope"] == "account"
+    assert "deactivated" in me["deactivatedReason"]
+
+    r = client.post(f"/api/v1/admin/users/{record['id']}/activate", headers=admin_headers)
+    assert r.json()["deactivated"] is False
+    me = client.get("/api/v1/auth/me", headers=headers).json()
+    assert me["deactivated"] is False and me["deactivatedScope"] == ""
+
+    r = client.post("/api/v1/admin/users/nope/deactivate", headers=admin_headers)
+    assert r.status_code == 404
 
 
 def test_seat_session_start_and_revoke(client):

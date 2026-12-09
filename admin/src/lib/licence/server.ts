@@ -128,6 +128,14 @@ function detailFrom(payload: unknown, status: number): string {
     return `The licensing server replied ${status}.`;
   }
   const detail = (payload as { detail: unknown }).detail;
+  // FastAPI's own 404 for a route it does not have: the backend predates the
+  // panel. Say so, instead of a bare "Not Found" that reads like a missing row.
+  if (status === 404 && detail === "Not Found") {
+    return (
+      "The Kontaa server does not have this feature yet: it is running an older " +
+      "build than the panel. Redeploy the backend (api.kontaa.kaascan.com) and reload."
+    );
+  }
   if (typeof detail === "string" && detail.trim()) return detail;
   if (Array.isArray(detail)) {
     const parts = detail.flatMap((item) => {

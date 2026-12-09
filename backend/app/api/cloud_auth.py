@@ -115,6 +115,7 @@ def _record_for(conn: Any, row: dict) -> dict[str, Any]:
         "verified": bool(row.get("verified")),
         "deactivated": deactivated is not None,
         "deactivatedReason": deactivated or "",
+        "deactivatedScope": sync_auth.deactivation_scope(row) or "",
     }
 
 
@@ -288,6 +289,7 @@ def me(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         "account": record,
         "deactivated": record["deactivated"],
         "deactivatedReason": record["deactivatedReason"],
+        "deactivatedScope": record["deactivatedScope"],
     }
 
 

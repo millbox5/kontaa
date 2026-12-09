@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:kontaa/features/content/announcement_banner.dart';
+import 'package:kontaa/features/access/access_locked_screen.dart';
+import 'package:kontaa/features/access/access_providers.dart';
 import 'package:kontaa/features/settings/signature_section.dart';
 import 'package:kontaa/features/update/update_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -241,6 +243,16 @@ class _AppShellState extends ConsumerState<AppShell> {
     final sync = ref.watch(syncHealthProvider);
     final school = ref.watch(schoolProvider);
     final config = ref.watch(appConfigProvider);
+    // An operator paused the school or deactivated this person: nothing but
+    // the lock screen until the server says otherwise.
+    final block = session.isSignedIn
+        ? ref
+              .watch(accessGuardProvider)
+              .blockFor(
+                email: session.user?.email ?? '',
+                userId: session.user?.id ?? '',
+              )
+        : null;
 
     // A destination the current role cannot open falls back to the dashboard,
     // so signing out and back in as someone else never strands the sidebar.
@@ -273,10 +285,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                 _LicenceBanner(session: session),
               if (_startupError != null)
                 _StartupBanner(message: _startupError!, onRetry: _retry),
-              if (session.isSignedIn) const UpdateBanner(),
-              if (session.isSignedIn) const AnnouncementBanner(),
+              if (session.isSignedIn && block == null) const UpdateBanner(),
+              if (session.isSignedIn && block == null)
+                const AnnouncementBanner(),
               Expanded(
-                child: session.isSignedIn
+                child: block != null
+                    ? AccessLockedScreen(block: block)
+                    : session.isSignedIn
                     ? _destinationBody(destination)
                     : const _AuthGate(),
               ),

@@ -34,7 +34,7 @@ const NAV: NavGroup[] = [
     title: "Schools",
     items: [
       { href: "/schools", label: "Schools", hint: "Tenants and their details", icon: "schools" },
-      { href: "/accounts", label: "Accounts", hint: "Disable or remove users", icon: "accounts" },
+      { href: "/accounts", label: "Accounts & access", hint: "Pause a school or deactivate a person; the app obeys", icon: "accounts" },
       { href: "/records", label: "Records", hint: "Remove, restore, or purge any row", icon: "records" },
       { href: "/devices", label: "Devices", hint: "What has been syncing", icon: "devices" },
     ],

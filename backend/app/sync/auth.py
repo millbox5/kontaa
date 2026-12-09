@@ -71,6 +71,19 @@ def build_auth(conn: Any, user: dict) -> dict:
     }
 
 
+def deactivation_scope(user: dict) -> str | None:
+    """``"school"`` or ``"account"`` when access is blocked, else None.
+
+    The app keys its lock screen on this: a paused school locks every account
+    on the computer, a deactivated account only that person.
+    """
+    if user.get("school_deactivated_at") is not None:
+        return "school"
+    if user.get("deactivated_at") is not None:
+        return "account"
+    return None
+
+
 def deactivation_reason(user: dict) -> str | None:
     """A human message when the account is blocked, else None."""
     if user.get("school_deactivated_at") is not None:
