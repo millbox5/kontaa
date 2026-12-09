@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { Button, Field, Input, Notice, Pill, Textarea } from "@/components/ui";
+import { Button, Field, Input, Notice, Pill } from "@/components/ui";
 import { api, ApiError } from "@/lib/api-client";
 import { formatMoment } from "@/lib/records";
 import type { PlayCredentialField, PlayCredentialState } from "@/lib/play/server";
@@ -12,25 +12,20 @@ function readFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error(`Could not read "${file.name}".`));
-    if (file.type === "application/json" || file.name.endsWith(".json")) {
-      reader.onload = () => resolve(String(reader.result ?? ""));
-      reader.readAsText(file);
-    } else {
-      reader.onload = () => {
-        const bytes = new Uint8Array(reader.result as ArrayBuffer);
-        let binary = "";
-        for (let offset = 0; offset < bytes.length; offset += 8192) {
-          binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-        }
-        resolve(btoa(binary));
-      };
-      reader.readAsArrayBuffer(file);
-    }
+    reader.onload = () => {
+      const bytes = new Uint8Array(reader.result as ArrayBuffer);
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+      }
+      resolve(btoa(binary));
+    };
+    reader.readAsArrayBuffer(file);
   });
 }
 
 /**
- * One-time entry for the Play service account and the upload keystore.
+ * OAuth connection for Play and one-time entry for the Android upload keystore.
  *
  * Every box is write-only: values are encrypted in transit to the licensing
  * server, then again for GitHub, and stored as Actions secrets that cannot be
@@ -51,6 +46,7 @@ export function PlayCredentialsForm({
   const [values, setValues] = useState<Partial<Record<PlayCredentialField, string>>>({});
   const [files, setFiles] = useState<Partial<Record<PlayCredentialField, string>>>({});
   const [busy, setBusy] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
 
@@ -103,6 +99,19 @@ export function PlayCredentialsForm({
     }
   }
 
+  async function connectGoogle() {
+    setConnecting(true);
+    setError("");
+    setDone("");
+    try {
+      const result = await api<{ url: string }>("/api/play/connect", { body: {} });
+      window.location.assign(result.url);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Google Play could not be connected.");
+      setConnecting(false);
+    }
+  }
+
   const state = (field: PlayCredentialField) => byField.get(field);
   const setStatus = (field: PlayCredentialField) => {
     const current = state(field);
@@ -113,38 +122,30 @@ export function PlayCredentialsForm({
   return (
     <div className="space-y-4">
       <Notice tone="neutral">
-        These are the secrets the publish workflow reads from GitHub Actions. Filling a row here
-        replaces that secret on <span className="font-mono">{repo || "the repository"}</span> —
-        encrypted, write-only, never shown again. Leave a row empty to keep what is already set.
+        Connect the Google account that has access to this app in Play Console. The refresh token
+        is encrypted into GitHub Actions secrets and cannot be read back. The Android upload
+        keystore remains a separate one-time setup below.
       </Notice>
 
       <div className="space-y-4">
-        <Field
-          label="Play service account key"
-          hint={`${setStatus("service_account_json")} — the JSON key from Google Cloud, uploaded or pasted`}
-        >
-          <div className="space-y-2">
-            <input
-              type="file"
-              accept="application/json,.json"
-              disabled={busy}
-              onChange={(e) => void chooseFile("service_account_json", e.target.files?.[0])}
-              className="block text-[13px] text-ink-soft file:mr-3 file:rounded-[8px] file:border-0 file:bg-surface-alt file:px-3 file:py-1.5 file:text-[13px] file:text-ink"
-            />
-            {files.service_account_json ? (
-              <p className="text-[12.5px] text-ink-faint">Ready to save: {files.service_account_json}</p>
-            ) : (
-              <Textarea
-                value={values.service_account_json ?? ""}
-                onChange={(e) => setField("service_account_json", e.target.value)}
-                rows={3}
-                disabled={busy}
-                placeholder='{"type": "service_account", "client_email": …, "private_key": …}'
-                className="font-mono text-[12.5px]"
-              />
-            )}
-          </div>
-        </Field>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            tone="primary"
+            onClick={() => void connectGoogle()}
+            disabled={connecting || busy || !enabled}
+          >
+            {connecting ? "Opening Google…" : "Connect Google Play"}
+          </Button>
+          <Pill tone={state("oauth_credentials_json")?.present ? "active" : "pending"}>
+            {state("oauth_credentials_json")?.present ? "Google account connected" : "not connected"}
+          </Pill>
+          {state("oauth_credentials_json")?.present ? (
+            <span className="text-[12.5px] text-ink-faint">
+              Connected {formatMoment(state("oauth_credentials_json")?.updatedAt ?? "")}
+            </span>
+          ) : null}
+        </div>
 
         <Field label="Upload keystore" hint={`${setStatus("keystore_base64")} — the .jks file; it is base64-encoded here`}>
           <div className="space-y-2">
@@ -195,13 +196,16 @@ export function PlayCredentialsForm({
       {done ? <Notice tone="ok">{done}</Notice> : null}
 
       <div className="flex items-center gap-3">
-        <Button type="button" tone="primary" onClick={() => void submit()} disabled={busy || !enabled}>
-          {busy ? "Saving…" : "Save credentials to GitHub"}
+        <Button type="button" tone="primary" onClick={() => void submit()} disabled={busy || connecting || !enabled}>
+          {busy ? "Saving…" : "Save signing credentials"}
         </Button>
-        {states.some((s) => s.present) ? (
-          <Pill tone="active">{states.filter((s) => s.present).length} of {states.length} set</Pill>
+        {states.some((s) => s.field !== "service_account_json" && s.present) ? (
+          <Pill tone="active">
+            {states.filter((s) => s.field !== "service_account_json" && s.present).length} of{" "}
+            {states.filter((s) => s.field !== "service_account_json").length} set
+          </Pill>
         ) : (
-          <Pill tone="pending">no credentials yet</Pill>
+          <Pill tone="pending">signing key not configured</Pill>
         )}
       </div>
     </div>

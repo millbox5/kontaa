@@ -90,6 +90,13 @@ class Settings(BaseSettings):
     # default is the Play publish workflow on the main branch.
     github_play_workflow: str = "play.yml"
     github_play_ref: str = "main"
+    # Google OAuth web client used to connect a Play Console account from the
+    # panel. The redirect URI must match the Google Cloud OAuth client.
+    google_play_oauth_client_id: str = ""
+    google_play_oauth_client_secret: str = ""
+    google_play_oauth_redirect_uri: str = ""
+    google_play_oauth_return_url: str = ""
+    google_play_oauth_state_secret: str = ""
 
     # ------------------------------------------------------- cloud sign-in
     # Signs OTP hashes and session tokens. Give every deployment its own value.

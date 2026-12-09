@@ -83,6 +83,22 @@ must additionally have **Actions: write** on the repository. Set
 `GITHUB_PLAY_WORKFLOW` / `GITHUB_PLAY_REF` only to use a different workflow or
 branch.
 
+To connect a Play Console account without creating a service-account key,
+configure `GOOGLE_PLAY_OAUTH_CLIENT_ID`, `GOOGLE_PLAY_OAUTH_CLIENT_SECRET`,
+`GOOGLE_PLAY_OAUTH_REDIRECT_URI`, `GOOGLE_PLAY_OAUTH_RETURN_URL`, and a random
+`GOOGLE_PLAY_OAUTH_STATE_SECRET` (at least 32 bytes). Register the exact
+redirect URI in the Google Cloud OAuth web client. The callback is
+`https://<API-host>/api/v1/admin/play/oauth/callback`; the return URL is the
+admin panel's `/play` page. The Google account must have release access to this
+app in Play Console, and the Android Publisher API must be enabled in the
+associated Google Cloud project. The GitHub token also needs **Secrets: read**
+to display credential status and **Secrets: write** to save the refresh token
+and signing credentials. The refresh token is exchanged server-side and stored
+only as the encrypted `GOOGLE_PLAY_OAUTH_JSON` Actions secret. The Play workflow
+uses it to refresh short-lived API tokens; the signing keystore remains a
+separate Actions secret. A pre-existing
+`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret remains supported.
+
 By hand, copy a build into the releases volume with this exact name:
 
 | Platform | File |

@@ -11,6 +11,7 @@ import {
   MessageSquareHeart,
   Menu,
   MonitorSmartphone,
+  PanelsTopLeft,
   Rocket,
   School,
   Sparkles,
@@ -45,6 +46,7 @@ export type NavIcon =
   | "schools"
   | "accounts"
   | "devices"
+  | "office"
   | "records"
   | "backups"
   | "danger";
@@ -63,6 +65,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   schools: School,
   accounts: Users,
   devices: MonitorSmartphone,
+  office: PanelsTopLeft,
   records: Table2,
   backups: DatabaseBackup,
   danger: Trash2,

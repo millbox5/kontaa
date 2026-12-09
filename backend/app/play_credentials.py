@@ -1,16 +1,15 @@
-"""Play credentials saved from the admin panel, straight into GitHub Actions.
+"""Play OAuth and signing credentials saved straight into GitHub Actions.
 
-The publish workflow reads five repository secrets — the Play service account,
-the upload keystore and its passwords. Until now only a person with GitHub
-access could set them. This module lets the panel send each value once: the
-value is encrypted with the repository's own public key (a libsodium sealed
-box) and written through GitHub's secrets API.
+The publish workflow reads Google OAuth refresh credentials or a legacy
+service account, plus the upload keystore and its passwords. Values are
+encrypted with the repository's own public key (a libsodium sealed box) and
+written through GitHub's secrets API.
 
 "Secret on save" is GitHub's property, not ours: an Actions secret can be
 replaced but never read back, and the list endpoint only reports whether a
 name exists and when it was last updated. Nothing here keeps a copy — the
-panel is asked to warn operators to keep their own backup of the keystore and
-service-account file — and no value is ever logged or returned.
+panel is asked to warn operators to keep their own backup of the keystore —
+and no value is ever logged or returned.
 """
 
 from __future__ import annotations
@@ -28,6 +27,7 @@ from app.play_admin import PlayError
 #: Panel field name -> GitHub Actions secret name, in the order the panel shows them.
 CREDENTIAL_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("service_account_json", "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "Play service account key"),
+    ("oauth_credentials_json", "GOOGLE_PLAY_OAUTH_JSON", "Google Play OAuth connection"),
     ("keystore_base64", "ANDROID_KEYSTORE_BASE64", "Upload keystore"),
     ("keystore_password", "ANDROID_KEYSTORE_PASSWORD", "Keystore password"),
     ("key_alias", "ANDROID_KEY_ALIAS", "Key alias"),
@@ -57,6 +57,24 @@ def _checked_value(field: str, raw: str) -> str:
             )
         if "PRIVATE KEY" not in str(parsed["private_key"]):
             raise PlayError("The service-account private_key does not look like a private key.")
+        return json.dumps(parsed)
+
+    if field == "oauth_credentials_json":
+        if len(value) > 8_192:
+            raise PlayError("The Google OAuth credentials are too long.")
+        try:
+            parsed = json.loads(value)
+        except ValueError as exc:
+            raise PlayError(f"The Google OAuth credentials are not valid JSON: {exc}.") from exc
+        if not isinstance(parsed, dict):
+            raise PlayError("The Google OAuth credentials must be a JSON object.")
+        missing = [
+            key
+            for key in ("client_id", "client_secret", "refresh_token")
+            if not isinstance(parsed.get(key), str) or not parsed[key].strip()
+        ]
+        if missing:
+            raise PlayError("The Google OAuth credentials have no " + ", ".join(missing) + ".")
         return json.dumps(parsed)
 
     if field == "keystore_base64":
@@ -100,8 +118,9 @@ def _secrets_url(path: str = "") -> str:
 
 def _fail(response: httpx.Response, action: str) -> PlayError:
     if response.status_code in (403, 404):
+        permission = "Secrets: read" if action.startswith(("list", "read")) else "Secrets: write"
         return PlayError(
-            f"GitHub refused to {action}. GITHUB_TOKEN needs Secrets: write "
+            f"GitHub refused to {action}. GITHUB_TOKEN needs {permission} "
             "on the repository (fine-grained tokens must tick that permission "
             "separately from Actions: write).",
             502,
