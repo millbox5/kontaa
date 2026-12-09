@@ -17,7 +17,7 @@ from email.mime.text import MIMEText
 from html import escape as html_escape
 from pathlib import Path
 
-from ..settings import settings
+from . import runtime_config
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ _PURPOSES: dict[str, dict[str, str]] = {
 
 
 def smtp_configured() -> bool:
-    return bool(settings.smtp_host and settings.smtp_from)
+    return runtime_config.effective_smtp().configured
 
 
 def delivery_channel() -> str:
@@ -100,9 +100,10 @@ def _deliver(*, email: str, subject: str, html: str, text: str, kind: str) -> bo
 
     Returns False on any delivery problem; callers decide how to fall back.
     """
+    smtp = runtime_config.effective_smtp()
     message = MIMEMultipart("related")
     message["Subject"] = subject
-    message["From"] = settings.smtp_from
+    message["From"] = smtp.sender
     message["To"] = email
 
     alternative = MIMEMultipart("alternative")
@@ -123,14 +124,14 @@ def _deliver(*, email: str, subject: str, html: str, text: str, kind: str) -> bo
 
     try:
         with smtplib.SMTP(
-            settings.smtp_host,
-            settings.smtp_port,
-            timeout=settings.smtp_timeout_seconds,
+            smtp.host,
+            smtp.port,
+            timeout=smtp.timeout_seconds,
         ) as client:
-            if settings.smtp_starttls:
+            if smtp.starttls:
                 client.starttls()
-            if settings.smtp_username:
-                client.login(settings.smtp_username, settings.smtp_password)
+            if smtp.username:
+                client.login(smtp.username, smtp.password)
             client.send_message(message)
         return True
     except Exception as error:  # noqa: BLE001 - delivery must never break the flow

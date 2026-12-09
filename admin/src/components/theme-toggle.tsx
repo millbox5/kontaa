@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { applyMode, readMode, type ThemeMode } from "./theme";
 
 const MODES: { value: ThemeMode; label: string }[] = [
+  { value: "app", label: "Soma" },
   { value: "light", label: "Light" },
   { value: "dim", label: "Dim" },
   { value: "dark", label: "Dark" },
@@ -22,7 +23,7 @@ function subscribe(onChange: () => void) {
 
 /** Light / Dim / Dark / System, as a segmented control in the top bar. */
 export function ThemeToggle() {
-  const mode = useSyncExternalStore(subscribe, readMode, () => "dim" as ThemeMode);
+  const mode = useSyncExternalStore(subscribe, readMode, () => "app" as ThemeMode);
 
   return (
     <div

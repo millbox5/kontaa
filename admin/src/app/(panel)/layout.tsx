@@ -50,6 +50,7 @@ const NAV: NavGroup[] = [
   {
     title: "Settings",
     items: [
+      { href: "/settings", label: "Settings", hint: "Email (SMTP) and server credentials", icon: "overview" },
       { href: "/danger", label: "Danger zone", hint: "Erase all test data", icon: "danger" },
     ],
   },

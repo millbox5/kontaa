@@ -4,7 +4,8 @@ import base64
 import hmac
 import json
 import logging
-from datetime import datetime
+import uuid
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -102,6 +103,107 @@ def _session_failure(exc: LicenceFailure) -> WpLicenceSessionResponse:
     )
 
 
+# ------------------------------------------------------- full-access mode
+#
+# Licensing is being retired. When ``LICENCE_FULL_ACCESS`` is on, every client
+# licence endpoint returns a permissive, accepted answer before any PocketBase
+# or licence-database logic runs, so no school is ever blocked. Sessions are
+# still real, Ed25519-signed tokens the app verifies and accepts, but they are
+# minted for a "lifetime" licence that never expires.
+
+_FULL_ACCESS_FEATURES = ["core", "reports", "sync", "multi_store", "audit"]
+_FULL_ACCESS_SEATS = 999
+# Far-future "lifetime" expiry; LicenceService._duration_label() labels any
+# expiry in year >= 9000 as "lifetime".
+_LIFETIME = datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+
+
+def _iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace(
+        "+00:00", "Z"
+    )
+
+
+def _full_access_licence_summary(school_code: str) -> dict:
+    now = datetime.now(timezone.utc)
+    return {
+        "licenceId": "KON-FULLACCESS",
+        "schoolCode": school_code or "",
+        "schoolName": school_code or "Kontaa",
+        "plan": "premium",
+        "planCode": None,
+        "seats": _FULL_ACCESS_SEATS,
+        "issuedAt": _iso(now),
+        "expiresAt": _iso(_LIFETIME),
+        "status": "active",
+        "durationLabel": "lifetime",
+        "features": list(_FULL_ACCESS_FEATURES),
+        "seatsUsed": 1,
+        "seatsAvailable": _FULL_ACCESS_SEATS - 1,
+    }
+
+
+def _full_access_session(
+    *, school_code: str, fingerprint: str, app_version: str = ""
+) -> WpLicenceSessionResponse:
+    """A signed, never-expiring session so the app stays fully writable."""
+    now = datetime.now(timezone.utc)
+    # Keep the token itself long-lived too, so the app never has to re-check in
+    # just because a short token lapsed (heartbeats are still short-circuited).
+    token_expires = now + timedelta(days=3650)
+    jti = uuid.uuid4().hex
+    payload = {
+        "licence_id": "KON-FULLACCESS",
+        "school_id": school_code or "",
+        "school_name": school_code or "Kontaa",
+        "plan": "premium",
+        "seats": _FULL_ACCESS_SEATS,
+        "issued_at": _iso(now),
+        "expires_at": _iso(_LIFETIME),
+        "duration_label": "lifetime",
+        "machine_id": fingerprint or "",
+        "issued_to": "",
+        "notes": "full-access",
+        "features": list(_FULL_ACCESS_FEATURES),
+        "device_fingerprint": fingerprint or "",
+        "device_id": fingerprint or "full-access",
+        "seat_id": "",
+        "app_version": app_version,
+        "state": "active",
+        "jti": jti,
+        "iat": int(now.timestamp()),
+        "nbf": int(
+            (now - timedelta(seconds=settings.licence_clock_skew_seconds)).timestamp()
+        ),
+        "exp": int(token_expires.timestamp()),
+        "server_time": _iso(now),
+    }
+    try:
+        token = TokenSigner().sign(payload)
+    except Exception:  # noqa: BLE001 - no signing key configured on this host
+        # The app's live gate is the check-in endpoint, not this signed-token
+        # path, so grant access without a token rather than failing the call.
+        log.warning("Full-access session issued without a signed token (no key).")
+        token = None
+    _, refresh = _refresh_pair()
+    return WpLicenceSessionResponse(
+        accepted=True,
+        message="",
+        token=token,
+        refreshToken=refresh,
+        tokenExpiresAt=_iso(token_expires),
+        serverTime=_iso(now),
+        heartbeatIntervalSeconds=int(settings.licence_heartbeat_interval_seconds),
+        heartbeatGraceSeconds=int(settings.licence_heartbeat_grace_seconds),
+        licence=_full_access_licence_summary(school_code),
+    )
+
+
+def _refresh_pair() -> tuple[str, str]:
+    raw = uuid.uuid4().hex + uuid.uuid4().hex
+    return raw, raw
+
+
 # ------------------------------------------------------------- client API
 
 
@@ -135,6 +237,17 @@ def licence_checkin(
     the app needs the school code, seat counts and reason so it can show a
     useful screen rather than a generic network error.
     """
+    if settings.licence_full_access:
+        return WpLicenceCheckInResponse(
+            active=True,
+            seats=_FULL_ACCESS_SEATS,
+            used=1,
+            schoolCode=body.schoolCode or "",
+            plan="premium",
+            reason="",
+            message="",
+            serverTime=datetime.now(timezone.utc),
+        )
     if not pocketbase.enabled():
         raise HTTPException(
             status_code=503,
@@ -178,6 +291,12 @@ def licence_checkin(
 def licence_activate(
     body: WpLicenceActivateBody, request: Request
 ) -> WpLicenceSessionResponse:
+    if settings.licence_full_access:
+        return _full_access_session(
+            school_code="",
+            fingerprint=body.deviceFingerprint or body.machineId,
+            app_version=body.appVersion,
+        )
     try:
         result = _service().activate(
             code=body.code,
@@ -197,6 +316,12 @@ def licence_activate(
 def licence_heartbeat(
     body: WpLicenceHeartbeatBody, request: Request
 ) -> WpLicenceSessionResponse:
+    if settings.licence_full_access:
+        return _full_access_session(
+            school_code="",
+            fingerprint=body.deviceFingerprint or body.machineId,
+            app_version=body.appVersion,
+        )
     try:
         result = _service().heartbeat(
             refresh_token=body.refreshToken,
@@ -236,6 +361,12 @@ def licence_pair_redeem(
     body: WpLicencePairRedeemBody, request: Request
 ) -> WpLicenceSessionResponse:
     """Activates a phone on the licence of the computer whose QR it scanned."""
+    if settings.licence_full_access:
+        return _full_access_session(
+            school_code="",
+            fingerprint=body.deviceFingerprint or body.machineId,
+            app_version=body.appVersion,
+        )
     try:
         result = _service().redeem_pairing(
             pair_token=body.pairToken,
@@ -568,6 +699,8 @@ def admin_public_key(
 
 @router.post("/api/v1/licence/validate", response_model=WpLicenceValidateResponse)
 def licence_validate(body: WpLicenceValidateBody) -> WpLicenceValidateResponse:
+    if settings.licence_full_access:
+        return WpLicenceValidateResponse(reachable=True, accepted=True, message="")
     if not settings.licence_legacy_keys_enabled:
         return WpLicenceValidateResponse(
             reachable=True,

@@ -202,8 +202,11 @@ class AppConfig {
       'RSSMS_LICENCE_SECRET',
       defaultValue: placeholderLicenceSecret,
     );
+
+
     const licenceUrl = String.fromEnvironment('RSSMS_LICENCE_API_BASE_URL');
     const localLicence = bool.fromEnvironment('RSSMS_LICENCE_LOCAL');
+
 
     return AppConfig(
       environment:

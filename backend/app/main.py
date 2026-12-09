@@ -8,11 +8,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db
+from app.api.admin_accounts import router as admin_accounts_router
+from app.api.admin_settings import router as admin_settings_router
+from app.api.pb_records import router as pb_records_router
 from app.api.auth import router as auth_router
+from app.api.cloud_auth import router as cloud_auth_router
 from app.api.health import router as health_router
 from app.api.licence import router as licence_router
 from app.api.payments import router as payments_router
 from app.api.play import router as play_router
+from app.api.realtime import hub as realtime_hub
+from app.api.realtime import router as realtime_router
+from app.api.seats import router as seats_router
 from app.api.sync import router as sync_router
 from app.api.system import router as system_router
 from app.api.update import router as update_router
@@ -38,6 +45,8 @@ async def lifespan(_: FastAPI):
             "start without cloud storage."
         )
     _check_licence_signing_key()
+    # Let the realtime hub push to websockets from the sync worker threads.
+    realtime_hub.bind_loop(asyncio.get_running_loop())
     sweeper = asyncio.create_task(_settle_payments_forever())
     try:
         yield
@@ -107,6 +116,12 @@ app.add_middleware(
 
 app.include_router(health_router)
 app.include_router(auth_router)
+app.include_router(cloud_auth_router)
+app.include_router(pb_records_router)
+app.include_router(seats_router)
+app.include_router(realtime_router)
+app.include_router(admin_accounts_router)
+app.include_router(admin_settings_router)
 app.include_router(licence_router)
 app.include_router(payments_router)
 app.include_router(play_router)

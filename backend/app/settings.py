@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     # Keep the old signed-key activation path available for existing schools.
     licence_legacy_keys_enabled: bool = True
 
+    # Full-access mode: when on, every licence endpoint short-circuits to a
+    # permissive, accepted response (a signed, far-future "lifetime" session)
+    # before any PocketBase or licence-database logic runs. Licensing is being
+    # retired, so the unified backend (which has no PocketBase) uses this to
+    # give every school full access and never block the app.
+    licence_full_access: bool = False
+
     # ------------------------------------------------- PocketBase activation
     # The app checks in against PocketBase through this service. Set the URL
     # and a superuser login (or a long-lived admin token). Leave these empty
