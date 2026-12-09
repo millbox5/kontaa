@@ -4,6 +4,7 @@ import {
   contentOverview,
   createAnnouncement,
   createSurvey,
+  feedbackRecipients,
   deleteSurvey,
   surveyResults,
   updateSurvey,
@@ -26,6 +27,10 @@ export async function GET(request: Request) {
     }
     requireAdmin(request);
     const url = new URL(request.url);
+    const recipientsSchool = url.searchParams.get("recipients");
+    if (recipientsSchool) {
+      return json({ recipients: await feedbackRecipients(recipientsSchool) });
+    }
     const results = url.searchParams.get("results");
     if (results) {
       if (!ID.test(results)) throw new Forbidden(400, "That feedback request id is not valid.");

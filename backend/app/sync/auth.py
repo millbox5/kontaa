@@ -22,6 +22,7 @@ from app.sync import engine
 SESSION_TTL = timedelta(days=30)
 TOUCH_SECONDS = 60
 LIVE_MINUTES = 30
+PRESENCE_SECONDS = 45
 ENDED_PREFIX = "SESSION_ENDED: "
 
 

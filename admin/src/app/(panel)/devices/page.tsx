@@ -1,4 +1,5 @@
 import { PlatformIcon, platformLabel, platformOf } from "@/components/platform-icon";
+import { DeviceArtwork } from "@/components/device-artwork";
 import { RecordActions } from "@/components/records/record-actions";
 import { Cell, Empty, Panel, Row, Table } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
@@ -62,11 +63,16 @@ export default async function DevicesPage() {
               return (
                 <Row key={row.id}>
                   <Cell>
-                    <span className="block text-[15px]">
-                      {text(row, "device_label") || (isRemoved(row) ? "removed" : "unnamed")}
-                    </span>
-                    <span className="block font-mono text-[13px] text-ink-faint">
-                      {text(row, "install_id")}
+                    <span className="flex items-center gap-3">
+                      <DeviceArtwork platform={platform} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[15px]">
+                          {text(row, "device_label") || (isRemoved(row) ? "removed" : "unnamed")}
+                        </span>
+                        <span className="block truncate font-mono text-[13px] text-ink-faint">
+                          {text(row, "install_id")}
+                        </span>
+                      </span>
                     </span>
                   </Cell>
                   <Cell>

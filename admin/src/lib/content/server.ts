@@ -136,6 +136,7 @@ export interface Survey {
   translations: Record<string, SurveyText>;
   defaultLanguage: string;
   schoolCode: string;
+  targetUserId: string;
   allowComment: boolean;
   active: boolean;
   /** Bumped by "Ask again": each round pops up once per person. */
@@ -152,8 +153,23 @@ export interface Survey {
 
 export type SurveyInput = Pick<
   Survey,
-  "kind" | "translations" | "defaultLanguage" | "schoolCode" | "allowComment" | "active" | "startsAt" | "endsAt"
+  | "kind"
+  | "translations"
+  | "defaultLanguage"
+  | "schoolCode"
+  | "targetUserId"
+  | "allowComment"
+  | "active"
+  | "startsAt"
+  | "endsAt"
 >;
+
+export interface FeedbackRecipient {
+  id: string;
+  name: string;
+  email: string;
+  active: boolean;
+}
 
 export interface SurveyAnswer {
   id: string;
@@ -177,6 +193,14 @@ export interface SurveyResults {
 
 export async function surveys(): Promise<Survey[]> {
   return (await contentOverview()).surveys ?? [];
+}
+
+export async function feedbackRecipients(school: string): Promise<FeedbackRecipient[]> {
+  const query = `?school=${encodeURIComponent(school)}`;
+  const result = await call<{ recipients: FeedbackRecipient[] }>(
+    `/api/v1/admin/content/feedback-recipients${query}`,
+  );
+  return result.recipients;
 }
 
 export async function createSurvey(body: SurveyInput, actor: string): Promise<Survey> {

@@ -162,6 +162,9 @@ function Invoke-KontaaRollout {
 
     # -------------------------------------------------------------- 7. launch
     Show-Phase 7 'Finishing'
+    if ($script:InstallDir -and (Test-Bundle $script:InstallDir)) {
+      Add-Shortcuts $script:InstallDir
+    }
     Start-App
     $status = 'succeeded'; if ($script:Warnings -gt 0) { $status = 'warning' }
     $final = $script:NewVersion; if (-not $final) { $final = 'not installed' }
@@ -730,7 +733,6 @@ function Install-Update($upd) {
     $script:InstallDir = $target
     $script:NewVersion = Read-AppVersion $target
     if (-not $script:NewVersion) { $script:NewVersion = $upd['latest'] }
-    if ($fresh) { Add-Shortcuts $target }
     Write-Ok "Kontaa $($script:NewVersion) installed in $target."
     if (Test-Path $previous) { Write-Info "The previous version is kept in $previous." }
     Send-Report 'ok' 'update' "Installed $($script:NewVersion) in $target" 90 @{
@@ -742,24 +744,40 @@ function Install-Update($upd) {
 }
 
 function Add-Shortcuts($dir) {
-  try {
-    $shell = New-Object -ComObject WScript.Shell
-    if ($script:IsAdmin) {
-      $places = @("$env:PUBLIC\Desktop", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs")
-    } else {
-      $places = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))
-    }
-    foreach ($place in $places) {
-      if (-not $place -or -not (Test-Path $place)) { continue }
+  $failures = 0
+  try { $shell = New-Object -ComObject WScript.Shell }
+  catch {
+    Write-Warn "Kontaa shortcuts could not be created: $($_.Exception.Message)"
+    $script:Warnings++
+    Send-Report 'warn' 'launcher' 'Could not create Kontaa shortcuts' 95
+    return
+  }
+  if ($script:IsAdmin) {
+    $places = @("$env:PUBLIC\Desktop", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs")
+  } else {
+    $places = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))
+  }
+  foreach ($place in $places) {
+    if (-not $place) { $failures++; continue }
+    try {
+      if (-not (Test-Path $place)) {
+        [void](New-Item -ItemType Directory -Path $place -Force)
+      }
       $lnk = $shell.CreateShortcut((Join-Path $place 'Kontaa.lnk'))
       $lnk.TargetPath = Join-Path $dir 'rssms.exe'
       $lnk.WorkingDirectory = $dir
       $lnk.Description = 'Kontaa - school stock management'
+      $lnk.IconLocation = Join-Path $dir 'rssms.exe'
       $lnk.Save()
-    }
+    } catch { $failures++ }
+  }
+  if ($failures -gt 0) {
+    Write-Warn 'Some Kontaa shortcuts could not be created; check folder permissions.'
+    $script:Warnings++
+    Send-Report 'warn' 'launcher' 'Some Kontaa shortcuts could not be created' 95
+  } else {
     Write-Ok 'Added Kontaa shortcuts to the desktop and Start menu.'
-  } catch {
-    Write-Warn "Shortcuts could not be created: $($_.Exception.Message)"
+    Send-Report 'ok' 'launcher' 'Kontaa desktop and Start menu shortcuts are ready' 95
   }
 }
 

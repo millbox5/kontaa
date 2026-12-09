@@ -159,6 +159,9 @@ main() {
 
   # -------------------------------------------------------------- 7. launch
   phase 7 "Finishing"
+  if [ -n "${INSTALL_DIR:-}" ] && is_bundle "$INSTALL_DIR"; then
+    add_launcher "$INSTALL_DIR"
+  fi
   relaunch_app
   local status="succeeded"
   [ "$WARNINGS" -gt 0 ] && status="warning"
@@ -624,7 +627,6 @@ install_update() {
   rm -rf "$work"
   INSTALL_DIR="$target"
   NEW_VERSION="$(read_version "$target")"
-  [ "$fresh" = 1 ] && add_launcher "$target"
   ok "Kontaa ${NEW_VERSION:-$UPD_LATEST} installed in $target."
   info "The previous version is kept in $previous."
   report ok update "Installed ${NEW_VERSION:-$UPD_LATEST} in $target" 90 \
@@ -632,24 +634,68 @@ install_update() {
 }
 
 add_launcher() {
-  local dir apps icon
+  local dir apps icon failed=0 h desktop shortcut
+  dir="$1"
   if [ "$IS_ROOT" = 1 ]; then apps=/usr/share/applications; else apps="$HOME/.local/share/applications"; fi
-  mkdir -p "$apps" 2>/dev/null || return
-  icon="$1/data/flutter_assets/assets/images/app_icon.png"
-  cat >"$apps/kontaa.desktop" <<EOF
+  icon="$dir/data/flutter_assets/assets/images/app_icon.png"
+  if ! mkdir -p "$apps" 2>/dev/null || ! write_launcher "$apps/kontaa.desktop" "$dir" "$icon"; then
+    failed=1
+  else
+    update-desktop-database "$apps" >/dev/null 2>&1 || true
+  fi
+
+  if [ "$IS_ROOT" = 1 ]; then
+    for h in "${HOMES[@]}"; do
+      [ -d "$h" ] || continue
+      desktop="$h/Desktop"
+      if [ ! -d "$desktop" ]; then
+        if ! mkdir -p "$desktop" 2>/dev/null; then
+          failed=1
+          continue
+        fi
+        chown --reference="$h" "$desktop" 2>/dev/null || failed=1
+      fi
+      shortcut="$desktop/Kontaa.desktop"
+      if ! write_launcher "$shortcut" "$dir" "$icon"; then
+        failed=1
+      else
+        chown --reference="$h" "$shortcut" 2>/dev/null || failed=1
+      fi
+    done
+  else
+    desktop="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+    [ -n "$desktop" ] || desktop="$HOME/Desktop"
+    if ! mkdir -p "$desktop" 2>/dev/null || ! write_launcher "$desktop/Kontaa.desktop" "$dir" "$icon"; then
+      failed=1
+    fi
+  fi
+
+  if [ "$failed" = 1 ]; then
+    warn "Kontaa shortcuts could not be created everywhere; check desktop folder permissions."
+    WARNINGS=$((WARNINGS + 1))
+    report warn launcher "Some Kontaa shortcuts could not be created" 95
+  else
+    ok "Added Kontaa shortcuts to the desktop and applications menu."
+    report ok launcher "Kontaa desktop and applications-menu shortcuts are ready" 95
+  fi
+}
+
+write_launcher() {
+  local file="$1" dir="$2" icon="$3"
+  cat >"$file" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Kontaa
 GenericName=School Stock Manager
 Comment=Rwandan Schools Stock Management System
-Exec="$1/rssms"
+Exec="$dir/rssms"
 Icon=$icon
 Terminal=false
 Categories=Office;Finance;
 StartupWMClass=com.kontaa.app
 EOF
-  update-desktop-database "$apps" >/dev/null 2>&1 || true
-  ok "Added Kontaa to the applications menu."
+  chmod 0755 "$file" 2>/dev/null || return 1
+  [ -s "$file" ]
 }
 
 relaunch_app() {

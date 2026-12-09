@@ -1,3 +1,5 @@
+import Image from "next/image";
+
 import { PlayCredentialsForm } from "@/components/play/credentials-form";
 import { PlayPublishForm } from "@/components/play/play-form";
 import { Cell, Empty, Notice, Panel, Pill, Row, Table } from "@/components/ui";
@@ -67,6 +69,7 @@ export default async function PlayPage({
 
   return (
     <div className="space-y-6">
+<<<<<<< HEAD
       <header>
         <h1 className="text-[28px] font-bold leading-tight text-ink">Play Store</h1>
         <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
@@ -75,6 +78,34 @@ export default async function PlayPage({
           the same CI workflow a version tag runs; the signed AAB and Play publishing
           credentials stay in GitHub Actions.
         </p>
+=======
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="text-[28px] font-bold leading-tight text-ink">Play Store</h1>
+          <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
+            Publish the Android app to Google Play with this listing, its release notes and
+            screenshots generated from the app. The panel asks the licensing server to start
+            the same CI workflow a version tag runs; the signed AAB and the Play key stay in
+            GitHub Actions.
+          </p>
+        </div>
+        <a
+          href="https://play.google.com/store/apps/details?id=com.kontaa.app"
+          target="_blank"
+          rel="noreferrer"
+          aria-label="View Kontaa on Google Play"
+          className="inline-flex shrink-0 rounded-[10px] outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          <Image
+            src="/brand/google-play-badge-en.png"
+            alt="Get it on Google Play"
+            width={646}
+            height={250}
+            className="h-auto w-[170px]"
+            priority
+          />
+        </a>
+>>>>>>> 2d2d1c8f67f1469a6c89570470f08b1bb18d0c32
       </header>
 
       {!serverConfigured ? (

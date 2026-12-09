@@ -218,6 +218,7 @@ class FeedbackRepository {
     : _rootOverride = root;
 
   static const String answerPath = '/api/v1/app/feedback';
+  static const String requestsPath = '/api/v1/app/feedback';
 
   /// "Not now" puts the popup off for this long.
   static const Duration snoozeFor = Duration(days: 1);
@@ -277,5 +278,20 @@ class FeedbackRepository {
       AppLogger.debug('Feedback answer not sent yet: $error');
       return false;
     }
+  }
+
+  /// Fetches live feedback prompts without refreshing unrelated app content.
+  Future<List<AppSurvey>> liveRequests({String schoolCode = ''}) async {
+    final response = await client.getJson(
+      requestsPath,
+      query: {if (schoolCode.isNotEmpty) 'school': schoolCode},
+    );
+    final raw = response['surveys'];
+    if (raw is! List) {
+      throw const FormatException('Feedback response has no surveys list.');
+    }
+    return [
+      for (final item in raw) ?AppSurvey.fromJson(item),
+    ];
   }
 }

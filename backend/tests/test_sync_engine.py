@@ -204,6 +204,11 @@ def test_seat_session_start_and_revoke(client):
     r = client.get("/api/v1/sync/pull", params={"installId": "inst-seat"}, headers=seat_headers)
     assert r.status_code == 200
 
+    r = client.post("/api/v1/session/presence", headers=seat_headers)
+    assert r.status_code == 200
+    sessions = client.get("/api/v1/sessions", headers=headers).json()["sessions"]
+    assert next(row for row in sessions if row["id"] == session_id)["active"] is True
+
     # Revoke it (admin has users.sessions); sync with that seat is then refused.
     r = client.post(f"/api/v1/sessions/{session_id}/revoke", headers=headers)
     assert r.status_code == 200

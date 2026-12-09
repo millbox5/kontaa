@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from app import feedback
 from app.settings import settings
 
 ADMIN = {"X-Admin-Token": "feedback-test-token", "X-Admin-Actor": "ops@kontaa.test"}
@@ -107,6 +108,34 @@ def test_targeting_pause_and_ask_again(client):
 
     assert client.delete(f"/api/v1/admin/content/surveys/{survey['id']}", headers=ADMIN).json() == {"deleted": True}
     assert answer(client, survey["id"], value=3).status_code == 404
+
+
+def test_individual_feedback_only_reaches_and_accepts_the_selected_user(client):
+    survey = feedback.create_survey(
+        {
+            "kind": "rating",
+            "translations": {"en": {"title": "How is Kontaa?"}},
+            "schoolCode": "GSK",
+            "targetUserId": "u1",
+        }
+    )
+    assert survey["targetUserId"] == "u1"
+    assert feedback.live_surveys("GSK", "u2") == []
+    assert [item["id"] for item in feedback.live_surveys("GSK", "u1")] == [survey["id"]]
+
+    payload = {"installId": "inst-1", "value": 4, "schoolCode": "GSK"}
+    with pytest.raises(feedback.ContentError, match="sent to someone else"):
+        feedback.record_answer(survey["id"], payload, {"userId": "u2"})
+    assert feedback.record_answer(survey["id"], payload, {"userId": "u1"}) == {
+        "ok": True,
+        "round": 1,
+    }
+
+
+def test_individual_feedback_requires_a_school(client):
+    response = ask(client, targetUserId="u1")
+    assert response.status_code == 400
+    assert "school is required" in response.json()["detail"]
 
 
 def test_admin_routes_need_the_token(client):

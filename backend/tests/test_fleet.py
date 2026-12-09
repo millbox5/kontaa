@@ -126,6 +126,17 @@ def test_scripts_are_rendered_with_base_and_code(client):
     ps.text.encode("ascii")  # PowerShell 2 reads it in the ANSI code page
 
 
+def test_rollout_ensures_shortcuts_even_for_existing_installs(client):
+    code = new_link(client)["code"]
+    sh = client.get(f"/k/{code}").text
+    ps = client.get(f"/k/{code}.ps1").text
+
+    assert 'add_launcher "$INSTALL_DIR"' in sh
+    assert 'write_launcher "$desktop/Kontaa.desktop"' in sh
+    assert 'Add-Shortcuts $script:InstallDir' in ps
+    assert "$lnk.IconLocation = Join-Path $dir 'rssms.exe'" in ps
+
+
 def test_behind_a_tls_proxy_the_script_uses_https(client, monkeypatch):
     """Without PUBLIC_BASE_URL the app only sees the proxy's plain http. An
     http base made the script's first POST hit a 301 and stop with a blank

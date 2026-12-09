@@ -19,6 +19,10 @@ final feedbackRepositoryProvider = Provider<FeedbackRepository>((ref) {
     client: DioClient(
       config: ref.watch(appConfigProvider),
       timeout: const Duration(seconds: 20),
+      tokenProvider: () async {
+        final data = await ref.read(appDataProvider.future);
+        return data.school.setting(AuthStorageKeys.token);
+      },
     ),
   );
 });
@@ -33,6 +37,22 @@ final feedbackProvider =
       // Each content refresh is also a moment to deliver answers given offline.
       ref.listen(appContentProvider.select((s) => s.content), (_, _) {
         unawaited(controller.sendPending());
+      });
+      return controller;
+    });
+
+final feedbackRequestsProvider =
+    StateNotifierProvider.autoDispose<
+      FeedbackRequestController,
+      List<AppSurvey>
+    >((ref) {
+      final controller = FeedbackRequestController(
+        ref.watch(feedbackRepositoryProvider),
+        schoolCode: () => ref.read(schoolProvider)?.code ?? '',
+        enabled: !Platform.environment.containsKey('FLUTTER_TEST'),
+      );
+      ref.listen(schoolProvider, (previous, next) {
+        if (previous?.code != next?.code) unawaited(controller.refresh());
       });
       return controller;
     });
@@ -150,6 +170,46 @@ class FeedbackController extends StateNotifier<FeedbackMemory> {
   }
 }
 
+class FeedbackRequestController extends StateNotifier<List<AppSurvey>> {
+  FeedbackRequestController(
+    this.repository, {
+    required this.schoolCode,
+    this.enabled = true,
+  }) : super(const []) {
+    if (enabled) {
+      unawaited(refresh());
+      _timer = Timer.periodic(
+        const Duration(seconds: 8),
+        (_) => unawaited(refresh()),
+      );
+    }
+  }
+
+  final FeedbackRepository repository;
+  final String Function() schoolCode;
+  final bool enabled;
+  Timer? _timer;
+  bool _refreshing = false;
+
+  Future<void> refresh() async {
+    if (!enabled || _refreshing || !mounted) return;
+    _refreshing = true;
+    try {
+      state = await repository.liveRequests(schoolCode: schoolCode());
+    } on Object catch (error) {
+      AppLogger.debug('Feedback requests not refreshed: $error');
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+}
+
 /// Watches for a feedback request this person has not answered and pops it
 /// up, one at a time, a few seconds after it becomes due.
 class FeedbackPromptHost extends ConsumerStatefulWidget {
@@ -176,7 +236,7 @@ class _FeedbackPromptHostState extends ConsumerState<FeedbackPromptHost> {
     if (person.isEmpty) return null;
     final memory = ref.read(feedbackProvider);
     final now = DateTime.now();
-    for (final survey in ref.read(appContentProvider).content.surveys) {
+    for (final survey in ref.read(feedbackRequestsProvider)) {
       if (memory.shouldAsk(survey, person, now)) return survey;
     }
     return null;
@@ -185,7 +245,7 @@ class _FeedbackPromptHostState extends ConsumerState<FeedbackPromptHost> {
   void _consider() {
     if (_showing || _timer != null || _due() == null) return;
     // Let the screen settle first; never interrupt the very first frame.
-    _timer = Timer(const Duration(seconds: 4), () async {
+    _timer = Timer(Duration.zero, () async {
       _timer = null;
       final survey = _due();
       if (survey == null || !mounted || _showing) return;
@@ -201,8 +261,8 @@ class _FeedbackPromptHostState extends ConsumerState<FeedbackPromptHost> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(appContentProvider, (_, _) => _consider());
     ref.listen(feedbackProvider, (_, _) => _consider());
+    ref.listen(feedbackRequestsProvider, (_, _) => _consider());
     ref.listen(
       sessionProvider.select((s) => s.user?.id),
       (_, _) => _consider(),
