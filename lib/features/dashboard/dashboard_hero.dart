@@ -168,7 +168,7 @@ class DashboardIllustrationSlot extends ConsumerWidget {
 
   static Widget _fallback(double height) => Image.asset(
     Illustrations.dashboardBanner,
-    height: height+100,
+    height: height + 100,
     fit: BoxFit.cover,
   );
 

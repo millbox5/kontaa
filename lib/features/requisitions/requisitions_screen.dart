@@ -245,8 +245,7 @@ class RequisitionsScreen extends ConsumerWidget {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) =>
-          _RequestSheet(items: items, categoryNames: categoryNames),
+      builder: (_) => _RequestSheet(items: items, categoryNames: categoryNames),
     );
     if (draft == null || !context.mounted) return;
 
@@ -1571,7 +1570,8 @@ class _ItemPickerSheetState extends State<_ItemPickerSheet> {
     super.dispose();
   }
 
-  String _categoryName(Item item) => widget.categoryNames[item.categoryId] ?? '';
+  String _categoryName(Item item) =>
+      widget.categoryNames[item.categoryId] ?? '';
 
   List<String> get _categories {
     final names = <String>{
