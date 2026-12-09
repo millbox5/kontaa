@@ -89,7 +89,7 @@ function Invoke-KontaaRollout {
     } catch {
       Stop-Run "Kontaa could not be reached at $($script:Base). Check the internet connection. ($($_.Exception.Message))"
     }
-    if ($reply['ok'] -ne '1') { Stop-Run $reply['error'] }
+    if ($reply['ok'] -ne '1') { Stop-Run (Get-ReplyError $reply) }
     $script:RunId = $reply['run']
     $script:RunToken = $reply['token']
     if ($reply['sync'] -ne '1') { $doSync = $false }
@@ -274,7 +274,20 @@ function ConvertFrom-Kv([string]$text) {
     $i = $l.IndexOf('=')
     if ($i -gt 0) { $map[$l.Substring(0, $i)] = $l.Substring($i + 1) }
   }
+  $map['__raw'] = $text
   return $map
+}
+
+# The server's error line, or what it actually sent when it is not ours (a
+# proxy page, a redirect turned into a GET), so a failure is never blank.
+function Get-ReplyError($reply) {
+  if ($reply -ne $null -and $reply['error']) { return $reply['error'] }
+  $raw = ''
+  if ($reply -ne $null -and $reply['__raw']) { $raw = $reply['__raw'] }
+  $first = ($raw -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+  if (-not $first) { $first = 'empty reply' }
+  if ($first.Length -gt 160) { $first = $first.Substring(0, 160) }
+  return "The Kontaa server gave an unexpected answer ($first). Try again in a minute; if it keeps happening, send this to Kontaa support."
 }
 
 function Read-Response($request) {

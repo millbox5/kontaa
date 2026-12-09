@@ -147,8 +147,8 @@ The admin panel's **App content** page publishes two things the app shows:
   the closest match to its own language, then the default), an optional link,
   one school or all, an optional start and end, and whether it can be closed.
 
-Apps read `GET /api/v1/app/content?school=<code>` at start and every five
-minutes. Admin routes are under `/api/v1/admin/content` (`app/api/app_content.py`).
+Apps read `GET /api/v1/app/content?school=<code>` at start and every
+minute. Admin routes are under `/api/v1/admin/content` (`app/api/app_content.py`).
 Storage is a SQLite file and the image in `CONTENT_DIR` (`/data/content` in
 Docker).
 

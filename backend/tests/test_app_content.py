@@ -38,7 +38,7 @@ def announce(client, **body):
 
 def test_nothing_published_yet(client):
     body = client.get("/api/v1/app/content").json()
-    assert body == {"illustration": None, "announcements": [], "refreshSeconds": 300}
+    assert body == {"illustration": None, "announcements": [], "refreshSeconds": 60}
     assert client.get("/api/v1/app/illustration").status_code == 404
 
 

@@ -194,7 +194,7 @@ function IllustrationPanel({
         }
         clearChoice();
       },
-      "Published. Apps show the new illustration within five minutes.",
+      "Published. Apps show the new illustration within a minute.",
     );
   }
 
@@ -533,8 +533,8 @@ function AnnouncementsPanel({
       endsAt,
     };
     const ok = editing
-      ? await run("save", () => api("/api/content", { body: { action: "update", id: editing.id, announcement: body } }), "Saved. Apps update within five minutes.")
-      : await run("save", () => api("/api/content", { body: { action: "create", announcement: body } }), startsAt && new Date(startsAt) > new Date() ? "Scheduled." : "Pushed. Apps show it within five minutes.");
+      ? await run("save", () => api("/api/content", { body: { action: "update", id: editing.id, announcement: body } }), "Saved. Apps update within a minute.")
+      : await run("save", () => api("/api/content", { body: { action: "create", announcement: body } }), startsAt && new Date(startsAt) > new Date() ? "Scheduled." : "Pushed. Apps show it within a minute.");
     if (ok) reset();
   }
 
@@ -734,7 +734,7 @@ function AnnouncementsPanel({
                     run(
                       `toggle-${item.id}`,
                       () => api("/api/content", { body: { action: "update", id: item.id, announcement: { active: !item.active } } }),
-                      item.active ? "Paused. Apps hide it within five minutes." : "Resumed.",
+                      item.active ? "Paused. Apps hide it within a minute." : "Resumed.",
                     )
                   }
                   onDelete={() => {

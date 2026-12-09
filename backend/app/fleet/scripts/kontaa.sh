@@ -87,7 +87,7 @@ main() {
     "app_version=$APP_VERSION" "script_version=$SCRIPT_VERSION")" \
     || die "Kontaa could not be reached at $KONTAA_BASE. Check the internet connection."
   if [ "$(kv "$reply" ok)" != "1" ]; then
-    die "$(kv "$reply" error)"
+    die "$(reply_error "$reply")"
   fi
   RUN_ID="$(kv "$reply" run)"; RUN_TOKEN="$(kv "$reply" token)"
   LINK_SYNC="$(kv "$reply" sync)"; LINK_UPDATE="$(kv "$reply" update)"
@@ -272,6 +272,16 @@ need() { command -v "$1" >/dev/null 2>&1; }
 # kv "<reply>" key  ->  value of key=value in a server reply
 kv() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
 
+# The server's error line, or what it actually sent when it is not ours (a
+# proxy page, an empty redirect), so a failure is never a bare cross.
+reply_error() {
+  local e; e="$(kv "$1" error)"
+  if [ -n "$e" ]; then printf '%s' "$e"; return; fi
+  local first; first="$(printf '%s' "$1" | tr -d '\r' | grep -m1 -v '^[[:space:]]*$' | cut -c1-160)"
+  printf 'The Kontaa server gave an unexpected answer (%s). Try again in a minute; if it keeps happening, send this to Kontaa support.' \
+    "${first:-empty reply}"
+}
+
 http_post() { # url field=value...
   local url=$1; shift
   if need curl; then
@@ -279,7 +289,8 @@ http_post() { # url field=value...
     for f in "$@"; do args+=(--data-urlencode "$f"); done
     local auth=()
     [ -n "${RUN_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $RUN_TOKEN")
-    curl -sS --max-time 30 --retry 2 "${auth[@]}" "${args[@]}" "$url" </dev/null
+    curl -sS -L --post301 --post302 --post303 --max-time 30 --retry 2 \
+      "${auth[@]}" "${args[@]}" "$url" </dev/null
   else
     local body="" f k v
     for f in "$@"; do

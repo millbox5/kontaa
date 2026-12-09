@@ -53,7 +53,7 @@ def app_content(school: str = Query(default="", max_length=64)) -> dict[str, Any
         "illustration": illustration,
         "announcements": content.live_announcements(school),
         # The app polls; this tells it how often, so it can change server-side.
-        "refreshSeconds": 300,
+        "refreshSeconds": 60,
     }
 
 

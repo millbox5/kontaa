@@ -26,7 +26,7 @@ export default async function ContentPage() {
       <PageHeader
         eyebrow="Infrastructure"
         title="App content"
-        description="The illustration on the app's dashboard and the announcement bar at the top of every screen. Write an announcement in as many languages as you like; each computer shows the one that matches its language. Apps pick up changes within five minutes."
+        description="The illustration on the app's dashboard and the announcement bar at the top of every screen. Write an announcement in as many languages as you like; each computer shows the one that matches its language. Apps pick up changes within a minute."
       />
       {!enabled ? (
         <Notice tone="error">Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to manage app content.</Notice>

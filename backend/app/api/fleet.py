@@ -37,6 +37,7 @@ from pydantic import BaseModel
 from app.api.licence import _admin
 from app.fleet import snapshot as snap
 from app.fleet import store
+from app.payments.config import request_base
 from app.settings import settings
 from app.updates import is_newer, latest_for
 
@@ -60,7 +61,9 @@ _INSTALLABLE = {"windows": ("zip",), "linux": ("tar.gz",)}
 def public_base(request: Request) -> str:
     """The address machines reach this server on, safe to paste into a script."""
     configured = (settings.public_base_url or "").strip().rstrip("/")
-    base = configured or str(request.base_url).rstrip("/")
+    # Behind the platform's TLS proxy the app itself sees plain http; baking
+    # that into the script made its first POST hit a 301 and die silently.
+    base = configured or request_base(request) or str(request.base_url).rstrip("/")
     if not _SAFE_BASE.match(base):
         raise HTTPException(status_code=500, detail="PUBLIC_BASE_URL is not a plain http(s) address.")
     return base

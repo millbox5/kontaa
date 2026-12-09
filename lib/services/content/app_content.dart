@@ -157,7 +157,7 @@ class AppContent {
   const AppContent({
     this.illustration,
     this.announcements = const [],
-    this.refreshSeconds = 300,
+    this.refreshSeconds = 60,
   });
 
   final DashboardIllustration? illustration;
@@ -178,7 +178,7 @@ class AppContent {
       for (final raw in (json['announcements'] as List? ?? const []))
         ?AppAnnouncement.fromJson(raw),
     ],
-    refreshSeconds: ((json['refreshSeconds'] as num?)?.toInt() ?? 300).clamp(
+    refreshSeconds: ((json['refreshSeconds'] as num?)?.toInt() ?? 60).clamp(
       60,
       3600,
     ),

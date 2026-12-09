@@ -126,6 +126,19 @@ def test_scripts_are_rendered_with_base_and_code(client):
     ps.text.encode("ascii")  # PowerShell 2 reads it in the ANSI code page
 
 
+def test_behind_a_tls_proxy_the_script_uses_https(client, monkeypatch):
+    """Without PUBLIC_BASE_URL the app only sees the proxy's plain http. An
+    http base made the script's first POST hit a 301 and stop with a blank
+    error, so the forwarded scheme must win."""
+    monkeypatch.setattr(settings, "public_base_url", "")
+    proxied = {"x-forwarded-proto": "https", "x-forwarded-host": "api.kontaa.example"}
+    r = client.post("/api/v1/admin/fleet/links", json={}, headers={**ADMIN, **proxied})
+    link = r.json()
+    assert link["commands"]["linux"].startswith("curl -fsSL https://api.kontaa.example/k/")
+    sh = client.get(f"/k/{link['code']}", headers=proxied)
+    assert 'KONTAA_BASE="https://api.kontaa.example"' in sh.text
+
+
 def test_unknown_code_serves_a_readable_error(client):
     sh = client.get("/k/nosuchcode")
     assert "not valid" in sh.text and "exit 1" in sh.text
