@@ -39,9 +39,7 @@ class _Server implements HttpClientAdapter {
         status == 200
             ? options.path == '/api/v1/app/feedback'
                   ? {
-                      'surveys': [
-                        _survey(),
-                      ],
+                      'surveys': [_survey()],
                     }
                   : {'ok': true}
             : {'detail': 'closed'},
@@ -169,12 +167,15 @@ void main() {
       expect((server.bodies.single as Map)['value'], 4);
     });
 
-    test('fetches feedback prompts independently for the selected school', () async {
-      final prompts = await repository.liveRequests(schoolCode: 'GSK');
-      expect(prompts.single.id, 's1');
-      expect(server.requests.single.path, '/api/v1/app/feedback');
-      expect(server.requests.single.queryParameters['school'], 'GSK');
-    });
+    test(
+      'fetches feedback prompts independently for the selected school',
+      () async {
+        final prompts = await repository.liveRequests(schoolCode: 'GSK');
+        expect(prompts.single.id, 's1');
+        expect(server.requests.single.path, '/api/v1/app/feedback');
+        expect(server.requests.single.queryParameters['school'], 'GSK');
+      },
+    );
 
     test('offline keeps it for later; a closed request drops it', () async {
       server.offline = true;

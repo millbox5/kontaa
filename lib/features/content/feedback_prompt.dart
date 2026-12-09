@@ -42,19 +42,20 @@ final feedbackProvider =
     });
 
 final feedbackRequestsProvider =
-    StateNotifierProvider.autoDispose<FeedbackRequestController, List<AppSurvey>>(
-      (ref) {
-        final controller = FeedbackRequestController(
-          ref.watch(feedbackRepositoryProvider),
-          schoolCode: () => ref.read(schoolProvider)?.code ?? '',
-          enabled: !Platform.environment.containsKey('FLUTTER_TEST'),
-        );
-        ref.listen(schoolProvider, (previous, next) {
-          if (previous?.code != next?.code) unawaited(controller.refresh());
-        });
-        return controller;
-      },
-    );
+    StateNotifierProvider.autoDispose<
+      FeedbackRequestController,
+      List<AppSurvey>
+    >((ref) {
+      final controller = FeedbackRequestController(
+        ref.watch(feedbackRepositoryProvider),
+        schoolCode: () => ref.read(schoolProvider)?.code ?? '',
+        enabled: !Platform.environment.containsKey('FLUTTER_TEST'),
+      );
+      ref.listen(schoolProvider, (previous, next) {
+        if (previous?.code != next?.code) unawaited(controller.refresh());
+      });
+      return controller;
+    });
 
 /// Who is answering, as the key for "already answered" on this computer.
 String feedbackPerson(WidgetRef ref) {

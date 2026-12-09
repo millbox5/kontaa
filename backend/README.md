@@ -155,6 +155,9 @@ Apps read `GET /api/v1/app/content?school=<code>` at start and every
 minute. Feedback prompts are checked separately at
 `GET /api/v1/app/feedback?school=<code>` every 8 seconds, so a new prompt
 appears promptly without polling illustrations and announcements that often.
+The feedback screen can target an individual active account; the app sends a
+foreground presence heartbeat every 20 seconds, and the admin panel marks that
+person active for 45 seconds after the last heartbeat.
 Admin routes are under `/api/v1/admin/content` (`app/api/app_content.py`).
 Storage is a SQLite file and the image in `CONTENT_DIR` (`/data/content` in
 Docker).

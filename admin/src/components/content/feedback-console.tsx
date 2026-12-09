@@ -135,9 +135,11 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [viewing, setViewing] = useState<string | null>(null);
-  const [recipients, setRecipients] = useState<FeedbackRecipient[]>([]);
-  const [recipientsBusy, setRecipientsBusy] = useState(false);
-  const [recipientsError, setRecipientsError] = useState("");
+  const [recipientResult, setRecipientResult] = useState<{
+    school: string;
+    recipients?: FeedbackRecipient[];
+    error?: string;
+  } | null>(null);
 
   const refresh = useCallback(async () => {
     const overview = await api<AppContentOverview>("/api/content");
@@ -147,27 +149,27 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
   useEffect(() => {
     const school = draft.schoolCode.trim();
     let cancelled = false;
-    setRecipients([]);
-    setRecipientsError("");
-    if (!school) {
-      setRecipientsBusy(false);
-      return;
-    }
-    setRecipientsBusy(true);
-    api<{ recipients: FeedbackRecipient[] }>(`/api/content?recipients=${encodeURIComponent(school)}`)
-      .then(({ recipients: rows }) => {
-        if (!cancelled) setRecipients(rows);
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) setRecipientsError(message(cause));
-      })
-      .finally(() => {
-        if (!cancelled) setRecipientsBusy(false);
-      });
+    if (!school) return;
+    const timer = window.setTimeout(() => {
+      api<{ recipients: FeedbackRecipient[] }>(`/api/content?recipients=${encodeURIComponent(school)}`)
+        .then(({ recipients: rows }) => {
+          if (!cancelled) setRecipientResult({ school, recipients: rows });
+        })
+        .catch((cause: unknown) => {
+          if (!cancelled) setRecipientResult({ school, error: message(cause) });
+        });
+    }, 250);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [draft.schoolCode]);
+
+  const currentRecipientResult =
+    recipientResult?.school === draft.schoolCode.trim() ? recipientResult : null;
+  const recipients = currentRecipientResult?.recipients ?? [];
+  const recipientsBusy = !!draft.schoolCode.trim() && !currentRecipientResult;
+  const recipientsError = currentRecipientResult?.error ?? "";
 
   const ready = written(draft);
   const defaultLanguage = ready.includes(draft.defaultLanguage) ? draft.defaultLanguage : ready[0] ?? "en";

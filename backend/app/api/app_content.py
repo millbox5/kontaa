@@ -17,7 +17,9 @@ Admin (X-Admin-Token):
 
 Feedback requests (``app.feedback``):
 
+    GET    /api/v1/app/feedback?school=...          live prompts (bearer optional)
     POST   /api/v1/app/feedback/<id>                 an answer (bearer optional)
+    GET    /api/v1/admin/content/feedback-recipients?school=...
     POST   /api/v1/admin/content/surveys
     PUT    /api/v1/admin/content/surveys/<id>
     POST   /api/v1/admin/content/surveys/<id>/ask-again

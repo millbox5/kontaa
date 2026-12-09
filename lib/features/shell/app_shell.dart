@@ -54,7 +54,8 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
+class _AppShellState extends ConsumerState<AppShell>
+    with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   bool _booting = true;
@@ -178,7 +179,10 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   }
 
   Future<void> _presenceHeartbeat() async {
-    if (!_isForeground || _booting || _fatalError != null || _presenceInFlight) {
+    if (!_isForeground ||
+        _booting ||
+        _fatalError != null ||
+        _presenceInFlight) {
       return;
     }
     _presenceInFlight = true;
@@ -186,7 +190,10 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       final data = await ref.read(appDataProvider.future);
       final token = await data.school.setting(AuthStorageKeys.token);
       final sessionId = await data.school.setting(AuthStorageKeys.sessionId);
-      if (token == null || token.isEmpty || sessionId == null || sessionId.isEmpty) {
+      if (token == null ||
+          token.isEmpty ||
+          sessionId == null ||
+          sessionId.isEmpty) {
         return;
       }
       final client = DioClient(
