@@ -69,24 +69,14 @@ export default async function PlayPage({
 
   return (
     <div className="space-y-6">
-<<<<<<< HEAD
-      <header>
-        <h1 className="text-[28px] font-bold leading-tight text-ink">Play Store</h1>
-        <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
-          Publish the Android app to Google Play with this listing, its release notes and
-          screenshots generated from the app. The panel asks the licensing server to start
-          the same CI workflow a version tag runs; the signed AAB and Play publishing
-          credentials stay in GitHub Actions.
-        </p>
-=======
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-[28px] font-bold leading-tight text-ink">Play Store</h1>
           <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
             Publish the Android app to Google Play with this listing, its release notes and
             screenshots generated from the app. The panel asks the licensing server to start
-            the same CI workflow a version tag runs; the signed AAB and the Play key stay in
-            GitHub Actions.
+            the same CI workflow a version tag runs; the signed AAB and Play publishing
+            credentials stay in GitHub Actions.
           </p>
         </div>
         <a
@@ -105,7 +95,6 @@ export default async function PlayPage({
             priority
           />
         </a>
->>>>>>> 2d2d1c8f67f1469a6c89570470f08b1bb18d0c32
       </header>
 
       {!serverConfigured ? (
