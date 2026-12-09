@@ -86,6 +86,20 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
     """
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+        token        VARCHAR(64)  NOT NULL,
+        user_id      VARCHAR(64)  NOT NULL,
+        school_code  VARCHAR(64)  NULL,
+        install_id   VARCHAR(64)  NOT NULL DEFAULT '',
+        created_at   DATETIME(6)  NOT NULL,
+        expires_at   DATETIME(6)  NOT NULL,
+        last_used_at DATETIME(6)  NULL,
+        PRIMARY KEY (token),
+        KEY idx_auth_sessions_user (user_id),
+        KEY idx_auth_sessions_expiry (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
     CREATE TABLE IF NOT EXISTS licences (
         licence_id      VARCHAR(64)  NOT NULL,
         school_code     VARCHAR(64)  NOT NULL,
@@ -321,6 +335,14 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
     """
+    CREATE TABLE IF NOT EXISTS app_settings (
+        name        VARCHAR(191) NOT NULL,
+        value       TEXT         NULL,
+        updated_at  DATETIME(6)  NOT NULL,
+        PRIMARY KEY (name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
     CREATE OR REPLACE VIEW activations AS
     SELECT l.licence_id,
            l.school_code,
@@ -534,10 +556,17 @@ def _backfill_mirrors(conn: Any) -> None:
                     continue
                 data.setdefault("id", record_id)
                 cur.execute(
-                    "REPLACE INTO users (record_id, install_id, email, "
+                    "INSERT INTO users (record_id, install_id, email, "
                     "username, full_name, role, phone, department, is_active, "
                     "must_change_password, last_login_at, synced_at) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                    "ON DUPLICATE KEY UPDATE "
+                    "install_id=VALUES(install_id), email=VALUES(email), "
+                    "username=VALUES(username), full_name=VALUES(full_name), "
+                    "role=VALUES(role), phone=VALUES(phone), "
+                    "department=VALUES(department), is_active=VALUES(is_active), "
+                    "must_change_password=VALUES(must_change_password), "
+                    "last_login_at=VALUES(last_login_at), synced_at=VALUES(synced_at)",
                     (
                         record_id,
                         row["install_id"],
@@ -570,6 +599,31 @@ def _backfill_mirrors(conn: Any) -> None:
             log.info(
                 "Backfilled readable mirrors: %s users, %s schools", users, schools
             )
+
+
+def _ensure_auth_columns(conn: Any) -> None:
+    """Columns that back username/password sign-in and admin deactivation.
+
+    These live on the readable mirror tables and are *server-authoritative*:
+    the sync path (``upsert_user``/``_backfill_mirrors``) never writes them, so
+    a password or a deactivation cannot be undone by a client pushing an old
+    copy of the account.
+    """
+    additions = (
+        ("users", "password_hash", "VARCHAR(255) NULL"),
+        ("users", "password_salt", "VARCHAR(64) NULL"),
+        ("users", "deactivated_at", "DATETIME(6) NULL"),
+        ("schools", "deactivated_at", "DATETIME(6) NULL"),
+    )
+    with conn.cursor() as cur:
+        for table, name, definition in additions:
+            try:
+                cur.execute(
+                    f"ALTER TABLE `{table}` ADD COLUMN `{name}` {definition}"
+                )
+            except Exception as exc:  # duplicate column / permissions
+                if "Duplicate column" not in str(exc) and "1060" not in str(exc):
+                    raise
 
 
 def _ensure_licence_columns(conn: Any) -> None:
@@ -672,7 +726,11 @@ def ensure_schema() -> bool:
             _ensure_device_columns(conn)
             _ensure_payment_columns(conn)
             _ensure_school_columns(conn)
+            _ensure_auth_columns(conn)
             _backfill_mirrors(conn)
+            from app.sync import schema as sync_schema
+
+            sync_schema.ensure(conn)
         log.info(
             "MySQL ready: %s@%s:%s/%s",
             settings.mysql_user,
@@ -893,15 +951,32 @@ def upsert_user(
     record_id = str(data.get("id") or data.get("record_id") or "").strip()
     if not record_id:
         return
+    # INSERT ... ON DUPLICATE KEY UPDATE, never REPLACE: a REPLACE deletes the
+    # existing row first, which would wipe the server-authoritative auth
+    # columns (password_hash, password_salt, deactivated_at). Those are owned by
+    # the sign-in/admin path and must survive every sync push.
     with connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                REPLACE INTO users (
+                INSERT INTO users (
                     record_id, install_id, school_code, email, username,
                     full_name, role, phone, department, is_active,
                     must_change_password, last_login_at, synced_at
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    install_id           = VALUES(install_id),
+                    school_code          = VALUES(school_code),
+                    email                = VALUES(email),
+                    username             = VALUES(username),
+                    full_name            = VALUES(full_name),
+                    role                 = VALUES(role),
+                    phone                = VALUES(phone),
+                    department           = VALUES(department),
+                    is_active            = VALUES(is_active),
+                    must_change_password = VALUES(must_change_password),
+                    last_login_at        = VALUES(last_login_at),
+                    synced_at            = VALUES(synced_at)
                 """,
                 (
                     record_id,
@@ -1045,4 +1120,217 @@ def bind_licence_to_install(licence_id: str, install_id: str, machine_id: str) -
                 "UPDATE licences SET bound_install_id=%s, bound_machine_id=%s WHERE licence_id=%s",
                 (install_id, machine_id, licence_id),
             )
+
+
+# --------------------------------------------------------------------------- #
+# Cloud sign-in: accounts, passwords and deactivation
+# --------------------------------------------------------------------------- #
+
+_USER_AUTH_COLUMNS = (
+    "u.record_id, u.email, u.username, u.full_name, u.role, u.phone, "
+    "u.department, u.school_code, u.is_active, u.must_change_password, "
+    "u.password_hash, u.password_salt, u.deactivated_at, "
+    "s.deactivated_at AS school_deactivated_at, s.name AS school_name"
+)
+
+
+def find_user_for_auth(identity: str) -> dict[str, Any] | None:
+    """Resolve an account by email or username, with everything sign-in needs.
+
+    ``school_deactivated_at`` is joined in so a single read decides whether the
+    account is blocked (its own deactivation or its school's).
+    """
+    needle = identity.strip().lower()
+    if not needle:
+        return None
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {_USER_AUTH_COLUMNS} FROM users u "
+                "LEFT JOIN schools s ON s.code = u.school_code "
+                "WHERE LOWER(u.email) = %s OR LOWER(u.username) = %s LIMIT 1",
+                (needle, needle),
+            )
+            return cur.fetchone()
+
+
+def find_user_by_id(record_id: str) -> dict[str, Any] | None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {_USER_AUTH_COLUMNS} FROM users u "
+                "LEFT JOIN schools s ON s.code = u.school_code "
+                "WHERE u.record_id = %s LIMIT 1",
+                (record_id,),
+            )
+            return cur.fetchone()
+
+
+def account_exists(identity: str) -> tuple[bool, bool]:
+    """``(exists, needs_password)`` for an email or username."""
+    row = find_user_for_auth(identity)
+    if row is None:
+        return False, False
+    return True, not bool(row.get("password_hash"))
+
+
+def set_user_password(record_id: str, password_hash: str, salt: str) -> None:
+    """Store a (re)set password and clear the must-change flag."""
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET password_hash=%s, password_salt=%s, "
+                "must_change_password=0 WHERE record_id=%s",
+                (password_hash, salt, record_id),
+            )
+
+
+def touch_last_login(record_id: str) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET last_login_at=%s WHERE record_id=%s",
+                (_to_naive_utc(now_utc()), record_id),
+            )
+
+
+def set_school_deactivated(code: str, deactivated: bool) -> bool:
+    """Flip a school's server-side block. Returns False if the school is absent."""
+    stamp = _to_naive_utc(now_utc()) if deactivated else None
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE schools SET deactivated_at=%s WHERE code=%s",
+                (stamp, code.strip()),
+            )
+            return cur.rowcount > 0
+
+
+def set_user_deactivated(record_id: str, deactivated: bool) -> bool:
+    """Flip one account's server-side block. Returns False if it is absent."""
+    stamp = _to_naive_utc(now_utc()) if deactivated else None
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET deactivated_at=%s WHERE record_id=%s",
+                (stamp, record_id),
+            )
+            return cur.rowcount > 0
+
+
+def school_deactivated(code: str) -> bool:
+    """True when the school is switched off by an admin.
+
+    A missing/empty code or an unknown school is treated as *not* blocked so a
+    first-run or signed-up-but-not-yet-synced school is never locked out by a
+    lookup miss; the only thing that blocks is an explicit admin deactivation.
+    """
+    needle = (code or "").strip()
+    if not needle:
+        return False
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT deactivated_at FROM schools WHERE code=%s LIMIT 1",
+                (needle,),
+            )
+            row = cur.fetchone()
+    return bool(row and row.get("deactivated_at") is not None)
+
+
+def user_deactivated(record_id: str) -> bool:
+    """True when this account (or its school) is switched off by an admin."""
+    needle = (record_id or "").strip()
+    if not needle:
+        return False
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT u.deactivated_at, s.deactivated_at AS school_deactivated_at "
+                "FROM users u LEFT JOIN schools s ON s.code = u.school_code "
+                "WHERE u.record_id=%s LIMIT 1",
+                (needle,),
+            )
+            row = cur.fetchone()
+    if not row:
+        return False
+    return (
+        row.get("deactivated_at") is not None
+        or row.get("school_deactivated_at") is not None
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Session tokens (durable, so a restart does not sign everyone out)
+# --------------------------------------------------------------------------- #
+
+
+def create_auth_session(
+    token: str,
+    *,
+    user_id: str,
+    school_code: str | None,
+    install_id: str,
+    expires_at: datetime,
+) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO auth_sessions "
+                "(token, user_id, school_code, install_id, created_at, "
+                "expires_at, last_used_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (
+                    token,
+                    user_id,
+                    (school_code or "").strip() or None,
+                    install_id or "",
+                    _to_naive_utc(now_utc()),
+                    _to_naive_utc(expires_at),
+                    _to_naive_utc(now_utc()),
+                ),
+            )
+
+
+def find_auth_session(token: str) -> dict[str, Any] | None:
+    """Return a live session row, or None when it is missing or expired."""
+    if not token:
+        return None
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT token, user_id, school_code, install_id, expires_at "
+                "FROM auth_sessions WHERE token=%s",
+                (token,),
+            )
+            row = cur.fetchone()
+    if row is None:
+        return None
+    expiry = _aware(row["expires_at"])
+    if expiry is not None and now_utc() >= expiry:
+        delete_auth_session(token)
+        return None
+    return row
+
+
+def touch_auth_session(token: str, expires_at: datetime) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE auth_sessions SET last_used_at=%s, expires_at=%s "
+                "WHERE token=%s",
+                (_to_naive_utc(now_utc()), _to_naive_utc(expires_at), token),
+            )
+
+
+def delete_auth_session(token: str) -> None:
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM auth_sessions WHERE token=%s", (token,))
+
+
+def delete_sessions_for_user(user_id: str) -> None:
+    """Drop every session for an account — used when it is deactivated."""
+    with connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM auth_sessions WHERE user_id=%s", (user_id,))
 

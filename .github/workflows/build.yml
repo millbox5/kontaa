@@ -43,7 +43,7 @@ env:
   LICENCE_API_BASE_URL: ${{ vars.RSSMS_LICENCE_API_BASE_URL }}
   # Where the licensing authority accepts builds. Defaults to the production
   # service so only the admin token has to be configured for CI to publish.
-  UPDATE_SERVER_URL: ${{ vars.RSSMS_LICENCE_API_BASE_URL || 'https://kontaa.service.kaascan.com' }}
+  UPDATE_SERVER_URL: ${{ vars.RSSMS_LICENCE_API_BASE_URL || 'https://api.kontaa.kaascan.com' }}
 
 jobs:
   verify:

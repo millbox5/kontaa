@@ -188,6 +188,70 @@
   --th-glow: 0 0 0 1px rgba(14, 56, 205, 0.25);
 }
 
+/* ---------------------------------------------------------------------------
+   Soma App (default): the parent app's look. Somakadi blue sidebar carrying
+   white doodles, a soft blue page under blue doodles, white cards, the app's
+   deep orange for links and highlights, and a white pill for the active menu
+   item — the same selected-tab shape the app uses.
+   --------------------------------------------------------------------------- */
+:root[data-theme="app"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --th-bg-page: #eef1ff;
+  --th-bg-card: #ffffff;
+  --th-bg-subtle: rgba(17, 20, 45, 0.035);
+  --th-bg-hover: rgba(17, 20, 45, 0.055);
+  --th-bg-inset: #f3f5ff;
+  --th-bd-default: #dee4fc;
+  --th-bd-subtle: #e9edff;
+  --th-bd-strong: #c4cefa;
+  --th-bd-card: #dee4fc;
+  --th-card-bg: #ffffff;
+  --th-card-on-page: none;
+  --th-card-bg-solid: #ffffff;
+  --th-card-bd: #dee4fc;
+  --th-card-bd-hover: #c4cefa;
+  --th-divider: #e9edff;
+  --th-dropdown-bg: #ffffff;
+  --th-dropdown-bd: #c4cefa;
+
+  /* Sidebar: the app's blue screen, white text and doodles. */
+  --th-side: #0022ff;
+  --th-side-ink: #ffffff;
+  --th-side-accent: #ff3c00;
+
+  /* Text: the app's near-black indigo ink. */
+  --th-text-strong: #11142d;
+  --th-text-muted: #373e6e;
+  --th-text-faint: #646c9c;
+
+  /* Controls: orange for text/links, the app blue for solid fills. */
+  --th-accent: #d63200;
+  --th-accent-strong: #b02a00;
+  --th-on-accent: #ffffff;
+  --th-brand-fill: #0022ff;
+  --th-brand-fill-hover: #0019cd;
+  --th-accent-2: #d63200;
+  --th-control-bg: rgba(17, 20, 45, 0.045);
+  --th-pill-active: rgba(17, 20, 45, 0.08);
+  --th-focus: rgba(0, 34, 255, 0.5);
+
+  /* Status */
+  --th-success: #16803d;
+  --th-warning: #b06000;
+  --th-danger: #d61e1e;
+  --th-info: #0022ff;
+  --th-toast-bg: #e4e9ff;
+  --th-toast-text: #0019cd;
+
+  /* Effects */
+  --th-shadow-pop: 0 20px 50px -12px rgba(0, 34, 255, 0.25);
+  --th-glow: 0 0 0 1px rgba(0, 34, 255, 0.25);
+
+  --th-radius-card: 20px;
+}
+
 /* The theme variables, as the Tailwind names components use. */
 @theme inline {
   --font-sans: var(--th-font-ui);
@@ -296,6 +360,39 @@
     scrollbar-width: thin;
     scrollbar-color: var(--th-bd-strong) transparent;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   Soma App mode decoration: scattered line doodles behind the page and the
+   sidebar, and the active menu item drawn as a white pill with the app's blue
+   label and orange icon — the app's selected-tab look.
+   --------------------------------------------------------------------------- */
+/* The page doodles must ride on every surface that paints the canvas colour,
+   not only <body>: the panel shell draws a full-height `bg-canvas` layer over
+   the body, and the sign-in screen uses `canvas-glow`. Painting all three keeps
+   the doodles visible behind the content in every view. */
+:root[data-theme="app"] body,
+:root[data-theme="app"] .bg-canvas,
+:root[data-theme="app"] .canvas-glow {
+  background-image: url("/brand/soma-doodles-blue.svg");
+  background-size: 160px 160px;
+  background-repeat: repeat;
+  background-position: top left;
+}
+
+:root[data-theme="app"] .bg-side {
+  background-image: url("/brand/soma-doodles-white.svg");
+  background-size: 160px 160px;
+  background-repeat: repeat;
+}
+
+:root[data-theme="app"] nav a[aria-current="page"] {
+  background: #ffffff;
+  color: #0019cd;
+}
+
+:root[data-theme="app"] nav a[aria-current="page"] span {
+  color: #0019cd;
 }
 
 /* Kept for pages that set it; the canvas is flat in this design. */

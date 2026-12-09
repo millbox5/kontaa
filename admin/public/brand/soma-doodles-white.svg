@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <!-- book -->
+  <g transform="translate(14 16) rotate(-12 14 10)"><path d="M2 3c5-2 9-2 12 1v16c-3-3-7-3-12-1z"/><path d="M26 3c-5-2-9-2-12 1v16c3-3 7-3 12-1z"/></g>
+  <!-- coin -->
+  <g transform="translate(92 10)"><circle cx="11" cy="11" r="10"/><path d="M11 5v12M8 8h4.5a2 2 0 0 1 0 4H9.5a2 2 0 0 0 0 4H14"/></g>
+  <!-- pencil -->
+  <g transform="translate(130 58) rotate(35 4 14)"><path d="M1 0h7v22l-3.5 6L1 22z"/><path d="M1 5h7"/></g>
+  <!-- star -->
+  <g transform="translate(48 66)"><path d="M10 1l2.7 5.6 6.1.9-4.4 4.3 1 6.1L10 15l-5.4 2.9 1-6.1L1.2 7.5l6.1-.9z"/></g>
+  <!-- card -->
+  <g transform="translate(8 104) rotate(8 15 10)"><rect x="1" y="1" width="28" height="19" rx="3"/><path d="M1 7h28M6 14h7"/></g>
+  <!-- backpack -->
+  <g transform="translate(96 100)"><path d="M4 9a8 8 0 0 1 16 0v15H4z"/><path d="M8 9V6a4 4 0 0 1 8 0v3M4 16h16"/></g>
+  <!-- robot face -->
+  <g transform="translate(60 124)"><rect x="2" y="5" width="22" height="17" rx="7"/><circle cx="9" cy="13" r="1.6"/><circle cx="17" cy="13" r="1.6"/><path d="M13 5V1"/></g>
+  <!-- sparkle -->
+  <g transform="translate(138 136)"><path d="M6 0v12M0 6h12"/></g>
+</svg>

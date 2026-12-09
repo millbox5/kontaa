@@ -14,11 +14,11 @@ void main() {
   }
 
   test('production update checks ask the host that publishes builds', () {
-    // Sync lives on PocketBase, which has no /api/v1/app/* routes; releases
-    // live on the licensing service. Asking the sync host is a 404.
+    // Releases are published by the Python backend (/api/v1/app/*). Even when
+    // the data host is overridden, update checks resolve to the licence base.
     const config = AppConfig(
       environment: Environment.production,
-      apiBaseUrlOverride: 'https://panel.pocketbase.kaascan.com',
+      apiBaseUrlOverride: 'https://data.example.com',
     );
     final container = containerFor(config);
 
@@ -26,7 +26,7 @@ void main() {
 
     expect(
       updater.service.client.baseUrl,
-      'https://kontaa.service.kaascan.com',
+      'https://api.kontaa.kaascan.com',
     );
   });
 

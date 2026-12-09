@@ -7,24 +7,34 @@
  * stylesheet. Both are applied by THEME_BOOT_SCRIPT before the first paint.
  */
 
-export type ThemeMode = "light" | "dim" | "dark" | "system";
+export type ThemeMode = "app" | "light" | "dim" | "dark" | "system";
 
 export const MODE_KEY = "kontaa-admin-theme";
 export const TOKENS_KEY = "kontaa-admin-tokens";
 
-export const THEME_BOOT_SCRIPT = `try{var m=localStorage.getItem("${MODE_KEY}")||"dim";var r=m==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dim"):m;if(r!=="dim")document.documentElement.dataset.theme=r;var t=JSON.parse(localStorage.getItem("${TOKENS_KEY}")||"{}");for(var k in t){if(/^--th-[a-z0-9-]+$/.test(k))document.documentElement.style.setProperty(k,String(t[k]))}}catch(e){}`;
+// "app" (the Soma App look) is the default and carries a data-theme attribute;
+// "dim" is the only attribute-less mode (the base :root). Everything, dim
+// included, is stored so the default never overrides an explicit choice.
+export const THEME_BOOT_SCRIPT = `try{var m=localStorage.getItem("${MODE_KEY}")||"app";var r=m==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dim"):m;if(r!=="dim")document.documentElement.dataset.theme=r;var t=JSON.parse(localStorage.getItem("${TOKENS_KEY}")||"{}");for(var k in t){if(/^--th-[a-z0-9-]+$/.test(k))document.documentElement.style.setProperty(k,String(t[k]))}}catch(e){}`;
 
 export function readMode(): ThemeMode {
   try {
     const value = localStorage.getItem(MODE_KEY);
-    if (value === "light" || value === "dark" || value === "system") return value;
+    if (
+      value === "app" ||
+      value === "light" ||
+      value === "dim" ||
+      value === "dark" ||
+      value === "system"
+    )
+      return value;
   } catch {
     // Storage blocked: the default stands.
   }
-  return "dim";
+  return "app";
 }
 
-export function resolveMode(mode: ThemeMode): "light" | "dim" | "dark" {
+export function resolveMode(mode: ThemeMode): "app" | "light" | "dim" | "dark" {
   if (mode !== "system") return mode;
   return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dim";
 }
@@ -34,7 +44,7 @@ export function applyMode(mode: ThemeMode) {
   if (resolved === "dim") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = resolved;
   try {
-    if (mode === "dim") localStorage.removeItem(MODE_KEY);
+    if (mode === "app") localStorage.removeItem(MODE_KEY);
     else localStorage.setItem(MODE_KEY, mode);
   } catch {
     // Private windows: the choice lasts for this page only.

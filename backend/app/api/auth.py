@@ -217,21 +217,10 @@ def verify_otp(body: OtpVerifyBody) -> OtpVerifyResponse:
     )
 
 
-@router.get("/api/v1/auth/me", response_model=MeResponse)
-def me(authorization: str | None = Header(default=None)) -> MeResponse:
-    token = _token_from_header(authorization)
-    session = store.session_for(token) if token else None
-    if session is None:
-        return MeResponse(authenticated=False)
-    return MeResponse(
-        authenticated=True,
-        account=AccountProfile(
-            email=session.email,
-            displayName=session.display_name,
-            role=session.role,
-            installId=session.install_id,
-        ),
-    )
+# NOTE: GET /api/v1/auth/me now lives in app/api/cloud_auth.py — it resolves a
+# password session and additionally reports deactivation for the app's
+# full-screen gate. The old OTP-session variant was removed to avoid a
+# duplicate route.
 
 
 @router.post("/api/v1/auth/sign-out")

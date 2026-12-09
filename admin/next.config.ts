@@ -13,6 +13,10 @@ import type { NextConfig } from "next";
  * and is neither.
  */
 const nextConfig: NextConfig = {
+  // Dev only: allow the dev server to be reached from this LAN address (e.g.
+  // opening the panel from another device on the network). Next blocks
+  // cross-origin dev requests otherwise. Ignored in production builds.
+  allowedDevOrigins: ["192.168.1.150"],
   // Every page reads the session cookie and asks PocketBase for data, so there
   // is no build-time render to cache; leaving `cacheComponents` on makes the
   // build try to prerender a page that can only be answered at request time.

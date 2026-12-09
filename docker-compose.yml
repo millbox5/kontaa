@@ -17,7 +17,7 @@
 # Optional:
 #
 #   PB_URL                defaults to https://panel.pocketbase.kaascan.com
-#   LICENCE_SERVER_URL    defaults to https://kontaa.service.kaascan.com
+#   LICENCE_SERVER_URL    defaults to https://api.kontaa.kaascan.com
 #   KONTAA_LICENCE_KEY_PEM  only to mint offline Ed25519 keys; with the licence
 #                           server configured, issuing uses six-digit codes
 #                           and no private key is needed in this container
@@ -50,7 +50,7 @@ services:
       KONTAA_LICENCE_KEY_PEM: ${KONTAA_LICENCE_KEY_PEM:-}
 
       # Server-managed licensing. The token must match the backend's.
-      LICENCE_SERVER_URL: ${LICENCE_SERVER_URL:-https://kontaa.service.kaascan.com}
+      LICENCE_SERVER_URL: ${LICENCE_SERVER_URL:-https://api.kontaa.kaascan.com}
       LICENCE_ADMIN_TOKEN: ${LICENCE_ADMIN_TOKEN:?Set LICENCE_ADMIN_TOKEN to the backend's value}
 
       # Google Play publishing goes through the licensing server, which holds
