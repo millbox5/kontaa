@@ -49,6 +49,7 @@ services:
       RELEASES_DIR: /releases
       # IT rollout CLI: links, runs, logs and uploaded database snapshots.
       FLEET_DIR: /data/fleet
+      CONTENT_DIR: /data/content
       FLEET_SNAPSHOT_KEEP_DAYS: ${FLEET_SNAPSHOT_KEEP_DAYS:-30}
       LICENCE_LEGACY_KEYS_ENABLED: ${LICENCE_LEGACY_KEYS_ENABLED:-true}
       LICENCE_TOKEN_TTL_SECONDS: ${LICENCE_TOKEN_TTL_SECONDS:-194400}

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:kontaa/features/content/announcement_banner.dart';
 import 'package:kontaa/features/settings/signature_section.dart';
 import 'package:kontaa/features/update/update_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -273,6 +274,7 @@ class _AppShellState extends ConsumerState<AppShell> {
               if (_startupError != null)
                 _StartupBanner(message: _startupError!, onRetry: _retry),
               if (session.isSignedIn) const UpdateBanner(),
+              if (session.isSignedIn) const AnnouncementBanner(),
               Expanded(
                 child: session.isSignedIn
                     ? _destinationBody(destination)

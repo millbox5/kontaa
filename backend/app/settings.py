@@ -141,6 +141,14 @@ class Settings(BaseSettings):
     # A payment with no answer after this long is shown as expired.
     payment_pending_ttl_seconds: int = 15 * 60
 
+    # ------------------------------------------------------------ app content
+    # The dashboard illustration and the announcements pushed to the app from
+    # the admin panel. Relative paths are resolved against the backend
+    # directory; point it at a volume.
+    content_dir: str = "data/content"
+    # Largest illustration the panel may upload.
+    content_image_max_bytes: int = 8 * 1024 * 1024
+
     # ------------------------------------------------------------ IT rollout
     # Where the rollout CLI's links, runs, events and uploaded database
     # snapshots live (a small SQLite file plus a snapshots folder). Relative

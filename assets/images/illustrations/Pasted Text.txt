@@ -1,0 +1,1 @@
+static const String empty = 'assets/images/illustrations/empty.svg';

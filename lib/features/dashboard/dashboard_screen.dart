@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/features/common/skeleton.dart';
+import 'package:kontaa/features/dashboard/dashboard_hero.dart';
 import 'package:kontaa/features/shell/destinations.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:kontaa/features/sync/data_changes.dart';
@@ -95,46 +96,28 @@ class DashboardScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (data.schoolName.isNotEmpty) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      data.schoolName,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  _liveUpdateBadge(context, ref),
-                ],
-              ),
-              const SizedBox(height: 12),
-            ],
-
-            const _DashboardActivationBanner(),
-
-            // Quick Actions Bar for Storekeeper
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
+            DashboardHero(
+              schoolName: data.schoolName,
+              trailing: _liveUpdateBadge(context, ref),
+              actions: Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   FilledButton.icon(
                     onPressed: () => _open(ref, ShellDestination.movements),
                     icon: const Icon(LucideIcons.arrowDownLeft, size: 16),
                     label: const Text('Receive Goods'),
                   ),
-                  const SizedBox(width: 8),
                   FilledButton.tonalIcon(
                     onPressed: () => _open(ref, ShellDestination.movements),
                     icon: const Icon(LucideIcons.arrowUpRight, size: 16),
                     label: const Text('Issue Stock'),
                   ),
-                  const SizedBox(width: 8),
                   OutlinedButton.icon(
                     onPressed: () => _open(ref, ShellDestination.inventory),
                     icon: const Icon(LucideIcons.plus, size: 16),
                     label: const Text('New Item'),
                   ),
-                  const SizedBox(width: 8),
                   OutlinedButton.icon(
                     onPressed: () => _open(ref, ShellDestination.requisitions),
                     icon: const Icon(LucideIcons.clipboardList, size: 16),
@@ -144,6 +127,8 @@ class DashboardScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
+
+            const _DashboardActivationBanner(),
 
             // Low Stock Alert Banner
             if (data.lowStock > 0) ...[

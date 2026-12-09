@@ -133,6 +133,25 @@ Storage is a SQLite file in `FLEET_DIR` (`/data/fleet` in Docker), so the
 rollout keeps reporting even while MySQL is being repaired. The pasted commands
 use `PUBLIC_BASE_URL` (or the address the panel reached the server on).
 
+## App content (dashboard illustration and announcements)
+
+The admin panel's **App content** page publishes two things the app shows:
+
+- **Dashboard illustration.** A PNG, JPEG, WebP, GIF or SVG (up to
+  `CONTENT_IMAGE_MAX_BYTES`, 8 MB by default) shown beside the greeting on the
+  dashboard. SVGs with scripts, `javascript:` links or `foreignObject` are
+  refused. It is served at `/api/v1/app/illustration?v=<sha>`, so apps cache it
+  until it changes. Hidden or removed, apps fall back to the built-in drawing.
+- **Announcements.** The bar at the top of every screen: a kind (information,
+  update, warning, good news), text in up to 12 languages (each computer shows
+  the closest match to its own language, then the default), an optional link,
+  one school or all, an optional start and end, and whether it can be closed.
+
+Apps read `GET /api/v1/app/content?school=<code>` at start and every five
+minutes. Admin routes are under `/api/v1/admin/content` (`app/api/app_content.py`).
+Storage is a SQLite file and the image in `CONTENT_DIR` (`/data/content` in
+Docker).
+
 ## Licence payments (InTouchPay)
 
 Schools buy or renew their licence in the app with MTN MoMo or Airtel Money.

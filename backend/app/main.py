@@ -23,6 +23,7 @@ from app.api.seats import router as seats_router
 from app.api.sync import router as sync_router
 from app.api.system import router as system_router
 from app.api.fleet import router as fleet_router
+from app.api.app_content import router as app_content_router
 from app.api.update import router as update_router
 from app.settings import settings
 
@@ -130,6 +131,7 @@ app.include_router(sync_router)
 app.include_router(update_router)
 app.include_router(system_router)
 app.include_router(fleet_router)
+app.include_router(app_content_router)
 
 
 @app.get("/health")

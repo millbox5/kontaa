@@ -7,6 +7,7 @@ import {
   Layers,
   LayoutGrid,
   LifeBuoy,
+  Megaphone,
   Menu,
   MonitorSmartphone,
   Rocket,
@@ -37,6 +38,7 @@ export type NavIcon =
   | "payments"
   | "releases"
   | "rollout"
+  | "content"
   | "play"
   | "schools"
   | "accounts"
@@ -53,6 +55,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   payments: CreditCard,
   releases: Rocket,
   rollout: Terminal,
+  content: Megaphone,
   play: Store,
   schools: School,
   accounts: Users,
