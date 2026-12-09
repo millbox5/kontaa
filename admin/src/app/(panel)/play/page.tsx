@@ -85,7 +85,7 @@ export default async function PlayPage() {
             src="/brand/google-play-badge-en.png"
             alt="Get it on Google Play"
             width={646}
-            height={192}
+            height={250}
             className="h-auto w-[170px]"
             priority
           />

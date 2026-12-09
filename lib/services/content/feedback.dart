@@ -291,8 +291,7 @@ class FeedbackRepository {
       throw const FormatException('Feedback response has no surveys list.');
     }
     return [
-      for (final item in raw)
-        if (AppSurvey.fromJson(item) case final survey?) survey,
+      for (final item in raw) ?AppSurvey.fromJson(item),
     ];
   }
 }

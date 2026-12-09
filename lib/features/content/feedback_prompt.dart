@@ -174,10 +174,9 @@ class FeedbackRequestController extends StateNotifier<List<AppSurvey>> {
   FeedbackRequestController(
     this.repository, {
     required this.schoolCode,
-    bool enabled = true,
-  }) : _enabled = enabled,
-       super(const []) {
-    if (_enabled) {
+    this.enabled = true,
+  }) : super(const []) {
+    if (enabled) {
       unawaited(refresh());
       _timer = Timer.periodic(
         const Duration(seconds: 8),
@@ -188,12 +187,12 @@ class FeedbackRequestController extends StateNotifier<List<AppSurvey>> {
 
   final FeedbackRepository repository;
   final String Function() schoolCode;
-  final bool _enabled;
+  final bool enabled;
   Timer? _timer;
   bool _refreshing = false;
 
   Future<void> refresh() async {
-    if (!_enabled || _refreshing || !mounted) return;
+    if (!enabled || _refreshing || !mounted) return;
     _refreshing = true;
     try {
       state = await repository.liveRequests(schoolCode: schoolCode());
