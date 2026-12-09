@@ -149,19 +149,27 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
   useEffect(() => {
     const school = draft.schoolCode.trim();
     let cancelled = false;
+    let inFlight = false;
     if (!school) return;
-    const timer = window.setTimeout(() => {
-      api<{ recipients: FeedbackRecipient[] }>(`/api/content?recipients=${encodeURIComponent(school)}`)
-        .then(({ recipients: rows }) => {
-          if (!cancelled) setRecipientResult({ school, recipients: rows });
-        })
-        .catch((cause: unknown) => {
-          if (!cancelled) setRecipientResult({ school, error: message(cause) });
-        });
-    }, 250);
+    const refreshRecipients = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const { recipients: rows } = await api<{ recipients: FeedbackRecipient[] }>(
+          `/api/content?recipients=${encodeURIComponent(school)}`,
+        );
+        if (!cancelled) setRecipientResult({ school, recipients: rows });
+      } catch (cause) {
+        if (!cancelled) setRecipientResult({ school, error: message(cause) });
+      } finally {
+        inFlight = false;
+      }
+    };
+    void refreshRecipients();
+    const timer = window.setInterval(() => void refreshRecipients(), 8000);
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      window.clearInterval(timer);
     };
   }, [draft.schoolCode]);
 
