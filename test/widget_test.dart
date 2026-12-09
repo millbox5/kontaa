@@ -17,6 +17,7 @@ import 'package:kontaa/domain/models/sync.dart';
 import 'package:kontaa/services/sync/sync_engine.dart';
 import 'package:kontaa/features/audit/audit_screen.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
+import 'package:kontaa/features/documents/document_templates_screen.dart';
 import 'package:kontaa/features/files/files_screen.dart';
 import 'package:kontaa/features/inventory/inventory_screen.dart';
 import 'package:kontaa/features/licence/licence_screen.dart';
@@ -100,6 +101,7 @@ Widget _screenFor(ShellDestination destination) => switch (destination) {
   ShellDestination.movements => const MovementsScreen(),
   ShellDestination.suppliers => const SuppliersScreen(),
   ShellDestination.requisitions => const RequisitionsScreen(),
+  ShellDestination.documentTemplates => const DocumentTemplatesScreen(),
   ShellDestination.reports => const ReportsScreen(),
   ShellDestination.files => const FilesScreen(),
   ShellDestination.users => const UsersScreen(),

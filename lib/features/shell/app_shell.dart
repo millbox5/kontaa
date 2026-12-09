@@ -19,6 +19,7 @@ import 'package:kontaa/features/auth/sign_in_screen.dart';
 import 'package:kontaa/features/common/app_background.dart';
 import 'package:kontaa/features/common/pattern_top_bar.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
+import 'package:kontaa/features/documents/document_templates_screen.dart';
 import 'package:kontaa/features/files/files_screen.dart';
 import 'package:kontaa/features/inventory/inventory_screen.dart';
 import 'package:kontaa/features/licence/licence_screen.dart';
@@ -297,6 +298,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         ShellDestination.movements => const MovementsScreen(),
         ShellDestination.suppliers => const SuppliersScreen(),
         ShellDestination.requisitions => const RequisitionsScreen(),
+        ShellDestination.documentTemplates => const DocumentTemplatesScreen(),
         ShellDestination.reports => const ReportsScreen(),
         ShellDestination.files => const FilesScreen(),
         ShellDestination.users => const UsersScreen(),
