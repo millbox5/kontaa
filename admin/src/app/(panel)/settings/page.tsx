@@ -1,4 +1,5 @@
 import { SmtpForm, type SmtpState } from "@/components/settings/smtp-form";
+import { ThemePanel } from "@/components/settings/theme-panel";
 import { Notice, PageHeader, Panel } from "@/components/ui";
 import { licenceServerConfigured } from "@/lib/env";
 import { call } from "@/lib/licence/server";
@@ -14,6 +15,7 @@ export default async function SettingsPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title="Settings" eyebrow="System" description="Email and server credentials." />
+        <ThemePanel />
         <Notice tone="error">
           The backend URL is not configured for this panel (set <code>LICENCE_SERVER_URL</code>). Point it at the
           Kontaa backend to edit SMTP here.
@@ -37,6 +39,7 @@ export default async function SettingsPage() {
         eyebrow="System"
         description="Email and server credentials, applied without a redeploy."
       />
+      <ThemePanel />
       <Panel
         title="Email (SMTP)"
         description="The account the backend uses to send sign-in and password codes. Leave empty to keep codes in the server log."

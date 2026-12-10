@@ -377,20 +377,33 @@
    sidebar, and the active menu item drawn as a white pill with the app's blue
    label and orange icon — the app's selected-tab look.
    --------------------------------------------------------------------------- */
-/* The page doodles must ride on every surface that paints the canvas colour,
-   not only <body>: the panel shell draws a full-height `bg-canvas` layer over
-   the body, and the sign-in screen uses `canvas-glow`. Painting all three keeps
-   the doodles visible behind the content in every view. */
-:root[data-theme="app"] body,
-:root[data-theme="app"] .bg-canvas,
-:root[data-theme="app"] .canvas-glow {
-  background-image: url("/brand/soma-doodles-blue.svg");
+/* The page doodles are opt-in from Settings → Theme. They ride on every surface
+   that paints the canvas colour, not only <body>: the panel shell draws a
+   full-height `bg-canvas` layer over the body, and the sign-in screen uses
+   `canvas-glow`. The sidebar doodle is always the white line art. */
+:root {
+  --doodle-bg-image: url("/brand/soma-doodles-white.svg");
+}
+
+:root[data-theme="app"],
+:root[data-theme="light"] {
+  --doodle-bg-image: url("/brand/soma-doodles-blue.svg");
+}
+
+:root[data-doodle="background"] body,
+:root[data-doodle="background"] .bg-canvas,
+:root[data-doodle="background"] .canvas-glow,
+:root[data-doodle="both"] body,
+:root[data-doodle="both"] .bg-canvas,
+:root[data-doodle="both"] .canvas-glow {
+  background-image: var(--doodle-bg-image);
   background-size: 160px 160px;
   background-repeat: repeat;
   background-position: top left;
 }
 
-:root[data-theme="app"] .bg-side {
+:root[data-doodle="sidebar"] .bg-side,
+:root[data-doodle="both"] .bg-side {
   background-image: url("/brand/soma-doodles-white.svg");
   background-size: 160px 160px;
   background-repeat: repeat;

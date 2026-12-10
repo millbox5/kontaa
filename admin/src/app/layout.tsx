@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 // next-env.d.ts, so `npm run typecheck` on a fresh clone would not resolve it.
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    // Soma App is the default theme; the boot script applies it (or a stored
+    // Dark is the default theme; the boot script applies it (or a stored
     // choice) before the first paint, which is why React may see a data-theme
     // it did not render.
     <html lang="en" className="h-full antialiased" suppressHydrationWarning>
