@@ -24,8 +24,8 @@ export default async function AndroidInstallPage() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Infrastructure"
-        title="Android rollout"
-        description="Publish a controlled, shareable USB installation guide for school IT teams. Disable or rotate its public link at any time."
+        title="Updating guide"
+        description="Publish a shareable guide that helps school staff update Kontaa on Android, Windows and Linux. Disable or rotate its public link at any time."
       />
       {!licenceServerConfigured() ? (
         <Notice tone="error">
@@ -37,11 +37,11 @@ export default async function AndroidInstallPage() {
         <AndroidRolloutConsole initial={state} />
       ) : (
         <Panel
-          title="Public Android installation page"
+          title="Public updating guide"
           description="The page has its own unguessable share URL and contains no admin credentials."
         >
           <p className="text-[13px] text-ink-soft">
-            Enable the page to create a shareable link for IT staff.
+            Enable the page to create a shareable link for school staff.
           </p>
         </Panel>
       )}

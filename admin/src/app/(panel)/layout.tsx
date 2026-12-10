@@ -36,7 +36,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/releases", label: "App releases", hint: "Publish updates to schools", icon: "releases" },
       { href: "/rollout", label: "IT rollout", hint: "One command to sync and update school computers", icon: "rollout" },
-      { href: "/android-install", label: "Android rollout", hint: "Share a controlled USB install guide", icon: "android" },
+      { href: "/android-install", label: "Updating guide", hint: "Share a clean update guide for every device", icon: "android" },
       { href: "/content", label: "App content", hint: "Manage announcements and in-app feedback", icon: "content" },
       { href: "/feedback", label: "Feedback", hint: "Ask questions in the app and read responses", icon: "feedback" },
       { href: "/play", label: "Play Store", hint: "Publish the AAB and listing", icon: "play" },

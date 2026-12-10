@@ -40,8 +40,8 @@ export function AndroidRolloutConsole({ initial }: { initial: AndroidRolloutStat
         rotateLink
           ? "A new public link is ready. The previous link has been invalidated."
           : enabled
-            ? "The public Android rollout page is enabled."
-            : "The public Android rollout page is disabled.",
+            ? "The public updating guide is enabled."
+            : "The public updating guide is disabled.",
       );
     } catch (cause) {
       setError(errorText(cause));
@@ -54,7 +54,7 @@ export function AndroidRolloutConsole({ initial }: { initial: AndroidRolloutStat
     if (!publicPath) return;
     try {
       await navigator.clipboard.writeText(`${window.location.origin}${publicPath}`);
-      setNotice("Public rollout link copied.");
+      setNotice("Public updating guide link copied.");
       setError("");
     } catch (cause) {
       setError(`Could not copy the link: ${errorText(cause)}`);
@@ -64,8 +64,8 @@ export function AndroidRolloutConsole({ initial }: { initial: AndroidRolloutStat
   return (
     <div className="space-y-5">
       <Panel
-        title="Public install guide"
-        description="A clean, school-branded guide with setup steps and checksum-verified Windows and Linux installers."
+        title="Public updating guide"
+        description="A clean, branded guide that walks school staff through updating Kontaa on Android, Windows and Linux. You decide whether the link is live."
         actions={
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold ${
@@ -78,11 +78,11 @@ export function AndroidRolloutConsole({ initial }: { initial: AndroidRolloutStat
         }
       >
         <div className="grid gap-3 md:grid-cols-3">
-          <Feature icon={<Smartphone size={17} />} title="Guided setup">
-            Illustrated steps help staff enable USB debugging and authorize the trusted computer.
+          <Feature icon={<Smartphone size={17} />} title="Guided steps">
+            Staff choose their device and follow short, numbered steps written for non-technical users.
           </Feature>
-          <Feature icon={<ShieldCheck size={17} />} title="Verified installer">
-            The script checks the latest release checksum before installing without uninstalling the app.
+          <Feature icon={<ShieldCheck size={17} />} title="Always current">
+            One maintained guide for every device, so you never send outdated instructions again.
           </Feature>
           <Feature icon={<Link2 size={17} />} title="Revocable link">
             Turn the page off whenever it is no longer needed, or rotate its URL to invalidate old links.
@@ -147,9 +147,8 @@ export function AndroidRolloutConsole({ initial }: { initial: AndroidRolloutStat
       </Panel>
       {state.enabled ? (
         <Notice tone="neutral">
-          Anyone with the URL can view and run the installer. Only share it with trusted IT staff.
-          Every install still requires the operator to confirm in PowerShell and authorize the phone.
-        </Notice>
+        Anyone with the URL can open the updating guide. Only share it with trusted school staff.
+      </Notice>
       ) : null}
     </div>
   );
