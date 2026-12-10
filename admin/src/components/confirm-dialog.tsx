@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button, Input } from "./ui";
 
@@ -51,7 +52,9 @@ export function ConfirmDialog({
   const noteReady = !note || reason.trim().length >= noteLength;
   const ready = typed.trim() === expect && noteReady && !busy;
 
-  return (
+  // Portal to <body>: panel cards create their own stacking context (isolate),
+  // so a dialog rendered inside one would sit behind the next panel.
+  return typeof document === "undefined" ? null : createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
       role="dialog"
@@ -97,6 +100,7 @@ export function ConfirmDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
