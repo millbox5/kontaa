@@ -40,11 +40,10 @@ function hash(value: string): number {
 }
 
 function PersonSprite({ id, x, y, away }: { id: string; x: number; y: number; away: boolean }) {
-  const seed = hash(id);
   const colors: Record<string, string | undefined> = {
-    h: HAIR[seed % HAIR.length],
-    s: SKIN[(seed >>> 7) % SKIN.length],
-    b: SHIRT[(seed >>> 13) % SHIRT.length],
+    h: HAIR[hash(`${id}:hair`) % HAIR.length],
+    s: SKIN[hash(`${id}:skin`) % SKIN.length],
+    b: SHIRT[hash(`${id}:shirt`) % SHIRT.length],
     e: EYE,
     m: MOUTH,
   };
@@ -155,7 +154,7 @@ function Desk({ person, computer }: { person?: OfficePerson; computer?: OfficeCo
   const dot = paused ? "bg-warning" : online ? "bg-success" : "bg-ink-faint/50";
 
   return (
-    <li className="flex w-full flex-col items-center">
+    <li className="flex w-full max-w-[176px] flex-col items-center">
       <DeskSprite id={id} online={online} seated={seated} />
       <div
         className="mt-0.5 w-full rounded-[9px] bg-surface/90 px-2.5 py-1.5 shadow-sm ring-1 ring-card-bd backdrop-blur"
@@ -213,7 +212,7 @@ export function OfficeScene({
 
   return (
     <div>
-      <div className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-faint">
+      <div className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-soft">
         <span className="inline-flex items-center gap-1.5">
           <span className="size-2 rounded-full bg-success" /> Online
         </span>
