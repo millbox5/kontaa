@@ -65,155 +65,158 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
           ? const Center(
               child: Text('Only a school administrator can install the app.'),
             )
-          : !isSupportedDesktop
-          ? const Center(
-              child: Text(
-                'USB installation is available from the Kontaa Windows or Linux app.',
-              ),
-            )
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
                 _introCard(context),
+                if (!isSupportedDesktop) ...[
+                  const SizedBox(height: 16),
+                  const _PlatformNotice(),
+                ],
                 const SizedBox(height: 16),
-                _InstallJourney(
-                  activeStep: _installSuccess
-                      ? 3
-                      : _selectedSerial != null && _apkReady
-                      ? 2
-                      : _adbReady
-                      ? 1
-                      : 0,
-                ),
-                const SizedBox(height: 16),
-                _HostSetupSection(isWindows: Platform.isWindows),
-                const SizedBox(height: 4),
+                if (isSupportedDesktop) ...[
+                  _InstallJourney(
+                    activeStep: _installSuccess
+                        ? 3
+                        : _selectedSerial != null && _apkReady
+                        ? 2
+                        : _adbReady
+                        ? 1
+                        : 0,
+                  ),
+                  const SizedBox(height: 16),
+                  _HostSetupSection(isWindows: Platform.isWindows),
+                  const SizedBox(height: 4),
+                ],
                 _SamsungAdbGuide(
                   onOpenAdbGuide: () => _openUrl(context, _adbGuideUrl),
                   onOpenDevOptionsGuide: () =>
                       _openUrl(context, _devOptionsGuideUrl),
                 ),
                 const SizedBox(height: 4),
-                FilledButton.icon(
-                  onPressed: _busy ? null : _connect,
-                  icon: const Icon(LucideIcons.usb),
-                  label: Text(
-                    _adbReady
-                        ? 'Refresh phone connection'
-                        : 'Set up ADB and find phone',
+                if (isSupportedDesktop) ...[
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _connect,
+                    icon: const Icon(LucideIcons.usb),
+                    label: Text(
+                      _adbReady
+                          ? 'Refresh phone connection'
+                          : 'Set up ADB and find phone',
+                    ),
                   ),
-                ),
-                if (_apkReady && _latestVersion != null) ...[
-                  const SizedBox(height: 12),
-                  _ReleaseReadyCard(version: _latestVersion!),
-                ],
-                if (_busy) ...[
-                  const SizedBox(height: 14),
-                  LinearProgressIndicator(
-                    value: _total != null && _total! > 0
-                        ? (_received ?? 0) / _total!
-                        : null,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(_progressLabel ?? 'Working…'),
-                ],
-                if (_devices.isNotEmpty) ...[
-                  const SizedBox(height: 18),
-                  Text(
-                    'USB devices',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  for (final device in _devices)
-                    Card(
-                      elevation: 0,
-                      color: AppColors.surface,
-                      child: RadioListTile<String>(
-                        value: device.serial,
-                        groupValue: _selectedSerial,
-                        onChanged: device.isAuthorized
-                            ? (value) => setState(() => _selectedSerial = value)
-                            : null,
-                        title: Text(device.serial),
-                        subtitle: Text(
-                          device.isAuthorized
-                              ? 'Authorized and ready'
-                              : device.state == 'unauthorized'
-                              ? 'Unlock the phone and allow USB debugging'
-                              : 'Device state: ${device.state}',
-                        ),
-                        secondary: Icon(
-                          device.isAuthorized
-                              ? LucideIcons.circleCheck
-                              : LucideIcons.circleAlert,
-                          color: device.isAuthorized
-                              ? AppColors.success
-                              : AppColors.warning,
+                  if (_apkReady && _latestVersion != null) ...[
+                    const SizedBox(height: 12),
+                    _ReleaseReadyCard(version: _latestVersion!),
+                  ],
+                  if (_busy) ...[
+                    const SizedBox(height: 14),
+                    LinearProgressIndicator(
+                      value: _total != null && _total! > 0
+                          ? (_received ?? 0) / _total!
+                          : null,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(_progressLabel ?? 'Working…'),
+                  ],
+                  if (_devices.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    Text(
+                      'USB devices',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    for (final device in _devices)
+                      Card(
+                        elevation: 0,
+                        color: AppColors.surface,
+                        child: RadioListTile<String>(
+                          value: device.serial,
+                          groupValue: _selectedSerial,
+                          onChanged: device.isAuthorized
+                              ? (value) =>
+                                    setState(() => _selectedSerial = value)
+                              : null,
+                          title: Text(device.serial),
+                          subtitle: Text(
+                            device.isAuthorized
+                                ? 'Authorized and ready'
+                                : device.state == 'unauthorized'
+                                ? 'Unlock the phone and allow USB debugging'
+                                : 'Device state: ${device.state}',
+                          ),
+                          secondary: Icon(
+                            device.isAuthorized
+                                ? LucideIcons.circleCheck
+                                : LucideIcons.circleAlert,
+                            color: device.isAuthorized
+                                ? AppColors.success
+                                : AppColors.warning,
+                          ),
                         ),
                       ),
+                  ] else if (_adbReady) ...[
+                    const SizedBox(height: 14),
+                    const _StatusCard(
+                      message:
+                          'No phone detected yet. Unlock it, check the USB cable '
+                          'supports data, and refresh. If a phone prompt appears, '
+                          'allow USB debugging.',
+                      icon: LucideIcons.smartphone,
                     ),
-                ] else if (_adbReady) ...[
+                  ],
                   const SizedBox(height: 14),
-                  const _StatusCard(
-                    message:
-                        'No phone detected yet. Unlock it, check the USB cable '
-                        'supports data, and refresh. If a phone prompt appears, '
-                        'allow USB debugging.',
-                    icon: LucideIcons.smartphone,
+                  FilledButton.icon(
+                    onPressed:
+                        _busy ||
+                            _selectedSerial == null ||
+                            _latestVersion == null ||
+                            !_apkReady
+                        ? null
+                        : _install,
+                    icon: Icon(
+                      _apkReady
+                          ? LucideIcons.download
+                          : LucideIcons.cloudDownload,
+                    ),
+                    label: Text(
+                      _latestVersion == null || !_apkReady
+                          ? 'Prepare latest Android release'
+                          : 'Install latest Kontaa v$_latestVersion',
+                    ),
                   ),
-                ],
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed:
-                      _busy ||
-                          _selectedSerial == null ||
-                          _latestVersion == null ||
-                          !_apkReady
-                      ? null
-                      : _install,
-                  icon: Icon(
-                    _apkReady
-                        ? LucideIcons.download
-                        : LucideIcons.cloudDownload,
+                  const SizedBox(height: 8),
+                  Text(
+                    'The APK is downloaded from Kontaa’s release server and checked '
+                    'against its SHA-256 checksum before ADB installs it. For an '
+                    'existing install, Android also requires the same signing key; '
+                    'if it differs, the update is refused without uninstalling or '
+                    'clearing local data.',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  label: Text(
-                    _latestVersion == null || !_apkReady
-                        ? 'Prepare latest Android release'
-                        : 'Install latest Kontaa v$_latestVersion',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'The APK is downloaded from Kontaa’s release server and checked '
-                  'against its SHA-256 checksum before ADB installs it. For an '
-                  'existing install, Android also requires the same signing key; '
-                  'if it differs, the update is refused without uninstalling or '
-                  'clearing local data.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 16),
-                  _StatusCard(
-                    message: _error!,
-                    icon: LucideIcons.circleAlert,
-                    error: true,
-                  ),
-                ],
-                if (_message != null) ...[
-                  const SizedBox(height: 16),
-                  _StatusCard(
-                    message: _message!,
-                    icon: _installSuccess
-                        ? LucideIcons.circleCheck
-                        : LucideIcons.info,
-                  ),
-                ],
-                if (_installSuccess) ...[
-                  const SizedBox(height: 14),
-                  _SecurityWrapUp(
-                    onOpenDeveloperOptions: _openDeveloperOptions,
-                    enabled: !_busy,
-                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 16),
+                    _StatusCard(
+                      message: _error!,
+                      icon: LucideIcons.circleAlert,
+                      error: true,
+                    ),
+                  ],
+                  if (_message != null) ...[
+                    const SizedBox(height: 16),
+                    _StatusCard(
+                      message: _message!,
+                      icon: _installSuccess
+                          ? LucideIcons.circleCheck
+                          : LucideIcons.info,
+                    ),
+                  ],
+                  if (_installSuccess) ...[
+                    const SizedBox(height: 14),
+                    _SecurityWrapUp(
+                      onOpenDeveloperOptions: _openDeveloperOptions,
+                      enabled: !_busy,
+                    ),
+                  ],
                 ],
                 const SizedBox(height: 18),
                 const _StatusCard(
@@ -616,6 +619,50 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
   }
 }
 
+class _PlatformNotice extends StatelessWidget {
+  const _PlatformNotice();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: AppColors.primary.withValues(alpha: 0.06),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: AppColors.primary.withValues(alpha: 0.16)),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(LucideIcons.laptop, color: AppColors.primary, size: 22),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Finish the install on a computer',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                'USB installation runs from the Kontaa Windows or Linux app. '
+                'Use the steps below to get this phone ready, then open Kontaa '
+                'on your computer to connect it and install.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _InstallJourney extends StatelessWidget {
   const _InstallJourney({required this.activeStep});
 
@@ -996,12 +1043,19 @@ class _SamsungAdbGuide extends StatelessWidget {
             children: [
               _BrandBadge(
                 asset: 'assets/brands/samsung.svg',
-                width: 56,
-                height: 20,
+                width: 44,
+                height: 14,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 9,
+                  vertical: 8,
                 ),
+              ),
+              const SizedBox(width: 8),
+              _BrandBadge(
+                asset: 'assets/brands/android.svg',
+                width: 18,
+                height: 18,
+                padding: const EdgeInsets.all(7),
               ),
               const SizedBox(width: 12),
               Expanded(

@@ -78,6 +78,7 @@ export default async function OverviewPage() {
           label="Schools"
           value={schools.value?.length ?? "—"}
           note={schools.error ?? "Tenants on this PocketBase"}
+          tone="green"
           icon={<Icon name="schools" />}
         />
         <StatCard
@@ -90,21 +91,21 @@ export default async function OverviewPage() {
                 ? `${soon.length} end within 30 days`
                 : "None ending within 30 days"
           }
-          tone={soon.length ? "warning" : "success"}
+          tone="orange"
           icon={<Icon name="licence" />}
         />
         <StatCard
           label="Seats in use"
           value={server ? `${seatsUsed}/${seatsTotal}` : "—"}
           note={`${seenToday} computer${seenToday === 1 ? "" : "s"} synced in the last day`}
-          tone="info"
+          tone="purple"
           icon={<Icon name="devices" />}
         />
         <StatCard
           label="Paid this month"
           value={server ? `${money.format(paidThisMonth)}` : "—"}
           note="RWF through mobile money"
-          tone="primary"
+          tone="blue"
           icon={<Icon name="payments" />}
         />
       </MagicBento>

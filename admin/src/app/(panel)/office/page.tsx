@@ -1,61 +1,15 @@
 import Link from "next/link";
 
+import { OfficeScene } from "@/components/office-scene";
 import { Empty, Notice, PageHeader, Panel, Pill, StatCard } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
 import { licenceServerConfigured } from "@/lib/env";
-import { buildOffice, type OfficeComputer, type OfficePerson } from "@/lib/office";
+import { buildOffice } from "@/lib/office";
 import { type UnknownRecord } from "@/lib/pocketbase";
-import { formatMoment } from "@/lib/records";
 import { surveys, type Survey } from "@/lib/content/server";
 import { OfficeLiveRefresh } from "./office-live-refresh";
 
 export const metadata = { title: "Virtual office" };
-
-function PersonCard({ person }: { person: OfficePerson }) {
-  const accountTone = person.enabled ? "active" : "revoked";
-  return (
-    <article className="rounded-[14px] bg-surface p-4 shadow-card ring-1 ring-card-bd">
-      <div className="flex items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-primary/10 font-display text-[16px] font-bold text-primary">
-          {person.name.slice(0, 1).toUpperCase()}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate text-[14px] font-semibold text-ink">{person.name}</h3>
-            <Pill tone={person.online ? "active" : "neutral"}>
-              {person.online ? "online" : "away"}
-            </Pill>
-          </div>
-          <p className="truncate text-[12px] text-ink-faint">{person.email || person.role || "Kontaa user"}</p>
-        </div>
-        <Pill tone={accountTone}>{person.accountStatus}</Pill>
-      </div>
-
-      <div className="mt-4 space-y-2 border-t border-divider pt-3">
-        {person.computers.length ? (
-          person.computers.map((computer) => <ComputerRow key={computer.id} computer={computer} />)
-        ) : (
-          <p className="text-[12px] text-ink-faint">No computer connected yet</p>
-        )}
-      </div>
-    </article>
-  );
-}
-
-function ComputerRow({ computer }: { computer: OfficeComputer }) {
-  return (
-    <div className="flex items-center gap-2 rounded-[10px] bg-surface-alt px-3 py-2">
-      <span className={`size-2 shrink-0 rounded-full ${computer.online ? "bg-success" : "bg-ink-faint/40"}`} />
-      <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
-        {computer.label}
-      </span>
-      <span className="shrink-0 text-[11px] text-ink-faint">
-        {computer.appVersion ? `v${computer.appVersion} · ` : ""}
-        {computer.lastSeenAt ? formatMoment(computer.lastSeenAt) : "not seen"}
-      </span>
-    </div>
-  );
-}
 
 function FeedbackCard({ survey }: { survey: Survey }) {
   const title =
@@ -154,18 +108,7 @@ export default async function OfficePage() {
             ].filter(Boolean).join(" · ")}
           >
             {school.people.length || school.unassignedComputers.length ? (
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {school.people.map((person) => <PersonCard key={person.id} person={person} />)}
-                {school.unassignedComputers.map((computer) => (
-                  <article key={computer.id} className="rounded-[14px] bg-surface p-4 shadow-card ring-1 ring-card-bd">
-                    <div className="flex items-center gap-2">
-                      <span className={`size-2 rounded-full ${computer.online ? "bg-success" : "bg-ink-faint/40"}`} />
-                      <span className="text-[13px] font-semibold text-ink">Computer · no active user linked</span>
-                    </div>
-                    <div className="mt-3"><ComputerRow computer={computer} /></div>
-                  </article>
-                ))}
-              </div>
+              <OfficeScene people={school.people} unassigned={school.unassignedComputers} />
             ) : (
               <Empty>No users or computers registered in this school.</Empty>
             )}

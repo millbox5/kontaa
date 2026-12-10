@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import { Cable, CheckCircle2, ShieldCheck, Smartphone, Terminal } from "lucide-react";
 
@@ -42,6 +43,42 @@ export default async function PublicAndroidInstallPage({
   };
   return <InstallGuide token={token} scripts={scripts} />;
 }
+
+const SAMSUNG_DEV_STEPS = [
+  {
+    src: "/guide/samsung/samsung_dev_step_1_about_phone.png",
+    title: "Open About phone",
+    caption: "Then tap Software information.",
+  },
+  {
+    src: "/guide/samsung/samsung_dev_step_2_build_number.png",
+    title: "Tap Build number 7×",
+    caption: "Developer options then appears in Settings.",
+  },
+];
+
+const SAMSUNG_ADB_STEPS = [
+  {
+    src: "/guide/samsung/samsung_step_1_settings.png",
+    title: "Open Settings",
+    caption: "Tap the Settings app on the home screen.",
+  },
+  {
+    src: "/guide/samsung/samsung_step_2_developer_options.png",
+    title: "Open Developer options",
+    caption: "Scroll down in Settings and tap Developer options.",
+  },
+  {
+    src: "/guide/samsung/samsung_step_3_usb_debugging.png",
+    title: "Turn on USB debugging",
+    caption: "Under Debugging, switch USB debugging on.",
+  },
+  {
+    src: "/guide/samsung/samsung_step_4_allow.png",
+    title: "Confirm the prompt",
+    caption: "Tap OK on “Allow USB debugging?”.",
+  },
+];
 
 function InstallGuide({
   token,
@@ -94,6 +131,49 @@ function InstallGuide({
             <Badge>Existing data preserved</Badge>
             <Badge>USB installation</Badge>
           </div>
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[10.5px] font-bold uppercase tracking-[0.14em] text-ink-faint">
+            <span>Works with</span>
+            <Image
+              src="/brand/samsung.svg"
+              alt="Samsung"
+              width={62}
+              height={12}
+              unoptimized
+            />
+            <span className="inline-flex items-center gap-1.5">
+              <Image
+                src="/brand/android.svg"
+                alt=""
+                width={14}
+                height={14}
+                unoptimized
+                className="size-3.5"
+              />
+              Android
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Image
+                src="/brand/windows.svg"
+                alt=""
+                width={14}
+                height={14}
+                unoptimized
+                className="size-3.5"
+              />
+              Windows
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Image
+                src="/brand/linux.svg"
+                alt=""
+                width={14}
+                height={14}
+                unoptimized
+                className="size-3.5"
+              />
+              Linux
+            </span>
+          </div>
         </header>
 
         <section aria-label="Installation steps" className="grid gap-3 sm:grid-cols-2">
@@ -119,6 +199,47 @@ function InstallGuide({
               </article>
             );
           })}
+        </section>
+
+        <section
+          aria-label="Samsung phone screenshots"
+          className="rounded-2xl bg-surface p-5 shadow-card ring-1 ring-card-bd sm:p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-inset ring-1 ring-line">
+                <Image
+                  src="/brand/samsung.svg"
+                  alt="Samsung"
+                  width={52}
+                  height={10}
+                  unoptimized
+                />
+              </span>
+              <div>
+                <h2 className="text-[15px] font-bold">Samsung phone · One UI</h2>
+                <p className="text-[12px] text-ink-faint">Galaxy A54 5G · One UI 5.1 · Android 13</p>
+              </div>
+            </div>
+            <span className="rounded-full bg-primary/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-primary">
+              Step by step
+            </span>
+          </div>
+
+          <p className="mt-4 text-[13px] leading-relaxed text-ink-soft">
+            Real screenshots from a Samsung Galaxy A54 5G. Menu names may vary
+            slightly with your One UI version.
+          </p>
+
+          <h3 className="mt-5 text-[13px] font-bold">1. Turn on Developer options</h3>
+          <PhotoStrip steps={SAMSUNG_DEV_STEPS} startAt={1} columns={2} />
+
+          <h3 className="mt-6 text-[13px] font-bold">2. Turn on USB debugging</h3>
+          <PhotoStrip steps={SAMSUNG_ADB_STEPS} startAt={3} columns={4} />
+
+          <p className="mt-5 border-t border-line pt-4 text-[11.5px] leading-relaxed text-ink-faint">
+            Screenshots: SocialTIC Forensics, “How to enable ADB on an Android device?”.
+          </p>
         </section>
 
         <AndroidRolloutTerminal token={token} scripts={scripts} />
@@ -156,6 +277,49 @@ function InstallGuide({
         </footer>
       </div>
     </main>
+  );
+}
+
+function PhotoStrip({
+  steps,
+  startAt,
+  columns,
+}: {
+  steps: { src: string; title: string; caption: string }[];
+  startAt: number;
+  columns: 2 | 4;
+}) {
+  const gridClass = columns === 2 ? "sm:grid-cols-2" : "sm:grid-cols-4";
+  return (
+    <div
+      className={`-mx-5 mt-3 flex snap-x gap-3 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:overflow-visible sm:px-0 ${gridClass}`}
+    >
+      {steps.map((step, index) => (
+        <figure
+          key={step.src}
+          className="w-[146px] shrink-0 snap-start overflow-hidden rounded-xl bg-inset ring-1 ring-line sm:w-auto"
+        >
+          <div className="relative aspect-[600/1299] bg-black/5">
+            <Image
+              src={step.src}
+              alt={step.title}
+              fill
+              sizes="(min-width: 640px) 220px, 146px"
+              className="object-cover"
+            />
+          </div>
+          <figcaption className="p-2.5">
+            <span className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-primary">
+              Step {startAt + index}
+            </span>
+            <p className="mt-0.5 text-[12px] font-semibold leading-tight text-ink">
+              {step.title}
+            </p>
+            <p className="mt-0.5 text-[11px] leading-snug text-ink-faint">{step.caption}</p>
+          </figcaption>
+        </figure>
+      ))}
+    </div>
   );
 }
 
