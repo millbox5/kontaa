@@ -107,9 +107,11 @@ class Settings(BaseSettings):
     # Persistent backend data and release volumes included in Drive backups.
     backup_data_dir: str = "data"
 
+
+
     # ------------------------------------------------------- cloud sign-in
     # Signs OTP hashes and session tokens. Give every deployment its own value.
-    auth_secret: str = "replace-with-strong-secret"
+    auth_secret: str = ""
     otp_ttl_seconds: int = 300
     otp_max_attempts: int = 5
     # Minimum gap between two codes sent to the same address, so the endpoint

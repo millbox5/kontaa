@@ -11,6 +11,13 @@ import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:kontaa/services/update/android_device_installer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+const _adbGuideUrl =
+    'https://forensics.socialtic.org/en/how-tos/03-how-to-enable-adb/'
+    'index.html#samsung-one-ui';
+const _devOptionsGuideUrl =
+    'https://forensics.socialtic.org/en/how-tos/'
+    '02-how-to-enable-developer-options/index.html#samsung-one-ui';
+
 class AndroidInstallScreen extends ConsumerStatefulWidget {
   const AndroidInstallScreen({super.key});
 
@@ -87,55 +94,10 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
                         'may also need permission to access USB devices.',
                     icon: LucideIcons.monitor,
                   ),
-                _GuideStep(
-                  number: '1',
-                  title: 'Turn on Developer options',
-                  instruction:
-                      'On the phone, open Settings → About phone → Software '
-                      'information, then tap Build number seven times. Enter the '
-                      'phone PIN if asked. Some brands show Build number directly '
-                      'under About phone.',
-                  preview: const _PhonePreview(
-                    title: 'About phone',
-                    rows: ['Device name', 'Android version', 'Build number'],
-                    highlight: 'Build number  ·  tap 7 times',
-                  ),
-                ),
-                _GuideStep(
-                  number: '2',
-                  title: 'Allow USB debugging',
-                  instruction:
-                      'Open Settings → System → Developer options (the location '
-                      'varies by brand), turn on USB debugging, and confirm the '
-                      'phone warning.',
-                  preview: const _PhonePreview(
-                    title: 'Developer options',
-                    rows: [
-                      'Stay awake',
-                      'USB debugging',
-                      'Revoke USB debugging',
-                    ],
-                    highlight: 'USB debugging  ·  On',
-                    toggle: true,
-                  ),
-                ),
-                _GuideStep(
-                  number: '3',
-                  title: 'Connect and authorize this computer',
-                  instruction:
-                      'Use a data-capable USB cable and unlock the phone. On the '
-                      '“Allow USB debugging?” prompt, check the computer name and '
-                      'tap Allow. Only select “Always allow” on a computer you '
-                      'trust. The phone must be authorized before install.',
-                  preview: const _PhonePreview(
-                    title: 'Allow USB debugging?',
-                    rows: [
-                      'RSA key fingerprint',
-                      'Allow access from this computer?',
-                    ],
-                    highlight: 'Cancel                         Allow',
-                    dialog: true,
-                  ),
+                _SamsungAdbGuide(
+                  onOpenAdbGuide: () => _openUrl(context, _adbGuideUrl),
+                  onOpenDevOptionsGuide: () =>
+                      _openUrl(context, _devOptionsGuideUrl),
                 ),
                 const SizedBox(height: 4),
                 FilledButton.icon(
@@ -469,6 +431,28 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
         setState(() => _error = 'Could not prepare phone install: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openUrl(BuildContext context, String url) async {
+    try {
+      final opened = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open the guide in a browser.'),
+          ),
+        );
+      }
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open the guide: $error')),
+        );
+      }
     }
   }
 
@@ -930,18 +914,62 @@ class _SecurityWrapUp extends StatelessWidget {
   );
 }
 
-class _GuideStep extends StatelessWidget {
-  const _GuideStep({
-    required this.number,
+class _GuidePhoto {
+  const _GuidePhoto({
+    required this.asset,
     required this.title,
-    required this.instruction,
-    required this.preview,
+    required this.caption,
   });
 
-  final String number;
+  final String asset;
   final String title;
-  final String instruction;
-  final Widget preview;
+  final String caption;
+}
+
+class _SamsungAdbGuide extends StatelessWidget {
+  const _SamsungAdbGuide({
+    required this.onOpenAdbGuide,
+    required this.onOpenDevOptionsGuide,
+  });
+
+  final VoidCallback onOpenAdbGuide;
+  final VoidCallback onOpenDevOptionsGuide;
+
+  static const List<_GuidePhoto> _adbSteps = [
+    _GuidePhoto(
+      asset: 'assets/images/adb/samsung/samsung_step_1_settings.png',
+      title: 'Open Settings',
+      caption: 'From the home screen, tap the Settings app.',
+    ),
+    _GuidePhoto(
+      asset: 'assets/images/adb/samsung/samsung_step_2_developer_options.png',
+      title: 'Open Developer options',
+      caption: 'In Settings, scroll down and tap Developer options.',
+    ),
+    _GuidePhoto(
+      asset: 'assets/images/adb/samsung/samsung_step_3_usb_debugging.png',
+      title: 'Turn on USB debugging',
+      caption: 'Under Debugging, switch USB debugging on.',
+    ),
+    _GuidePhoto(
+      asset: 'assets/images/adb/samsung/samsung_step_4_allow.png',
+      title: 'Confirm the prompt',
+      caption: 'Tap OK on “Allow USB debugging?”.',
+    ),
+  ];
+
+  static const List<_GuidePhoto> _devSteps = [
+    _GuidePhoto(
+      asset: 'assets/images/adb/samsung/samsung_dev_step_1_about_phone.png',
+      title: 'Open About phone',
+      caption: 'Then tap Software information.',
+    ),
+    _GuidePhoto(
+      asset: 'assets/images/adb/samsung/samsung_dev_step_2_build_number.png',
+      title: 'Tap Build number 7×',
+      caption: 'Developer options then appears in Settings.',
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) => Card(
@@ -960,67 +988,143 @@ class _GuideStep extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 38,
+                height: 38,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: AppColors.primary.withValues(alpha: 0.09),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Text(
-                  number.padLeft(2, '0'),
-                  style: const TextStyle(
-                    color: AppColors.primary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
+                child: const Icon(
+                  LucideIcons.smartphone,
+                  size: 19,
+                  color: AppColors.primary,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Samsung phone · One UI',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Galaxy A54 5G · One UI 5.1 · Android 13',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const Icon(
-                LucideIcons.smartphone,
-                size: 18,
-                color: AppColors.textSecondary,
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'STEP BY STEP',
+                  style: TextStyle(
+                    color: AppColors.primary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 14),
+          Text(
+            'Follow these real screenshots to get the phone ready, then use the '
+            'button below to find it. The screenshots come from the SocialTIC '
+            'Forensics guide, which is linked at the bottom of this card.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              height: 1.5,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 14),
+          _PrerequisiteTile(
+            photos: _devSteps,
+            onOpenGuide: onOpenDevOptionsGuide,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'On the phone',
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 10),
           LayoutBuilder(
             builder: (context, constraints) {
-              final wide = constraints.maxWidth > 720;
-              final copy = Text(
-                instruction,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  height: 1.5,
-                  color: AppColors.textSecondary,
-                ),
+              final width = constraints.maxWidth;
+              final columns = (width / 210).floor().clamp(1, 4).toInt();
+              final cardWidth = ((width - (columns - 1) * 12) / columns)
+                  .clamp(140.0, 200.0)
+                  .toDouble();
+              return Wrap(
+                spacing: 12,
+                runSpacing: 16,
+                children: [
+                  for (var index = 0; index < _adbSteps.length; index++)
+                    _PhotoStep(
+                      photo: _adbSteps[index],
+                      number: index + 1,
+                      width: cardWidth,
+                    ),
+                ],
               );
-              return wide
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(child: copy),
-                        const SizedBox(width: 28),
-                        preview,
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        copy,
-                        const SizedBox(height: 14),
-                        Center(child: preview),
-                      ],
-                    );
             },
+          ),
+          const SizedBox(height: 6),
+          const Divider(height: 26),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                LucideIcons.info,
+                size: 16,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Screenshots: SocialTIC Forensics, “How to enable ADB on an '
+                  'Android device?”. Menu names may vary with the One UI version.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: onOpenAdbGuide,
+                icon: const Icon(LucideIcons.externalLink, size: 16),
+                label: const Text('Open full ADB guide'),
+              ),
+              TextButton.icon(
+                onPressed: onOpenDevOptionsGuide,
+                icon: const Icon(LucideIcons.externalLink, size: 16),
+                label: const Text('Developer options guide'),
+              ),
+            ],
           ),
         ],
       ),
@@ -1028,137 +1132,174 @@ class _GuideStep extends StatelessWidget {
   );
 }
 
-class _PhonePreview extends StatelessWidget {
-  const _PhonePreview({
-    required this.title,
-    required this.rows,
-    required this.highlight,
-    this.toggle = false,
-    this.dialog = false,
-  });
+class _PrerequisiteTile extends StatelessWidget {
+  const _PrerequisiteTile({required this.photos, required this.onOpenGuide});
 
-  final String title;
-  final List<String> rows;
-  final String highlight;
-  final bool toggle;
-  final bool dialog;
+  final List<_GuidePhoto> photos;
+  final VoidCallback onOpenGuide;
 
   @override
   Widget build(BuildContext context) => Container(
-    width: 246,
-    padding: const EdgeInsets.all(6),
     decoration: BoxDecoration(
-      color: const Color(0xFF20222A),
-      borderRadius: BorderRadius.circular(30),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.12),
-          blurRadius: 18,
-          offset: const Offset(0, 8),
-        ),
-      ],
+      color: AppColors.surfaceAlt,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppColors.border.withValues(alpha: 0.4)),
     ),
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(13, 9, 13, 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF5F6FA),
-        borderRadius: BorderRadius.circular(25),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    child: Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        leading: const Icon(
+          LucideIcons.settings2,
+          size: 20,
+          color: AppColors.primary,
+        ),
+        title: Text(
+          'Developer options not showing?',
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        subtitle: const Text('Enable it first with these two steps.'),
         children: [
-          Center(
-            child: Container(
-              width: 44,
-              height: 5,
-              decoration: BoxDecoration(
-                color: const Color(0xFF30323A),
-                borderRadius: BorderRadius.circular(4),
-              ),
+          Text(
+            'Settings → About phone → Software information → tap Build number '
+            'seven times. Enter the phone PIN if asked.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              height: 1.45,
+              color: AppColors.textSecondary,
             ),
           ),
-          const SizedBox(height: 13),
-          Row(
-            children: [
-              const Icon(
-                LucideIcons.smartphone,
-                size: 16,
-                color: AppColors.primary,
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-                ),
-              ),
-            ],
-          ),
-          const Divider(height: 17),
-          for (final row in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 360 ? 2 : 1;
+              final cardWidth =
+                  ((constraints.maxWidth - (columns - 1) * 12) / columns)
+                      .clamp(140.0, 200.0)
+                      .toDouble();
+              return Wrap(
+                spacing: 12,
+                runSpacing: 14,
                 children: [
-                  Expanded(
-                    child: Text(
-                      row,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                  ),
-                  if (toggle && row == 'USB debugging')
-                    const Icon(
-                      LucideIcons.toggleRight,
-                      color: AppColors.primary,
-                      size: 19,
-                    )
-                  else
-                    const Icon(
-                      LucideIcons.chevronRight,
-                      size: 15,
-                      color: AppColors.textSecondary,
+                  for (var index = 0; index < photos.length; index++)
+                    _PhotoStep(
+                      photo: photos[index],
+                      number: index + 1,
+                      width: cardWidth,
                     ),
                 ],
-              ),
-            ),
-          const SizedBox(height: 3),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(
-              color: dialog
-                  ? AppColors.primary.withValues(alpha: 0.1)
-                  : AppColors.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: AppColors.border.withValues(alpha: 0.4),
-              ),
-            ),
-            child: Text(
-              highlight,
-              textAlign: dialog ? TextAlign.center : TextAlign.start,
-              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
-            ),
+              );
+            },
           ),
-          const SizedBox(height: 9),
-          Center(
-            child: Container(
-              width: 58,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFF20222A).withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: onOpenGuide,
+            icon: const Icon(LucideIcons.externalLink, size: 15),
+            label: const Text('Open developer options guide'),
           ),
         ],
       ),
+    ),
+  );
+}
+
+class _PhotoStep extends StatelessWidget {
+  const _PhotoStep({
+    required this.photo,
+    required this.number,
+    required this.width,
+  });
+
+  final _GuidePhoto photo;
+  final int number;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF20222A),
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.12),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: AspectRatio(
+              aspectRatio: 0.462,
+              child: Image.asset(
+                photo.asset,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (context, error, stackTrace) => Container(
+                  color: AppColors.surfaceAlt,
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    LucideIcons.imageOff,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 20,
+              height: 20,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: AppColors.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '$number',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                photo.title,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3),
+        Padding(
+          padding: const EdgeInsets.only(left: 28),
+          child: Text(
+            photo.caption,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
