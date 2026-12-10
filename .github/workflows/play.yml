@@ -131,21 +131,47 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           umask 077
           mkdir -p keystore
           if ! printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keystore/upload-keystore.jks; then
             echo "::error::ANDROID_KEYSTORE_BASE64 is not a valid encoded keystore. Upload the .jks file itself in the Play credentials form."
             exit 1
           fi
-          if ! keytool -list -storetype JKS -keystore keystore/upload-keystore.jks \
-            -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD >/dev/null 2>&1; then
-            echo "::error::The configured keystore password or key alias does not match the uploaded keystore. Re-upload the matching .jks and set its exact alias and passwords."
+          if ! listing="$(LC_ALL=C keytool -list -v -storetype JKS \
+            -keystore keystore/upload-keystore.jks \
+            -storepass:env KEYSTORE_PASSWORD 2>/dev/null)"; then
+            echo "::error::Could not open the uploaded Android keystore with ANDROID_KEYSTORE_PASSWORD."
             exit 1
           fi
+          private_key_aliases="$(printf '%s\n' "$listing" | awk '
+            /^Alias name: / { alias = substr($0, index($0, ": ") + 2) }
+            /^Entry type: PrivateKeyEntry$/ { print alias }
+          ')"
+          alias_count="$(printf '%s\n' "$private_key_aliases" | awk 'NF { n++ } END { print n+0 }')"
+          if printf '%s\n' "$private_key_aliases" | grep -Fxq -- "$KEY_ALIAS"; then
+            resolved_alias="$KEY_ALIAS"
+          elif [ "$alias_count" -eq 1 ]; then
+            resolved_alias="$private_key_aliases"
+            echo "::warning::ANDROID_KEY_ALIAS did not match the keystore; using its only private-key alias. Update the secret to match the keystore."
+          else
+            echo "::error::ANDROID_KEY_ALIAS did not match the keystore, which contains $alias_count private-key aliases. Set the exact alias from the uploaded keystore."
+            exit 1
+          fi
+          csr_file="$(mktemp)"
+          trap 'rm -f "$csr_file"' EXIT
+          if ! keytool -certreq -storetype JKS -keystore keystore/upload-keystore.jks \
+            -alias "$resolved_alias" -storepass:env KEYSTORE_PASSWORD \
+            -keypass:env KEY_PASSWORD -file "$csr_file" >/dev/null 2>&1; then
+            echo "::error::ANDROID_KEY_PASSWORD does not unlock the selected private key."
+            exit 1
+          fi
+          rm -f "$csr_file"
+          trap - EXIT
           {
             echo "storePassword=$KEYSTORE_PASSWORD"
             echo "keyPassword=$KEY_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
+            echo "keyAlias=$resolved_alias"
             echo "storeFile=../keystore/upload-keystore.jks"
           } > android/key.properties
 
