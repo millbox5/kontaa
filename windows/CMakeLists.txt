@@ -60,13 +60,15 @@ include(flutter/generated_plugins.cmake)
 # win_toast 0.2.0 uses C++/WinRT headers that include MSVC's deprecated
 # experimental coroutine header. VS 2026 promotes that deprecation to an error
 # under the plugin's /WX setting; silence it only for this plugin.
+# Its WinRT activation calls also require the WindowsApp import library.
 if(NOT TARGET win_toast_plugin)
   message(FATAL_ERROR
     "win_toast_plugin target is missing; cannot apply the MSVC coroutine warning fix.")
 endif()
 target_compile_definitions(win_toast_plugin PRIVATE
   _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
-message(STATUS "Applied MSVC coroutine warning fix to win_toast_plugin")
+target_link_libraries(win_toast_plugin PRIVATE windowsapp)
+message(STATUS "Applied MSVC coroutine and WinRT linker fixes to win_toast_plugin")
 
 
 # === Installation ===
