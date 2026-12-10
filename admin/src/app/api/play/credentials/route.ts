@@ -17,7 +17,9 @@ import { logAction } from "@/lib/registry";
  * fields that were written, never what was written.
  */
 
-const FIELDS: Record<PlayCredentialField, number> = {
+type ManualCredentialField = Exclude<PlayCredentialField, "oauth_credentials_json">;
+
+const FIELDS: Record<ManualCredentialField, number> = {
   service_account_json: 32_000,
   keystore_base64: 96_000,
   keystore_password: 256,
@@ -37,7 +39,7 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
     const values: Partial<Record<PlayCredentialField, string>> = {};
-    for (const field of Object.keys(FIELDS) as PlayCredentialField[]) {
+    for (const field of Object.keys(FIELDS) as ManualCredentialField[]) {
       const raw = body[field];
       if (raw === undefined || raw === null || String(raw).trim() === "") continue;
       const value = String(raw);

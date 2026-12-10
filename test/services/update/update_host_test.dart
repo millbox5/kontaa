@@ -24,10 +24,7 @@ void main() {
 
     final updater = container.read(autoUpdaterProvider);
 
-    expect(
-      updater.service.client.baseUrl,
-      'https://api.kontaa.kaascan.com',
-    );
+    expect(updater.service.client.baseUrl, 'https://api.kontaa.kaascan.com');
   });
 
   test('a development build keeps checking the server it was given', () {

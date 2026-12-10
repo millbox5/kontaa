@@ -17,7 +17,8 @@ class WindowsNotifications {
 
     final escapedTitle = _escapeXml(title);
     final escapedBody = _escapeXml(body);
-    final xml = '''
+    final xml =
+        '''
 <toast>
   <visual>
     <binding template="ToastGeneric">
@@ -48,7 +49,8 @@ class WindowsNotifications {
         displayName: 'Kontaa',
         iconPath: Platform.resolvedExecutable,
       );
-      if (!available) AppLogger.warning('Windows notifications are not available.');
+      if (!available)
+        AppLogger.warning('Windows notifications are not available.');
       return available;
     } on Object catch (error, stack) {
       AppLogger.warning(

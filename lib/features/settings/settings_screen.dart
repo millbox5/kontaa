@@ -13,6 +13,8 @@ import 'package:kontaa/core/images/image_tools.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/domain/rwanda.dart';
 import 'package:kontaa/features/settings/signature_section.dart';
+import 'package:kontaa/features/backup/data_backup_screen.dart';
+import 'package:kontaa/features/update/android_install_screen.dart';
 import 'package:kontaa/services/profile/profile_uploads.dart';
 import 'package:kontaa/features/update/update_controller.dart';
 import 'package:kontaa/domain/models/school.dart';
@@ -139,6 +141,67 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (session.can('settings.edit'))
+            SectionCard(
+              title: 'School data backup',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Create an encrypted backup of school records or restore '
+                    'one on this phone or computer. Device credentials and '
+                    'licences are never included.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const DataBackupScreen(),
+                        ),
+                      ),
+                      icon: const Icon(LucideIcons.shieldCheck),
+                      label: const Text('Back up or restore school data'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if ((Platform.isWindows || Platform.isLinux) &&
+              session.can('settings.edit'))
+            SectionCard(
+              title: 'Install on an Android phone',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Connect a phone by USB, follow the illustrated setup, '
+                    'and install the latest Kontaa release without uninstalling '
+                    'or clearing its local data.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AndroidInstallScreen(),
+                        ),
+                      ),
+                      icon: const Icon(LucideIcons.smartphone),
+                      label: const Text('Open phone install guide'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           SectionCard(
             title: 'Licence',
             child: EntryRow(

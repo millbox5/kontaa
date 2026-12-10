@@ -113,30 +113,47 @@ purged, and `_superusers` is never touched from either screen.
 **Devices** (`/devices`) — `sync_devices`: install id, machine id, label, app version,
 last seen, last pull, and the same Remove/Delete actions for retiring stale rows.
 
+**Virtual office** (`/office`) — a live view of registered school users and the
+computers they use. Presence is based on a signed-in session or a device sync
+within the last 30 minutes; user account access is shown separately. Live
+feedback questions and answer counts appear alongside the school offices, with
+a link to push another question. The view refreshes every minute.
+
 **Play Store** (`/play`) — edit the Android store listing (title, short and full
 description, release notes, track and release status) and publish it. The panel
-holds neither the Play service account, the upload keystore nor a GitHub token:
+holds neither the Google OAuth client secret, Play refresh token, upload keystore
+nor a GitHub token:
 it asks the licensing server to dispatch `.github/workflows/play.yml` with the
 `GITHUB_RELEASES_REPO` and `GITHUB_TOKEN` that server already has (the token
 needs **Actions: write**). That workflow builds the signed AAB, renders the app's
 screens as 1080×1920 phone screenshots, writes the listing into
-`fastlane/metadata/android/en-US/` and uploads everything with `fastlane
-supply`. The page also lists recent runs. Pushing a `v*` tag runs the same
+`fastlane/metadata/android/en-US/` and uploads through the Play Developer API
+(or Fastlane for an existing service-account setup). The page also lists recent
+runs. Pushing a `v*` tag runs the same
 workflow with the checked-in listing and the internal/draft defaults.
 
-The same page saves the **Play credentials** the workflow reads: paste the
-service-account JSON (or pick the file), upload the `.jks`, type the passwords
-and alias, and the licensing server encrypts each value with the repository's
-public key and writes it as GitHub Actions secrets (`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`,
-`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD`) — no GitHub visit, no `.env` edit; the token then also
-needs **Secrets: write**. Secrets are write-only by design: after saving, the
-card shows only names and "set <when>", values can never be read back, and the
-audit row records which fields were written, never what. Keep your own copy of
-the key file and keystore — once saved here, the panel is not a backup.
+The **Connect Google Play** button opens Google's consent page; sign in with a
+Google account that has release access to this app in Play Console. The
+licensing server stores the returned OAuth refresh token, encrypted as the
+`GOOGLE_PLAY_OAUTH_JSON` GitHub Actions secret. Configure the OAuth web client,
+callback and return URLs on the licensing server as documented in
+`backend/deploy.env.example`; the OAuth callback URL must also be registered in
+Google Cloud. The GitHub token needs **Secrets: read** to show credential status,
+**Secrets: write** to save credentials and **Actions: write** to publish. The
+Android upload keystore, passwords and alias still need to be
+entered once on this page and are stored as `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
+Secrets are write-only by design; keep your own backup of the keystore.
+Existing `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` setups continue to work.
 
-**Backups** (`/backups`) — two kinds:
+**Backups** (`/backups`) — three kinds:
 
+- *Google Drive system backup*: encrypted full restore points containing the
+  PocketBase archive, a consistent MySQL snapshot, backend data volume and
+  published releases. Google OAuth uses the `drive.file` scope, tokens are
+  encrypted in MySQL, and the archive is AES-256-GCM encrypted before upload.
+  The page supports daily 02:00 UTC backups, retention, typed full-system
+  restore confirmation and a pre-restore safety copy.
 - *Whole instance* through PocketBase's own backup API: create, list with sizes,
   download via the panel (the files token never reaches the browser), restore, delete.
   Restore replaces the entire instance, so it sits behind a typed confirmation.
@@ -146,6 +163,17 @@ the key file and keystore — once saved here, the panel is not a backup.
 
 Below them, the panel's own recent actions are listed, so an operator can see who did
 what.
+
+Drive setup is backend-side: enable Google Drive API in Google Cloud, create a
+Web OAuth client, register
+`https://<backend-host>/api/v1/admin/google-drive/oauth/callback`, then set the
+`GOOGLE_DRIVE_OAUTH_*` variables and a generated
+`GOOGLE_DRIVE_BACKUP_ENCRYPTION_KEY` in the backend deployment environment
+(see `backend/deploy.env.example`). Set the same `PB_URL` and superuser
+credentials/token used by the panel so automatic backups can include and
+restore PocketBase as well as MySQL. Keep the encryption key backed up
+separately: encrypted Drive archives cannot be restored without it. Restore
+replaces all system data and should only be run while schools are not writing.
 
 **Danger zone** (`/danger`) — one action that empties both stores before go-live, so
 a new deployment does not inherit test schools. It deletes every row in the 17 synced

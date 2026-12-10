@@ -90,6 +90,22 @@ class Settings(BaseSettings):
     # default is the Play publish workflow on the main branch.
     github_play_workflow: str = "play.yml"
     github_play_ref: str = "main"
+    # Google OAuth web client used to connect a Play Console account from the
+    # panel. The redirect URI must match the Google Cloud OAuth client.
+    google_play_oauth_client_id: str = ""
+    google_play_oauth_client_secret: str = ""
+    google_play_oauth_redirect_uri: str = ""
+    google_play_oauth_return_url: str = ""
+    google_play_oauth_state_secret: str = ""
+    # Google Drive OAuth and authenticated encrypted system backups.
+    google_drive_oauth_client_id: str = ""
+    google_drive_oauth_client_secret: str = ""
+    google_drive_oauth_redirect_uri: str = ""
+    google_drive_oauth_return_url: str = ""
+    google_drive_oauth_state_secret: str = ""
+    google_drive_backup_encryption_key: str = ""
+    # Persistent backend data and release volumes included in Drive backups.
+    backup_data_dir: str = "data"
 
     # ------------------------------------------------------- cloud sign-in
     # Signs OTP hashes and session tokens. Give every deployment its own value.

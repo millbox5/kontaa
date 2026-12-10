@@ -34,6 +34,7 @@ const NAV: NavGroup[] = [
     title: "Schools",
     items: [
       { href: "/schools", label: "Schools", hint: "Tenants and their details", icon: "schools" },
+      { href: "/office", label: "Virtual office", hint: "See users and computers online", icon: "office" },
       { href: "/accounts", label: "Accounts & access", hint: "Pause a school or deactivate a person; the app obeys", icon: "accounts" },
       { href: "/records", label: "Records", hint: "Remove, restore, or purge any row", icon: "records" },
       { href: "/devices", label: "Devices", hint: "What has been syncing", icon: "devices" },
@@ -44,6 +45,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: "/releases", label: "App releases", hint: "Publish updates to schools", icon: "releases" },
       { href: "/rollout", label: "IT rollout", hint: "One command to sync and update school computers", icon: "rollout" },
+      { href: "/android-install", label: "Android rollout", hint: "Share a controlled USB install guide with school IT", icon: "android" },
       { href: "/content", label: "App content", hint: "Dashboard illustration and announcements in any language", icon: "content" },
       { href: "/feedback", label: "Feedback", hint: "Pop up a question in the app and read the answers", icon: "feedback" },
       { href: "/play", label: "Play Store", hint: "Publish the AAB, listing and screenshots", icon: "play" },

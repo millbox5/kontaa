@@ -11,10 +11,12 @@ import {
   MessageSquareHeart,
   Menu,
   MonitorSmartphone,
+  PanelsTopLeft,
   Rocket,
   School,
   Sparkles,
   Store,
+  Smartphone,
   Table2,
   Terminal,
   Trash2,
@@ -39,12 +41,14 @@ export type NavIcon =
   | "payments"
   | "releases"
   | "rollout"
+  | "android"
   | "content"
   | "feedback"
   | "play"
   | "schools"
   | "accounts"
   | "devices"
+  | "office"
   | "records"
   | "backups"
   | "danger";
@@ -57,12 +61,14 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   payments: CreditCard,
   releases: Rocket,
   rollout: Terminal,
+  android: Smartphone,
   content: Megaphone,
   feedback: MessageSquareHeart,
   play: Store,
   schools: School,
   accounts: Users,
   devices: MonitorSmartphone,
+  office: PanelsTopLeft,
   records: Table2,
   backups: DatabaseBackup,
   danger: Trash2,

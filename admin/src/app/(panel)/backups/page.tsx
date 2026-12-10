@@ -1,37 +1,64 @@
 import { BackupActions } from "@/components/backups/backup-actions";
 import { CreateBackupForm } from "@/components/backups/create-backup-form";
+import { GoogleDriveBackups } from "@/components/backups/google-drive-backups";
 import { Cell, Empty, Panel, Row, Table } from "@/components/ui";
 import { currentAdmin } from "@/lib/current-admin";
 import { formatSize, listBackups } from "@/lib/backups";
+import { licenceServerConfigured } from "@/lib/env";
+import { call } from "@/lib/licence/server";
+import type { GoogleDrivePayload } from "@/lib/google-drive";
 import { formatMoment, moment, text } from "@/lib/records";
 import { recentActions } from "@/lib/registry";
 import { listSchools } from "@/lib/schools";
 
 /**
- * Two kinds of backup, on one page, because they answer different questions.
+ * The available backup and export paths, on one page, because they answer
+ * different recovery questions.
  *
  * PocketBase's own zip is the whole instance — fast, complete, and the thing to
  * reach for before an upgrade. A per-school export is JSON the panel reads back
  * through the same walk it writes, which is what you hand a school or compare
  * against their dashboard. Neither replaces the other: only the zip restores.
  */
-export default async function BackupsPage() {
+export default async function BackupsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ googleDrive?: string }>;
+}) {
   const { pb } = await currentAdmin();
   const [files, schools, actions] = await Promise.all([
     listBackups(pb).catch(() => []),
     listSchools(pb),
     recentActions(pb, 15).catch(() => []),
   ]);
+  let drive: GoogleDrivePayload | null = null;
+  let driveError = "";
+  if (licenceServerConfigured()) {
+    try {
+      drive = await call<GoogleDrivePayload>("/api/v1/admin/google-drive/backups");
+    } catch (cause) {
+      driveError = cause instanceof Error ? cause.message : "Google Drive backup status is unavailable.";
+    }
+  } else {
+    driveError = "Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to use managed Google Drive backups.";
+  }
+  const callbackResult = (await searchParams)?.googleDrive ?? "";
 
   return (
     <div className="space-y-6">
       <header>
         <h1 className="text-[28px] font-bold leading-tight text-ink">Backups</h1>
         <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
-          Whole-instance archives and per-school exports, and the record of what
-          this panel has changed.
+          Encrypted cloud system backups, PocketBase archives, per-school exports,
+          and the record of what this panel has changed.
         </p>
       </header>
+
+      <GoogleDriveBackups
+        initial={drive}
+        initialError={driveError}
+        callbackResult={callbackResult}
+      />
 
       <Panel
         title="Whole instance"

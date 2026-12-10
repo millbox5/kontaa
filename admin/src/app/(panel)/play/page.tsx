@@ -29,11 +29,16 @@ function runTone(run: PlayRun): "active" | "pending" | "revoked" | "neutral" {
 
 /**
  * Google Play publishing. The panel edits the listing and asks the licensing
- * server to run the same workflow a version tag runs, so the AAB, keystore and
- * Play service account never leave CI and the panel needs no GitHub token.
+ * server to run the same workflow a version tag runs, so the AAB and publishing
+ * credentials stay in CI and the panel needs no GitHub token.
  */
-export default async function PlayPage() {
+export default async function PlayPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ google?: string }>;
+}) {
   await currentAdmin();
+  const { google } = await searchParams;
   const serverConfigured = licenceServerConfigured();
   let status: PlayStatus | null = null;
   let runs: PlayRun[] = [];
@@ -70,8 +75,8 @@ export default async function PlayPage() {
           <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
             Publish the Android app to Google Play with this listing, its release notes and
             screenshots generated from the app. The panel asks the licensing server to start
-            the same CI workflow a version tag runs; the signed AAB and the Play key stay in
-            GitHub Actions.
+            the same CI workflow a version tag runs; the signed AAB and Play publishing
+            credentials stay in GitHub Actions.
           </p>
         </div>
         <a
@@ -104,6 +109,15 @@ export default async function PlayPage() {
         </Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {google === "connected" ? (
+        <Notice tone="ok">
+          Google Play is connected. The workflow can now publish using this account.
+        </Notice>
+      ) : google === "denied" ? (
+        <Notice tone="error">Google authorization was cancelled. No account was connected.</Notice>
+      ) : google === "failed" ? (
+        <Notice tone="error">Google Play could not be connected. Check OAuth setup and try again.</Notice>
+      ) : null}
 
       <Panel
         title="Store listing"
@@ -114,12 +128,12 @@ export default async function PlayPage() {
 
       <Panel
         title="Play credentials"
-        description="The Play service account key and the upload keystore that the workflow reads from GitHub Actions. Saving here encrypts each value and replaces the secret on the repository — write-only, never shown again, so keep your own backup of the files."
+        description="Connect a Google account with Play Console release access in one step. The Android upload keystore and its passwords are still saved as write-only GitHub Actions secrets."
       >
         {credentialError ? (
           <Notice tone="error">
-            {credentialError} If this names a permission, give GITHUB_TOKEN “Secrets: write” on{" "}
-            {status?.repo}.
+            {credentialError} Status requires GITHUB_TOKEN “Secrets: read”; saving credentials
+            requires “Secrets: write” on {status?.repo}.
           </Notice>
         ) : null}
         {credentialStatus ? (

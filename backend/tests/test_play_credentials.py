@@ -81,8 +81,8 @@ def test_status_reports_presence_never_values(client, keypair, monkeypatch):
     assert body["repo"] == "acme/kontaa"
     by_field = {c["field"]: c for c in body["credentials"]}
     assert set(by_field) == {
-        "service_account_json", "keystore_base64", "keystore_password",
-        "key_alias", "key_password",
+        "service_account_json", "oauth_credentials_json", "keystore_base64",
+        "keystore_password", "key_alias", "key_password",
     }
     assert by_field["key_alias"]["present"] is True
     assert by_field["key_alias"]["updatedAt"] == "2026-09-30T08:00:00Z"
@@ -122,6 +122,31 @@ def test_save_encrypts_each_field_and_answers_with_status(client, keypair, monke
     assert {c["secret"] for c in r.json()["credentials"]} == set(play_credentials.SECRET_NAMES)
 
 
+def test_oauth_credentials_are_validated_and_encrypted(client, keypair, monkeypatch):
+    secret, key_b64 = keypair
+    puts = make_transport(monkeypatch, key_b64)
+    oauth = {
+        "client_id": "oauth-client-id",
+        "client_secret": "oauth-client-secret",
+        "refresh_token": "oauth-refresh-token",
+    }
+
+    r = client.put(
+        "/api/v1/admin/play/credentials",
+        json={"oauth_credentials_json": json.dumps(oauth)},
+        headers=H,
+    )
+    assert r.status_code == 400  # OAuth tokens are only accepted from the Google callback.
+    assert puts == []
+
+    # The callback uses the same validated secret writer directly.
+    import asyncio
+
+    asyncio.run(play_credentials.save_credentials({"oauth_credentials_json": json.dumps(oauth)}))
+    assert [name for name, _ in puts] == ["GOOGLE_PLAY_OAUTH_JSON"]
+    assert json.loads(decrypt(secret, puts[0][1])) == oauth
+
+
 def test_only_the_fields_you_send_are_written(client, keypair, monkeypatch):
     _secret, key_b64 = keypair
     puts = make_transport(monkeypatch, key_b64)
@@ -156,6 +181,14 @@ def test_validation_happens_before_github_is_touched(client, keypair, monkeypatc
     )
     assert r.status_code == 400
     assert "private_key" in r.json()["detail"]
+
+    r = client.put(
+        "/api/v1/admin/play/credentials",
+        json={"oauth_credentials_json": json.dumps({"client_id": "id"})},
+        headers=H,
+    )
+    assert r.status_code == 400
+    assert "Nothing to save" in r.json()["detail"]
 
     r = client.put(
         "/api/v1/admin/play/credentials",
@@ -219,4 +252,5 @@ def test_missing_setup_answers_503(client, monkeypatch):
 def test_module_names_match_the_workflow(client):
     names = {secret for _f, secret, _l in play_credentials.CREDENTIAL_FIELDS}
     assert "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" in names
+    assert "GOOGLE_PLAY_OAUTH_JSON" in names
     assert "ANDROID_KEYSTORE_BASE64" in names

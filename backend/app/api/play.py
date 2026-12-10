@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from app import play_admin, play_credentials
@@ -83,6 +84,42 @@ async def admin_play_credentials_save(
     _admin(x_admin_token, x_admin_actor)
     try:
         return await play_credentials.save_credentials(body.model_dump())
+    except play_admin.PlayError as exc:
+        raise _failure(exc) from exc
+
+
+@router.post("/api/v1/admin/play/oauth/start")
+def admin_play_oauth_start(
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+) -> dict[str, str]:
+    """Starts the browser-based Google Play account consent flow."""
+    _admin(x_admin_token, x_admin_actor)
+    try:
+        return {"url": play_admin.oauth_start_url()}
+    except play_admin.PlayError as exc:
+        raise _failure(exc) from exc
+
+
+@router.get("/api/v1/admin/play/oauth/callback")
+async def admin_play_oauth_callback(
+    code: str | None = None,
+    state: str = "",
+    error: str | None = None,
+) -> RedirectResponse:
+    """Completes Google consent and stores the refresh token as a GitHub secret."""
+    try:
+        if not play_admin.verify_oauth_state(state):
+            raise play_admin.PlayError("The Google Play authorization expired or could not be verified.", 400)
+        if error or not code:
+            result = "denied"
+        else:
+            await play_admin.finish_oauth(code, state)
+            result = "connected"
+    except play_admin.PlayError:
+        result = "failed"
+    try:
+        return RedirectResponse(play_admin.oauth_result_url(result), status_code=303)
     except play_admin.PlayError as exc:
         raise _failure(exc) from exc
 

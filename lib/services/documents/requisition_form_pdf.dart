@@ -466,11 +466,7 @@ class RequisitionFormPdf {
         pw.SizedBox(height: 10),
         filled('Requested by:', form.requester.name, width: 230),
         pw.SizedBox(height: 5),
-        pw.Row(
-          children: [
-            pw.Text('Department : $department', style: value),
-          ],
-        ),
+        pw.Row(children: [pw.Text('Department : $department', style: value)]),
         pw.SizedBox(height: 5),
         pw.Row(
           children: [
@@ -569,7 +565,9 @@ class RequisitionFormPdf {
       children: [
         line('Approved by school Feeding Team :'),
         line('Storekeeper:'),
-        line('Verified by Deputies School Manager in charges of Discipline (DOD):'),
+        line(
+          'Verified by Deputies School Manager in charges of Discipline (DOD):',
+        ),
         pw.Text(
           'Approved by Head teacher: '
           '${headTeacher.isEmpty ? '' : headTeacher.toUpperCase()}'

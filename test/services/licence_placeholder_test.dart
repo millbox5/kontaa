@@ -80,10 +80,7 @@ void main() {
       expect(config.licenceApiBaseUrl, 'https://api.kontaa.kaascan.com');
       // Auth, sync, the activation check and email codes are all one Python
       // backend now, reached at the same unified host.
-      expect(
-        config.verificationApiBaseUrl,
-        'https://api.kontaa.kaascan.com',
-      );
+      expect(config.verificationApiBaseUrl, 'https://api.kontaa.kaascan.com');
     });
 
     test('an explicit licence URL wins and is normalised', () {

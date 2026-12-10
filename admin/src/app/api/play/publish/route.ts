@@ -9,7 +9,7 @@ import { logAction } from "@/lib/registry";
  *
  * No Play or GitHub credentials live here: the licensing server already has
  * the repository and token, and dispatches the same CI job a version tag runs.
- * The signed AAB and the service-account key stay inside Actions.
+ * The signed AAB and Google publishing credentials stay inside Actions.
  */
 export async function POST(request: Request) {
   try {

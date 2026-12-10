@@ -4,7 +4,7 @@ name: Play Store
 # the AAB, the store listing (title, short and full description), the release
 # notes and phone screenshots generated from the app itself.
 #
-# - Pushing a tag like v1.7.0 publishes to the internal track as a draft, so a
+# - Pushing a tag like v1.8.0 publishes to the internal track as a draft, so a
 #   release can be reviewed before it reaches production.
 # - The admin panel's Play Store page asks the licensing server to dispatch
 #   this workflow with a chosen track, release status and listing text. The
@@ -14,8 +14,8 @@ name: Play Store
 # - Can also be triggered by hand from the Actions tab.
 #
 # Required repository secrets:
-#   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON  service-account JSON with Play Console
-#                                     access to com.kontaa.app
+#   GOOGLE_PLAY_OAUTH_JSON            OAuth client ID, secret and user refresh
+#                                     token for a Play Console account
 #   ANDROID_KEYSTORE_BASE64           the upload keystore, as in Build.yml
 #   ANDROID_KEYSTORE_PASSWORD
 #   ANDROID_KEY_ALIAS
@@ -125,16 +125,22 @@ jobs:
         id: creds
         env:
           PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_OAUTH_JSON: ${{ secrets.GOOGLE_PLAY_OAUTH_JSON }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          if [ -z "$PLAY_KEY" ]; then
-            echo "::warning::Set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to publish to Google Play."
+          if [ -z "$PLAY_KEY" ] && [ -z "$PLAY_OAUTH_JSON" ]; then
+            echo "::warning::Connect a Google account from the Play Store page to publish to Google Play."
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::error::Set ANDROID_KEYSTORE_BASE64 and the other ANDROID_* secrets; Play rejects a build signed with a throwaway key."
             exit 1
+          fi
+          if [ -n "$PLAY_OAUTH_JSON" ]; then
+            echo "auth=oauth" >> "$GITHUB_OUTPUT"
+          else
+            echo "auth=service-account" >> "$GITHUB_OUTPUT"
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
@@ -237,16 +243,30 @@ jobs:
           print("Listing lengths are within Play's limits.")
           PY
 
+      - name: Write the Play OAuth credentials
+        if: steps.creds.outputs.ready == 'true' && steps.creds.outputs.auth == 'oauth'
+        env:
+          PLAY_OAUTH_JSON: ${{ secrets.GOOGLE_PLAY_OAUTH_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$PLAY_OAUTH_JSON" > "$RUNNER_TEMP/play-oauth.json"
+
       - name: Write the Play service-account key
-        if: steps.creds.outputs.ready == 'true'
+        if: steps.creds.outputs.ready == 'true' && steps.creds.outputs.auth == 'service-account'
         env:
           PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           umask 077
           printf '%s' "$PLAY_KEY" > "$RUNNER_TEMP/play-service-account.json"
 
+      - name: Publish to Google Play with OAuth
+        if: steps.creds.outputs.ready == 'true' && steps.creds.outputs.auth == 'oauth'
+        env:
+          PLAY_OAUTH_FILE: ${{ runner.temp }}/play-oauth.json
+        run: python3 tools/publish_play_oauth.py
+
       - name: Publish to Google Play
-        if: steps.creds.outputs.ready == 'true'
+        if: steps.creds.outputs.ready == 'true' && steps.creds.outputs.auth == 'service-account'
         env:
           PLAY_KEY_FILE: ${{ runner.temp }}/play-service-account.json
         run: |
