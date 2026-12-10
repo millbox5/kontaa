@@ -89,6 +89,35 @@ def test_text_and_yesno_validation(client):
     assert results["answers"][0]["comment"] == ""
 
 
+def test_direct_feedback_is_saved_for_admin_without_a_survey(client):
+    sent = client.post(
+        "/api/v1/app/feedback",
+        json={
+            "message": "Please make stock transfers easier.",
+            "installId": "inst-1",
+            "userId": "u1",
+            "userName": "Bursar",
+            "schoolCode": "GSK",
+            "appVersion": "1.7.0",
+        },
+    )
+    assert sent.status_code == 200 and sent.json()["ok"] is True
+
+    messages = client.get("/api/v1/admin/content", headers=ADMIN).json()[
+        "feedbackMessages"
+    ]
+    assert len(messages) == 1
+    assert messages[0]["message"] == "Please make stock transfers easier."
+    assert messages[0]["userName"] == "Bursar"
+    assert messages[0]["schoolCode"] == "GSK"
+    assert messages[0]["appVersion"] == "1.7.0"
+
+    assert client.post(
+        "/api/v1/app/feedback",
+        json={"message": " ", "installId": "inst-1"},
+    ).status_code == 400
+
+
 def test_targeting_pause_and_ask_again(client):
     survey = ask(client, schoolCode="GSK").json()
     assert client.get("/api/v1/app/content", params={"school": "OTHER"}).json()["surveys"] == []

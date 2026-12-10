@@ -65,6 +65,8 @@ export interface AppContentOverview {
   announcements: Announcement[];
   /** Absent on a server that predates feedback requests. */
   surveys?: Survey[];
+  /** Direct messages sent from the app's Support page. */
+  feedbackMessages?: DirectFeedbackMessage[];
   maxImageBytes: number;
   kinds: AnnouncementKind[];
 }
@@ -169,6 +171,16 @@ export interface FeedbackRecipient {
   name: string;
   email: string;
   active: boolean;
+}
+
+export interface DirectFeedbackMessage {
+  id: string;
+  schoolCode: string;
+  userName: string;
+  userEmail: string;
+  appVersion: string;
+  message: string;
+  createdAt: string;
 }
 
 export interface SurveyAnswer {

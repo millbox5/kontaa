@@ -49,8 +49,9 @@ class WindowsNotifications {
         displayName: 'Kontaa',
         iconPath: Platform.resolvedExecutable,
       );
-      if (!available)
+      if (!available) {
         AppLogger.warning('Windows notifications are not available.');
+      }
       return available;
     } on Object catch (error, stack) {
       AppLogger.warning(

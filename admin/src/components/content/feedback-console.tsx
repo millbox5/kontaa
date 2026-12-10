@@ -7,6 +7,7 @@ import { Button, Empty, Field, Input, Notice, Panel, Pill, Select, Textarea } fr
 import { api, ApiError } from "@/lib/api-client";
 import type {
   AppContentOverview,
+  DirectFeedbackMessage,
   FeedbackRecipient,
   Survey,
   SurveyInput,
@@ -125,8 +126,15 @@ const written = (d: Draft) =>
     return !!t && (t.title.trim() !== "" || t.body.trim() !== "");
   });
 
-export function FeedbackConsole({ initial }: { initial: Survey[] }) {
+export function FeedbackConsole({
+  initial,
+  initialMessages,
+}: {
+  initial: Survey[];
+  initialMessages: DirectFeedbackMessage[];
+}) {
   const [list, setList] = useState(initial);
+  const [messages, setMessages] = useState(initialMessages);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editing, setEditing] = useState<Survey | null>(null);
   const [tab, setTab] = useState("en");
@@ -144,6 +152,7 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
   const refresh = useCallback(async () => {
     const overview = await api<AppContentOverview>("/api/content");
     setList(overview.surveys ?? []);
+    setMessages(overview.feedbackMessages ?? []);
   }, []);
 
   useEffect(() => {
@@ -619,6 +628,31 @@ export function FeedbackConsole({ initial }: { initial: Survey[] }) {
                     </li>
                   );
                 })}
+              </ul>
+            )}
+          </Panel>
+          <Panel
+            title="Direct feedback"
+            description="Messages people send from Support in the app, without a popup."
+          >
+            {messages.length === 0 ? (
+              <Empty>No direct feedback yet.</Empty>
+            ) : (
+              <ul className="max-h-[560px] space-y-2.5 overflow-auto">
+                {messages.map((item) => (
+                  <li
+                    key={item.id}
+                    className="rounded-[12px] bg-surface-alt/50 p-3 ring-1 ring-line"
+                  >
+                    <p className="whitespace-pre-wrap text-[13px] text-ink">
+                      {item.message}
+                    </p>
+                    <p className="mt-2 text-[11px] text-ink-faint">
+                      {item.userName || item.userEmail || "App user"} ·{" "}
+                      {item.schoolCode || "School not set"} · {when(item.createdAt)}
+                    </p>
+                  </li>
+                ))}
               </ul>
             )}
           </Panel>

@@ -143,7 +143,7 @@ export function GoogleDriveBackups({
   return (
     <Panel
       title="Google Drive system backup"
-      description="Encrypted backups of the PocketBase instance, MySQL database, backend files and published releases."
+      description="Encrypted backups of the Python backend database, backend files and published releases."
       actions={
         <div className="flex items-center gap-2">
           <GoogleDriveLogo className="size-7" />
@@ -156,7 +156,7 @@ export function GoogleDriveBackups({
       <div className="space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           <Info icon={<HardDriveDownload size={17} />} title="Full coverage">
-            PocketBase records and files, MySQL tables, backend data volumes and app releases in one restore point.
+            Python backend MySQL tables, backend data volumes and app releases in one restore point.
           </Info>
           <Info icon={<ShieldCheck size={17} />} title="Encrypted before upload">
             Backup archives use AES-256-GCM encryption. The encryption key stays in the backend environment, not Drive.
@@ -172,16 +172,16 @@ export function GoogleDriveBackups({
           </Notice>
         ) : null}
         {state?.driveError ? <Notice tone="error">{state.driveError} Try reconnecting the Google account.</Notice> : null}
-        {state && !state.pocketbaseConfigured ? (
+        {state && !state.databaseConfigured ? (
           <Notice tone="error">
-            Full system backups also need backend PocketBase access. Set <code>PB_URL</code> and <code>PB_ADMIN_TOKEN</code> or the superuser email/password on the backend.
+            Full system backups need the Python backend MySQL database. Configure the backend database connection, then reload this page.
           </Notice>
         ) : null}
         {error ? <Notice tone="error">{error}</Notice> : null}
         {notice ? <Notice tone={noticeIsError ? "error" : "ok"}>{notice}</Notice> : null}
         {state?.lastBackupError ? <Notice tone="error">Last automatic or manual backup failed: {state.lastBackupError}</Notice> : null}
         <Notice tone="neutral">
-          MySQL is snapshotted consistently; the separate PocketBase and file volumes are captured one after another. For the closest cross-system point in time, pause school writes during a full backup and always pause them before restoring.
+          MySQL is snapshotted consistently; backend data and release files are captured afterward. Pause school writes during a backup for the closest point-in-time snapshot, and always pause them before restoring.
         </Notice>
 
         {state?.connected ? (
@@ -191,7 +191,7 @@ export function GoogleDriveBackups({
               Connected to <strong>{state.email || "Google account"}</strong>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" tone="primary" onClick={() => void startBackup()} disabled={busy || jobRunning || !state.pocketbaseConfigured}>
+              <Button type="button" tone="primary" onClick={() => void startBackup()} disabled={busy || jobRunning || !state.databaseConfigured}>
                 <CloudUpload size={16} />
                 {jobRunning ? (state.job.action === "restore" ? "Restore running…" : "Backup running…") : "Back up system now"}
               </Button>
@@ -221,7 +221,7 @@ export function GoogleDriveBackups({
               <input
                 type="checkbox"
                 checked={state.autoBackup}
-                disabled={busy || jobRunning}
+                disabled={busy || jobRunning || !state.databaseConfigured}
                 onChange={(event) => void setAutomatic(event.target.checked, state.retentionDays)}
                 className="size-4 accent-primary"
               />
@@ -254,6 +254,9 @@ export function GoogleDriveBackups({
               : `Full system backup saved as ${state.job.name ?? "a new Drive file"}.`}
           </Notice>
         ) : null}
+        {state?.job.state === "succeeded" && state.job.warning ? (
+          <Notice tone="neutral">{state.job.warning}</Notice>
+        ) : null}
         {state?.job.state === "failed" ? <Notice tone="error">{state.job.error || "The system backup operation failed."}</Notice> : null}
 
         <div className="overflow-x-auto rounded-lg ring-1 ring-line">
@@ -268,7 +271,7 @@ export function GoogleDriveBackups({
                   <td className="whitespace-nowrap px-3 py-3 text-ink-soft">{formatMoment(backup.createdTime)}</td>
                   <td className="whitespace-nowrap px-3 py-3 text-ink-soft">{formatSize(Number(backup.size))}</td>
                   <td className="px-3 py-3">
-                    <Button type="button" tone="default" className="min-h-8 px-3 text-[12px]" disabled={busy || jobRunning || !state?.pocketbaseConfigured} onClick={() => setRestoreTarget(backup)}>Restore</Button>
+                    <Button type="button" tone="default" className="min-h-8 px-3 text-[12px]" disabled={busy || jobRunning || !state?.databaseConfigured} onClick={() => setRestoreTarget(backup)}>Restore</Button>
                   </td>
                 </tr>
               ))}
@@ -282,7 +285,7 @@ export function GoogleDriveBackups({
           <ConfirmDialog
             title="Restore the complete system?"
             detail={
-              "This replaces all live PocketBase data and files, every MySQL table row, backend data files and published releases. MySQL rows are restored into the currently deployed compatible schema; application code and migrations are not rolled back. Pause school activity first. A safety backup of the current system is saved to Drive before restoration; keep the backend running and do not close this page until the job finishes."
+              "This replaces Python backend MySQL data, backend data files and published releases. MySQL rows are restored into the currently deployed compatible schema; application code and migrations are not rolled back. Older backups may contain PocketBase data, which is not restored by the Python backend. Pause school activity first. A safety backup of the current system is saved to Drive before restoration; keep the backend running and do not close this page until the job finishes."
             }
             expect={restoreTarget.name}
             confirmLabel="Restore all system data"

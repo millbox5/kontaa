@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import zipfile
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -97,7 +99,20 @@ def test_encrypted_archive_authenticates_before_restore(tmp_path, drive_config):
     assert not decrypted.exists()
 
 
-def test_full_archive_contains_mysql_pocketbase_and_volume_files(tmp_path, drive_config, monkeypatch):
+def test_auto_backup_only_requires_python_database(drive_config, monkeypatch):
+    drive_config["google_drive_refresh_token"] = "encrypted-refresh-token"
+    monkeypatch.setattr(google_drive.db, "enabled", lambda: True)
+
+    result = google_drive.set_auto_backup(True, retention_days=14)
+
+    assert result["databaseConfigured"] is True
+    assert result["autoBackup"] is True
+    assert result["retentionDays"] == 14
+
+
+def test_full_archive_contains_python_backend_data_without_pocketbase(
+    tmp_path, drive_config, monkeypatch
+):
     data_dir = tmp_path / "data"
     release_dir = tmp_path / "releases"
     data_dir.mkdir()
@@ -107,7 +122,6 @@ def test_full_archive_contains_mysql_pocketbase_and_volume_files(tmp_path, drive
     monkeypatch.setattr(settings, "backup_data_dir", str(data_dir))
     monkeypatch.setattr(settings, "releases_dir", str(release_dir))
     monkeypatch.setattr(google_drive.db, "enabled", lambda: True)
-    monkeypatch.setattr(google_drive.pocketbase, "enabled", lambda: True)
 
     def dump_mysql(target: Path):
         target.mkdir()
@@ -125,13 +139,7 @@ def test_full_archive_contains_mysql_pocketbase_and_volume_files(tmp_path, drive
             ]
         }
 
-    def pocketbase_backup(temp_dir: Path):
-        path = temp_dir / "pocketbase.zip"
-        path.write_bytes(b"PK-pb-snapshot")
-        return path, "pb.zip"
-
     monkeypatch.setattr(google_drive, "_dump_mysql", dump_mysql)
-    monkeypatch.setattr(google_drive, "_pocketbase_backup", pocketbase_backup)
     encrypted = tmp_path / "full.kbackup"
     decrypted = tmp_path / "full.zip"
     google_drive._create_archive(encrypted)
@@ -139,57 +147,19 @@ def test_full_archive_contains_mysql_pocketbase_and_volume_files(tmp_path, drive
 
     with zipfile.ZipFile(decrypted) as archive:
         manifest = google_drive._manifest(archive)
+        assert manifest["version"] == 2
         assert manifest["database"]["tables"][0]["rows"] == 1
         assert archive.read("mysql/schools.jsonl") == b'["A"]\n'
-        assert archive.read("pocketbase.zip") == b"PK-pb-snapshot"
+        assert "pocketbase.zip" not in archive.namelist()
         assert archive.read("files/data/licences.json") == b"{}"
         assert archive.read("files/releases/kontaa.apk") == b"release"
-
-
-def test_pocketbase_backup_download_streams_valid_archive(tmp_path, monkeypatch):
-    backup_name = ""
-    expected_content = b"PK-pocketbase-snapshot"
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == f"/api/backups/{backup_name}"
-        assert request.url.params["token"] == "download-token"
-        return httpx.Response(200, content=expected_content)
-
-    class FakePocketBase:
-        _http = httpx.Client(transport=httpx.MockTransport(handle))
-
-        def _url(self, path: str) -> str:
-            return f"http://pocketbase.test{path}"
-
-        def _admin(self, method: str, path: str, **kwargs) -> httpx.Response:
-            nonlocal backup_name
-            if method == "POST" and path == "/api/backups":
-                backup_name = kwargs["json"]["name"]
-                return httpx.Response(200, json={})
-            if method == "GET" and path == "/api/backups":
-                return httpx.Response(200, json=[{"key": backup_name}])
-            if method == "POST" and path == "/api/files/token":
-                return httpx.Response(200, json={"token": "download-token"})
-            raise AssertionError(f"Unexpected PocketBase call: {method} {path}")
-
-        def _json(self, response: httpx.Response, _what: str):
-            return response.json()
-
-    client = FakePocketBase()
-    monkeypatch.setattr(google_drive.pocketbase, "enabled", lambda: True)
-    monkeypatch.setattr(google_drive.pocketbase, "client", lambda: client)
-
-    path, name = google_drive._pocketbase_backup(tmp_path)
-    assert name.startswith("kontaa_drive_")
-    assert path.read_bytes() == expected_content
-    client._http.close()
 
 
 def test_manifest_checks_member_hashes_and_rejects_bad_entries(tmp_path):
     content = b"mysql table rows\n"
     manifest = {
         "format": google_drive.ARCHIVE_FORMAT,
-        "version": google_drive.ARCHIVE_VERSION,
+        "version": 2,
         "database": {
             "tables": [
                 {"name": "schools", "columns": ["code"], "data": "mysql/schools.jsonl", "schema": "mysql/schools.sql"}
@@ -198,10 +168,50 @@ def test_manifest_checks_member_hashes_and_rejects_bad_entries(tmp_path):
         "files": {
             "mysql/schools.jsonl": hashlib.sha256(content).hexdigest(),
             "mysql/schools.sql": hashlib.sha256(b"create table").hexdigest(),
-            "pocketbase.zip": hashlib.sha256(b"PK").hexdigest(),
         },
     }
     path = tmp_path / "archive.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("mysql/schools.jsonl", content)
+        archive.writestr("mysql/schools.sql", b"create table")
+        archive.writestr("manifest.json", json.dumps(manifest))
+    with zipfile.ZipFile(path) as archive:
+        assert google_drive._manifest(archive)["version"] == 2
+
+    manifest["files"]["mysql/schools.jsonl"] = "0" * 64
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("mysql/schools.jsonl", content)
+        archive.writestr("mysql/schools.sql", b"create table")
+        archive.writestr("manifest.json", json.dumps(manifest))
+    with zipfile.ZipFile(path) as archive:
+        with pytest.raises(google_drive.DriveError, match="integrity"):
+            google_drive._manifest(archive)
+
+
+def test_manifest_accepts_legacy_pocketbase_backup_without_requiring_it_for_new_backups(
+    tmp_path,
+):
+    content = b"mysql table rows\n"
+    manifest = {
+        "format": google_drive.ARCHIVE_FORMAT,
+        "version": 1,
+        "database": {
+            "tables": [
+                {
+                    "name": "schools",
+                    "columns": ["code"],
+                    "data": "mysql/schools.jsonl",
+                    "schema": "mysql/schools.sql",
+                }
+            ]
+        },
+        "files": {
+            "mysql/schools.jsonl": hashlib.sha256(content).hexdigest(),
+            "mysql/schools.sql": hashlib.sha256(b"create table").hexdigest(),
+            "pocketbase.zip": hashlib.sha256(b"PK").hexdigest(),
+        },
+    }
+    path = tmp_path / "legacy.zip"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("mysql/schools.jsonl", content)
         archive.writestr("mysql/schools.sql", b"create table")
@@ -210,15 +220,68 @@ def test_manifest_checks_member_hashes_and_rejects_bad_entries(tmp_path):
     with zipfile.ZipFile(path) as archive:
         assert google_drive._manifest(archive)["version"] == 1
 
-    manifest["files"]["mysql/schools.jsonl"] = "0" * 64
-    with zipfile.ZipFile(path, "w") as archive:
+
+def test_restore_legacy_backup_skips_pocketbase_and_reports_it(
+    tmp_path, drive_config, monkeypatch
+):
+    content = b"mysql table rows\n"
+    manifest = {
+        "format": google_drive.ARCHIVE_FORMAT,
+        "version": 1,
+        "database": {
+            "tables": [
+                {
+                    "name": "schools",
+                    "columns": ["code"],
+                    "data": "mysql/schools.jsonl",
+                    "schema": "mysql/schools.sql",
+                    "rows": 0,
+                }
+            ]
+        },
+        "files": {
+            "mysql/schools.jsonl": hashlib.sha256(content).hexdigest(),
+            "mysql/schools.sql": hashlib.sha256(b"create table").hexdigest(),
+            "pocketbase.zip": hashlib.sha256(b"PK").hexdigest(),
+        },
+    }
+    raw = tmp_path / "legacy.zip"
+    with zipfile.ZipFile(raw, "w") as archive:
         archive.writestr("mysql/schools.jsonl", content)
         archive.writestr("mysql/schools.sql", b"create table")
         archive.writestr("pocketbase.zip", b"PK")
         archive.writestr("manifest.json", json.dumps(manifest))
-    with zipfile.ZipFile(path) as archive:
-        with pytest.raises(google_drive.DriveError, match="integrity"):
-            google_drive._manifest(archive)
+    encrypted = tmp_path / "legacy.kbackup"
+    google_drive._encrypt_file(raw, encrypted)
+
+    restored_tables: list[str] = []
+    monkeypatch.setattr(
+        google_drive,
+        "list_backups",
+        lambda: [{"id": "legacy-id", "name": "legacy.kbackup"}],
+    )
+    monkeypatch.setattr(
+        google_drive,
+        "_download_drive_file",
+        lambda _file_id, destination: shutil.copyfile(encrypted, destination),
+    )
+    monkeypatch.setattr(
+        google_drive, "_create_uploaded_backup", lambda _prefix: {"name": "safety.kbackup"}
+    )
+    monkeypatch.setattr(google_drive, "_stage_backend_files", lambda _archive, _stage: [])
+    monkeypatch.setattr(
+        google_drive,
+        "_restore_mysql",
+        lambda _archive, database: restored_tables.extend(
+            table["name"] for table in database["tables"]
+        ),
+    )
+    monkeypatch.setattr(google_drive.runtime_config, "invalidate", lambda: None)
+
+    result = google_drive.restore_backup("legacy-id", "legacy.kbackup")
+
+    assert restored_tables == ["schools"]
+    assert "PocketBase data" in result["warning"]
 
 
 def test_safe_extract_refuses_path_traversal(tmp_path):
@@ -241,7 +304,7 @@ def test_drive_admin_status_requires_admin_token(monkeypatch):
         lambda: {
             "configured": False,
             "connected": False,
-            "pocketbaseConfigured": False,
+            "databaseConfigured": False,
             "autoBackup": False,
             "retentionDays": 30,
             "job": {},

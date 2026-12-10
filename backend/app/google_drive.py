@@ -24,7 +24,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import httpx
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from app import db, pocketbase
+from app import db
 from app.services import runtime_config
 from app.settings import settings
 
@@ -35,7 +35,7 @@ OAUTH_SCOPES = f"openid email {DRIVE_SCOPE}"
 DRIVE_API = "https://www.googleapis.com/drive/v3"
 DRIVE_UPLOAD_API = "https://www.googleapis.com/upload/drive/v3"
 ARCHIVE_FORMAT = "kontaa-system-backup"
-ARCHIVE_VERSION = 1
+ARCHIVE_VERSION = 2
 ENCRYPTED_HEADER = b"KONTAA-DRIVE-BACKUP-V1\x00"
 BACKUP_LOCK = threading.Lock()
 http_transport: httpx.BaseTransport | None = None
@@ -267,7 +267,7 @@ def status() -> dict[str, Any]:
     return {
         "configured": configured,
         "configurationError": config_error,
-        "pocketbaseConfigured": pocketbase.enabled(),
+        "databaseConfigured": db.enabled(),
         "connected": bool(runtime_config.get("google_drive_refresh_token")),
         "email": runtime_config.get("google_drive_email", "") or "",
         "autoBackup": auto.strip().lower() in {"1", "true", "yes", "on"},
@@ -290,8 +290,11 @@ def set_auto_backup(enabled: bool, retention_days: int = 30) -> dict[str, Any]:
     current = status()
     if enabled and (not current["configured"] or not current["connected"]):
         raise DriveError("Connect Google Drive before enabling automatic backups.", 400)
-    if enabled and not current["pocketbaseConfigured"]:
-        raise DriveError("Configure backend PocketBase access before enabling full-system backups.", 400)
+    if enabled and not current["databaseConfigured"]:
+        raise DriveError(
+            "Configure the Python backend MySQL database before enabling full-system backups.",
+            400,
+        )
     runtime_config.set_many(
         {
             "google_drive_auto_backup": "1" if enabled else "0",
@@ -554,60 +557,6 @@ def _dump_mysql(target: Path) -> dict[str, Any]:
     return {"tables": tables}
 
 
-def _pocketbase_backup(temp_dir: Path) -> tuple[Path, str]:
-    if not pocketbase.enabled():
-        raise DriveError(
-            "PocketBase is not configured on the backend. Set PB_URL and a superuser "
-            "login/token before creating a whole-system backup.",
-            503,
-        )
-    pb = pocketbase.client()
-    name = f"kontaa_drive_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.zip"
-    response = pb._admin("POST", "/api/backups", json={"name": name})
-    pb._json(response, "create a PocketBase backup")
-
-    backup = None
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        listed = pb._json(pb._admin("GET", "/api/backups"), "list PocketBase backups")
-        backup = next((item for item in listed if item.get("key") == name), None)
-        if backup:
-            break
-        time.sleep(1)
-    if not backup:
-        raise DriveError("PocketBase did not finish its backup within three minutes.", 504)
-
-    token = pb._json(pb._admin("POST", "/api/files/token"), "get a PocketBase file token")
-    file_token = str(token.get("token") or "")
-    if not file_token:
-        raise DriveError("PocketBase returned no file download token.", 502)
-    path = temp_dir / "pocketbase.zip"
-    try:
-        with pb._http.stream(
-            "GET",
-            pb._url(f"/api/backups/{name}"),
-            params={"token": file_token},
-            headers={"accept": "application/zip"},
-        ) as response:
-            if response.status_code >= 400:
-                raise DriveError(
-                    f"PocketBase backup download failed (HTTP {response.status_code}).", 502
-                )
-            with path.open("wb") as target:
-                os.chmod(path, 0o600)
-                first = True
-                for chunk in response.iter_bytes(1024 * 1024):
-                    if first and not chunk.startswith(b"PK"):
-                        raise DriveError("PocketBase returned an invalid backup archive.", 502)
-                    first = False
-                    target.write(chunk)
-                if first:
-                    raise DriveError("PocketBase returned an empty backup archive.", 502)
-    except httpx.HTTPError as exc:
-        raise DriveError("PocketBase backup download failed.", 502) from exc
-    return path, name
-
-
 def _path_for(configured: str) -> Path:
     path = Path(configured)
     return path if path.is_absolute() else Path(__file__).resolve().parents[1] / path
@@ -632,15 +581,14 @@ def _add_directory(zf: zipfile.ZipFile, source: Path, prefix: str, manifest: dic
             manifest[member] = digest.hexdigest()
 
 
-def _create_archive(destination: Path) -> str:
-    if not db.enabled() or not pocketbase.enabled():
-        raise DriveError("A full backup requires both MySQL and PocketBase to be configured.", 503)
+def _create_archive(destination: Path) -> None:
+    if not db.enabled():
+        raise DriveError("The Python backend MySQL database is not configured.", 503)
     with tempfile.TemporaryDirectory(prefix="kontaa-drive-") as work:
         temp = Path(work)
         os.chmod(temp, 0o700)
         mysql_dir = temp / "mysql"
         mysql_manifest = _dump_mysql(mysql_dir)
-        pocketbase_path, pocketbase_name = _pocketbase_backup(temp)
         files_manifest: dict[str, str] = {}
         data_root = _path_for(settings.backup_data_dir)
         releases_root = _path_for(settings.releases_dir)
@@ -651,8 +599,6 @@ def _create_archive(destination: Path) -> str:
                     file_path = mysql_dir / Path(table[key]).name
                     archive.write(file_path, table[key])
                     files_manifest[table[key]] = _sha256_file(file_path)
-            archive.write(pocketbase_path, "pocketbase.zip")
-            files_manifest["pocketbase.zip"] = _sha256_file(pocketbase_path)
             _add_directory(archive, data_root, "data", files_manifest)
             _add_directory(archive, releases_root, "releases", files_manifest)
             manifest = {
@@ -660,7 +606,6 @@ def _create_archive(destination: Path) -> str:
                 "version": ARCHIVE_VERSION,
                 "createdAt": datetime.now(timezone.utc).isoformat(),
                 "database": mysql_manifest,
-                "pocketbaseBackup": pocketbase_name,
                 "files": files_manifest,
             }
             archive.writestr(
@@ -668,7 +613,6 @@ def _create_archive(destination: Path) -> str:
                 json.dumps(manifest, separators=(",", ":"), ensure_ascii=False),
             )
         _encrypt_file(raw_zip, destination)
-    return pocketbase_name
 
 
 def _sha256_file(path: Path) -> str:
@@ -792,12 +736,13 @@ def _manifest(archive: zipfile.ZipFile) -> dict[str, Any]:
     if (
         not isinstance(manifest, dict)
         or manifest.get("format") != ARCHIVE_FORMAT
-        or manifest.get("version") != ARCHIVE_VERSION
+        or type(manifest.get("version")) is not int
+        or manifest.get("version") not in {1, ARCHIVE_VERSION}
         or not isinstance(manifest.get("files"), dict)
         or not isinstance(manifest.get("database"), dict)
     ):
         raise DriveError("The Drive backup format or version is not supported.", 400)
-    required_members = {"pocketbase.zip"}
+    required_members = {"pocketbase.zip"} if manifest["version"] == 1 else set()
     for table in manifest["database"].get("tables", []):
         if not isinstance(table, dict):
             raise DriveError("The MySQL table manifest is invalid.", 400)
@@ -948,29 +893,7 @@ def _stage_backend_files(archive: zipfile.ZipFile, stage: Path) -> list[tuple[Pa
     return swaps
 
 
-def _restore_pocketbase(archive: zipfile.ZipFile, work: Path) -> None:
-    name = f"kontaa_restore_{secrets.token_hex(8)}.zip"
-    pb = pocketbase.client()
-    try:
-        with archive.open("pocketbase.zip") as backup_data:
-            if backup_data.read(2) != b"PK":
-                raise DriveError("The backup's PocketBase archive is invalid.", 400)
-            backup_data.seek(0)
-            response = pb._admin(
-                "POST",
-                "/api/backups/upload",
-                files={"file": (name, backup_data, "application/zip")},
-            )
-            pb._json(response, "upload the PocketBase restore archive")
-    except (KeyError, OSError, zipfile.BadZipFile) as exc:
-        raise DriveError("The backup's PocketBase archive is invalid.", 400) from exc
-    response = pb._admin("POST", f"/api/backups/{name}/restore")
-    pb._json(response, "restore the PocketBase backup")
-
-
 def restore_backup(file_id: str, expected_name: str) -> dict[str, Any]:
-    if not pocketbase.enabled():
-        raise DriveError("PocketBase is unavailable; the complete system cannot be restored.", 503)
     item = next((entry for entry in list_backups() if entry.get("id") == file_id), None)
     if item is None:
         raise DriveError("That Drive backup no longer exists.", 404)
@@ -987,11 +910,11 @@ def restore_backup(file_id: str, expected_name: str) -> dict[str, Any]:
             _decrypt_file(encrypted, raw)
             with zipfile.ZipFile(raw) as archive:
                 manifest = _manifest(archive)
-                # Ensure the complete restore point exists before writing it.
-                if "pocketbase.zip" not in archive.namelist() or "database" not in manifest:
+                if "database" not in manifest:
                     raise DriveError("This backup is missing required system data.", 400)
+                legacy_pocketbase = "pocketbase.zip" in archive.namelist()
                 # This point-in-time safety copy lets an operator recover if a
-                # later restore step fails after one store has been replaced.
+                # later restore step fails after backend data has been replaced.
                 safety_copy = _create_uploaded_backup("kontaa-before-restore")
                 runtime_config.set_many(
                     {"google_drive_last_backup_at": datetime.now(timezone.utc).isoformat()}
@@ -1017,24 +940,26 @@ def restore_backup(file_id: str, expected_name: str) -> dict[str, Any]:
                         if old.exists():
                             old.rename(target)
                     raise
-                # The PocketBase API restores last because it restarts its
-                # service. The UI warns that this spans two independent stores.
-                _restore_pocketbase(archive, work)
-                runtime_config.invalidate()
                 for _target, _new, old in staged:
                     shutil.rmtree(old, ignore_errors=True)
-        return {
+        result = {
             "ok": True,
             "name": expected_name,
             "safetyCopy": (safety_copy or {}).get("name", ""),
         }
+        if legacy_pocketbase:
+            result["warning"] = (
+                "This older backup contains PocketBase data that was not restored by "
+                "the Python-only backend."
+            )
+        return result
     except Exception as exc:
         if safety_copy is None:
             if isinstance(exc, DriveError):
                 raise
             raise DriveError(f"The restore could not be validated: {exc}", 400) from exc
         raise DriveError(
-            "Restore did not complete across all stores. A pre-restore safety backup "
+            "Restore did not complete. A pre-restore safety backup "
             f"was saved to Drive as {safety_copy['name']}. {exc}",
             500,
         ) from exc
@@ -1050,8 +975,11 @@ def start_job(
         raise DriveError(current["configurationError"], 503)
     if not current["connected"]:
         raise DriveError("Connect a Google Drive account before using system backups.", 400)
-    if not current["pocketbaseConfigured"]:
-        raise DriveError("Configure backend PocketBase access before using full-system backups.", 400)
+    if not current["databaseConfigured"]:
+        raise DriveError(
+            "Configure the Python backend MySQL database before using full-system backups.",
+            503,
+        )
     if not BACKUP_LOCK.acquire(blocking=False):
         raise DriveError("A system backup or restore is already running.", 409)
     job_id = secrets.token_urlsafe(18)

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/config/constants.dart';
 import '../../core/errors/exceptions.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/network/dio_client.dart';
@@ -278,6 +279,30 @@ class FeedbackRepository {
       AppLogger.debug('Feedback answer not sent yet: $error');
       return false;
     }
+  }
+
+  Future<void> sendDirectMessage({
+    required String message,
+    required String installId,
+    required String userId,
+    required String userName,
+    required String schoolCode,
+    required String token,
+  }) async {
+    await client.postJson(
+      requestsPath,
+      {
+        'message': message.trim(),
+        'installId': installId,
+        'userId': userId,
+        'userName': userName,
+        'schoolCode': schoolCode,
+        'appVersion': AppConstants.appVersion,
+      },
+      headers: {
+        if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+      },
+    );
   }
 
   /// Fetches live feedback prompts without refreshing unrelated app content.

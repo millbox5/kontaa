@@ -13,6 +13,7 @@ export interface GoogleDriveJob {
   finishedAt?: string;
   backupName?: string;
   name?: string;
+  warning?: string;
   error?: string;
   automatic?: boolean;
 }
@@ -21,7 +22,7 @@ export interface GoogleDriveState {
   configured: boolean;
   configurationError: string;
   driveError?: string;
-  pocketbaseConfigured: boolean;
+  databaseConfigured: boolean;
   connected: boolean;
   email: string;
   autoBackup: boolean;

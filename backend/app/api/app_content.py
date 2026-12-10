@@ -18,6 +18,7 @@ Admin (X-Admin-Token):
 Feedback requests (``app.feedback``):
 
     GET    /api/v1/app/feedback?school=...          live prompts (bearer optional)
+    POST   /api/v1/app/feedback                    direct feedback from the app
     POST   /api/v1/app/feedback/<id>                 an answer (bearer optional)
     GET    /api/v1/admin/content/feedback-recipients?school=...
     POST   /api/v1/admin/content/surveys
@@ -81,6 +82,17 @@ def app_feedback(
 ) -> dict[str, Any]:
     """Feedback prompts are polled more often than the rest of app content."""
     return {"surveys": feedback.live_surveys(school, _who(authorization).get("userId", ""))}
+
+
+@router.post("/api/v1/app/feedback")
+def app_direct_feedback(
+    body: dict[str, Any],
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    try:
+        return feedback.submit_message(body, _who(authorization))
+    except content.ContentError as exc:
+        raise _failure(exc) from exc
 
 
 @router.get("/api/v1/admin/content/feedback-recipients")
@@ -221,6 +233,7 @@ def admin_content(_actor: str = Depends(admin_actor)) -> dict[str, Any]:
         "illustration": content.get_illustration(),
         "announcements": content.list_announcements(),
         "surveys": feedback.list_surveys(),
+        "feedbackMessages": feedback.list_messages(),
         "maxImageBytes": settings.content_image_max_bytes,
         "kinds": list(content.KINDS),
     }

@@ -1,6 +1,10 @@
 import { FeedbackConsole } from "@/components/content/feedback-console";
 import { Notice, PageHeader } from "@/components/ui";
-import { surveys, type Survey } from "@/lib/content/server";
+import {
+  contentOverview,
+  type DirectFeedbackMessage,
+  type Survey,
+} from "@/lib/content/server";
 import { currentAdmin } from "@/lib/current-admin";
 import { licenceServerConfigured } from "@/lib/env";
 
@@ -12,10 +16,13 @@ export default async function FeedbackPage() {
   await currentAdmin();
   const enabled = licenceServerConfigured();
   let list: Survey[] | null = null;
+  let messages: DirectFeedbackMessage[] = [];
   let error = "";
   if (enabled) {
     try {
-      list = await surveys();
+      const overview = await contentOverview();
+      list = overview.surveys ?? [];
+      messages = overview.feedbackMessages ?? [];
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "The Kontaa server could not be read.";
     }
@@ -26,13 +33,13 @@ export default async function FeedbackPage() {
       <PageHeader
         eyebrow="Infrastructure"
         title="Feedback"
-        description="Put a question on screen in the app: rate something, pick an option, say yes or no to a proposal, or write an answer. Write it in any languages; each computer shows its own. The popup appears within about a minute, and the answers arrive here with who sent them."
+        description="Ask a question in the app, target someone active, or read direct messages sent from Support. Popups reach open apps within about 8 seconds."
       />
       {!enabled ? (
         <Notice tone="error">Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to ask for feedback.</Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {list ? <FeedbackConsole initial={list} /> : null}
+      {list ? <FeedbackConsole initial={list} initialMessages={messages} /> : null}
     </div>
   );
 }

@@ -42,6 +42,7 @@ TITLE_MAX = 140
 BODY_MAX = 800
 OPTION_MAX = 80
 COMMENT_MAX = 1000
+MESSAGE_MAX = 4000
 
 
 # --------------------------------------------------------------------------- #
@@ -364,3 +365,54 @@ def results(survey_id: str, round_number: int | None = None) -> dict[str, Any]:
             for a in answers[:1000]
         ],
     }
+
+
+def submit_message(body: dict[str, Any], who: dict[str, str]) -> dict[str, Any]:
+    message = _clip(body.get("message"), MESSAGE_MAX)
+    if not message:
+        raise ContentError(400, "Write your feedback first.")
+    install_id = _clip(body.get("installId"), 64)
+    user_id = _clip(who.get("userId") or body.get("userId"), 64)
+    if not install_id and not user_id:
+        raise ContentError(400, "Your feedback is missing who sent it.")
+
+    feedback_id = secrets.token_hex(8)
+    created_at = _iso(_now())
+    with _db() as conn:
+        conn.execute(
+            "INSERT INTO feedback_messages (id, school_code, install_id, user_id, user_name, "
+            "user_email, app_version, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                feedback_id,
+                _clip(who.get("schoolCode") or body.get("schoolCode"), 64),
+                install_id,
+                user_id,
+                _clip(who.get("userName") or body.get("userName"), 191),
+                _clip(who.get("userEmail"), 191),
+                _clip(body.get("appVersion"), 32),
+                message,
+                created_at,
+            ),
+        )
+    return {"ok": True, "id": feedback_id}
+
+
+def list_messages(limit: int = 200) -> list[dict[str, Any]]:
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT id, school_code, user_name, user_email, app_version, message, created_at "
+            "FROM feedback_messages ORDER BY created_at DESC LIMIT ?",
+            (max(1, min(limit, 500)),),
+        ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "schoolCode": row["school_code"],
+            "userName": row["user_name"],
+            "userEmail": row["user_email"],
+            "appVersion": row["app_version"],
+            "message": row["message"],
+            "createdAt": row["created_at"],
+        }
+        for row in rows
+    ]

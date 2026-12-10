@@ -130,15 +130,16 @@ location. It is not stored in the database or Drive; losing it makes encrypted
 backups unrecoverable. OAuth refresh tokens are encrypted with the same key
 before they are persisted in MySQL.
 
-Each Drive restore point includes a consistent MySQL snapshot, a PocketBase
-backup, `/data` (including content, fleet snapshots and licence registry), and
-the `/releases` volume. The archive is encrypted with AES-256-GCM before
-upload. Daily automatic backups run at 02:00 UTC when enabled in the admin
-panel, and the selected retention period prunes old system archives. Full
-restore replaces MySQL rows, backend files and PocketBase data; the panel
+Each Drive restore point includes a consistent Python backend MySQL snapshot,
+`/data` (including content, fleet snapshots and licence registry), and the
+`/releases` volume. PocketBase access is not required. The archive is encrypted
+with AES-256-GCM before upload. Daily automatic backups run at 02:00 UTC when
+enabled in the admin panel, and the selected retention period prunes old system
+archives. Full restore replaces MySQL rows and backend files; the panel
 requires the exact archive filename and saves a pre-restore safety copy first.
-Pause school writes before restoring. This is a whole-system operation, not a
-single-school restore.
+Older version-1 archives remain readable, but their PocketBase data is not
+restored. Pause school writes before restoring. This is a whole-system
+operation, not a single-school restore.
 
 By hand, copy a build into the releases volume with this exact name:
 
