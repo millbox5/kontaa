@@ -39,6 +39,15 @@ devices, suspension, extension and revocation. They require
 them. See `LICENSE.md` for the activation model and `backend/.env.example` for
 signing keys, code pepper and heartbeat policy.
 
+## Requisition fulfillment
+
+The server accepts linked issue/transfer movements and issued-quantity updates
+only after a requisition is approved, unless the signed-in user has
+`requisitions.bypass`. Issued quantities must match recorded movements and stay
+within the approved amount. The client syncs approvals before movements and
+issued line updates after movements, so processing starts only when the full
+approval chain is complete.
+
 ### Activation switch (PocketBase, 1.7+)
 
 The app no longer asks a school to type a key. It signs in, then calls

@@ -18,6 +18,7 @@ class LocalSchema {
     6: _v6,
     7: _v7,
     8: _v8,
+    9: _v9,
   };
 
   static const List<String> _v1 = [
@@ -540,6 +541,22 @@ class LocalSchema {
         WHERE kept.department_id = department_approvers.department_id
           AND kept.user_id = department_approvers.user_id
           AND kept.id = 'dap_' || kept.department_id || '_' || kept.user_id
+      )
+    ''',
+  ];
+
+  static const List<String> _v9 = [
+    '''
+    UPDATE sync_queue
+    SET priority = 5
+    WHERE entity = 'stock_movements'
+    ''',
+    '''
+    UPDATE sync_queue
+    SET priority = 6
+    WHERE entity = 'requisition_lines'
+      AND entity_id IN (
+        SELECT id FROM requisition_lines WHERE quantity_issued > 0
       )
     ''',
   ];

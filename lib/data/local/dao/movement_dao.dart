@@ -9,7 +9,7 @@ import 'inventory_dao.dart';
 /// the movements, which is why every method here is a query over one table.
 class MovementDao extends BaseDao<StockMovement> {
   MovementDao(super.db, super.outbox)
-    : super(table: 'stock_movements', syncPriority: 2);
+    : super(table: 'stock_movements', syncPriority: 5);
 
   @override
   StockMovement fromMap(Map<String, Object?> map) => StockMovement.fromMap(map);

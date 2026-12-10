@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/requisition.dart';
 import 'package:kontaa/domain/models/sync.dart';
 
 import '../support/test_context.dart';
@@ -228,11 +229,81 @@ void main() {
       final batch = await ctx.outbox.nextBatch();
       final entities = batch.map((e) => e.entity).toList();
 
-      // priority 0 = categories/items/stores, 2 = movements
+      // Priority 0 = master data; stock movements follow other transactions.
       expect(entities.last, 'stock_movements');
       expect(entities.where((e) => e == 'stock_movements'), hasLength(1));
       expect(batch.last.priority, greaterThan(batch.first.priority));
     });
+
+    test(
+      'approvals and stock issues sync before issued requisition lines',
+      () async {
+        final pair = await ctx.givenStoreAndItem();
+        final now = DateTime.utc(2026, 1, 1);
+        const requisitionId = 'req_sync_order';
+        const lineId = 'line_sync_order';
+        await ctx.requisitions.save(
+          Requisition(
+            id: requisitionId,
+            code: 'REQ-ORDER',
+            department: 'Science',
+            requestedBy: 'usr_test',
+            requestedAt: now,
+            status: RequisitionStatus.submitted,
+            storeId: pair.store.id,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+        final line = RequisitionLine(
+          id: lineId,
+          requisitionId: requisitionId,
+          itemId: pair.item.id,
+          quantityRequested: 3,
+          quantityApproved: 2,
+          createdAt: now,
+          updatedAt: now,
+        );
+        await ctx.requisitions.lines.save(line);
+        await ctx.requisitions.approvals.save(
+          RequisitionApproval(
+            id: RequisitionApproval.idFor(requisitionId, 'approver'),
+            requisitionId: requisitionId,
+            approverId: 'approver',
+            decision: ApprovalDecision.approved,
+            decidedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+        await ctx.recordMovement(
+          type: MovementType.issue,
+          itemId: pair.item.id,
+          storeId: pair.store.id,
+          quantity: 2,
+          requisitionId: requisitionId,
+        );
+        await ctx.requisitions.lines.save(
+          line.copyWith(quantityIssued: 2, updatedAt: now),
+        );
+
+        final requisitionChanges = (await ctx.outbox.nextBatch())
+            .where(
+              (entry) =>
+                  entry.entity.startsWith('requisition_') ||
+                  entry.entity == 'requisitions' ||
+                  entry.entity == 'stock_movements',
+            )
+            .toList();
+        expect(requisitionChanges.map((entry) => entry.entity), [
+          'requisitions',
+          'requisition_approvals',
+          'stock_movements',
+          'requisition_lines',
+        ]);
+        expect(requisitionChanges.map((entry) => entry.priority), [3, 4, 5, 6]);
+      },
+    );
   });
 
   group('soft delete', () {
