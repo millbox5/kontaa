@@ -75,6 +75,7 @@ dependencies:
   archive: ^4.5.2
   xml: ^7.0.1
   open_filex: ^4.7.0
+  win_toast: ^0.2.0
 
 dev_dependencies:
   flutter_test:

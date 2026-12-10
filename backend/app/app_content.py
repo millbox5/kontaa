@@ -121,6 +121,20 @@ _SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_survey_responses ON survey_responses (survey_id, round)",
+    """
+    CREATE TABLE IF NOT EXISTS feedback_messages (
+        id          TEXT PRIMARY KEY,
+        school_code TEXT NOT NULL DEFAULT '',
+        install_id  TEXT NOT NULL DEFAULT '',
+        user_id     TEXT NOT NULL DEFAULT '',
+        user_name   TEXT NOT NULL DEFAULT '',
+        user_email  TEXT NOT NULL DEFAULT '',
+        app_version TEXT NOT NULL DEFAULT '',
+        message     TEXT NOT NULL,
+        created_at  TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_feedback_messages ON feedback_messages (created_at)",
 )
 
 
