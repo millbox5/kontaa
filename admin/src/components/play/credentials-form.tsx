@@ -172,12 +172,15 @@ export function PlayCredentialsForm({
               autoComplete="new-password"
             />
           </Field>
-          <Field label="Key alias" hint={setStatus("key_alias")}>
+          <Field
+            label="Key alias"
+            hint={`${setStatus("key_alias")} — must exactly match the alias inside the uploaded keystore`}
+          >
             <Input
               value={values.key_alias ?? ""}
               onChange={(e) => setField("key_alias", e.target.value)}
               disabled={busy}
-              placeholder="kontaa"
+              placeholder="kontaa-upload"
             />
           </Field>
           <Field label="Key password" hint={setStatus("key_password")}>

@@ -482,14 +482,14 @@
   }
 }
 
-.hero__distortion {
+.hero__pattern {
   position: absolute;
   inset: 0;
   z-index: 0;
-  opacity: 0.95;
+  opacity: 0.7;
 }
 
-.hero__distortion::after {
+.hero__pattern::after {
   content: "";
   position: absolute;
   inset: 0;

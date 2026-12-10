@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 
-import './GridDistortion.css';
+import './grid-distortion.css';
 
 const VERTEX = `#version 300 es
 in vec2 aPosition;
@@ -90,8 +90,9 @@ const GridDistortion = ({
   idle = 0.3,
   clickRipple = true,
   intro = true,
+  interactive = true,
   className = '',
-  style
+  style = undefined
 }) => {
   const rootRef = useRef(null);
   const canvasRef = useRef(null);
@@ -111,6 +112,10 @@ const GridDistortion = ({
   const settingsRef = useRef(settings);
   useEffect(() => {
     settingsRef.current = settings;
+  });
+  const interactiveRef = useRef(interactive);
+  useEffect(() => {
+    interactiveRef.current = interactive;
   });
 
   useEffect(() => {
@@ -424,8 +429,11 @@ const GridDistortion = ({
       }
     });
     visibility.observe(root);
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    const listening = interactiveRef.current;
+    if (listening) {
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+      window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    }
     resize();
 
     return () => {
@@ -434,8 +442,10 @@ const GridDistortion = ({
       controlRef.current = null;
       resizeObserver.disconnect();
       visibility.disconnect();
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerdown', onPointerDown);
+      if (listening) {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerdown', onPointerDown);
+      }
       gl.deleteTexture(imageTexture);
       gl.deleteTexture(fieldTexture);
       gl.deleteBuffer(buffer);

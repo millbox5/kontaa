@@ -511,3 +511,49 @@
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Default page background: the grid-distortion night landscape behind the
+   panel content. The shader only drifts — it never reads the pointer — and the
+   overlay washes it in the active page colour so text and cards stay readable
+   in every mode.
+   --------------------------------------------------------------------------- */
+.admin-background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--th-bg-page);
+}
+
+.admin-background__grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.45;
+}
+
+.admin-background::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      120% 90% at 68% 4%,
+      transparent 0%,
+      color-mix(in srgb, var(--th-bg-page) 62%, transparent) 54%,
+      var(--th-bg-page) 100%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--th-bg-page) 30%, transparent) 0%,
+      color-mix(in srgb, var(--th-bg-page) 74%, transparent) 46%,
+      var(--th-bg-page) 100%
+    );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-background__grid {
+    opacity: 0.35;
+  }
+}

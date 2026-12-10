@@ -94,6 +94,61 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # A tag build without Play credentials stays green, but validates
+      # configured signing inputs before Flutter setup/tests.
+      - name: Check publishing credentials
+        id: creds
+        env:
+          PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_OAUTH_JSON: ${{ secrets.GOOGLE_PLAY_OAUTH_JSON }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$PLAY_KEY" ] && [ -z "$PLAY_OAUTH_JSON" ]; then
+            echo "::warning::Connect a Google account from the Play Store page to publish to Google Play."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] \
+            || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
+            exit 1
+          fi
+          if [ -n "$PLAY_OAUTH_JSON" ]; then
+            echo "auth=oauth" >> "$GITHUB_OUTPUT"
+          else
+            echo "auth=service-account" >> "$GITHUB_OUTPUT"
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Provision the signing key
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          mkdir -p keystore
+          if ! printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keystore/upload-keystore.jks; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not a valid encoded keystore. Upload the .jks file itself in the Play credentials form."
+            exit 1
+          fi
+          if ! keytool -list -storetype JKS -keystore keystore/upload-keystore.jks \
+            -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD >/dev/null 2>&1; then
+            echo "::error::The configured keystore password or key alias does not match the uploaded keystore. Re-upload the matching .jks and set its exact alias and passwords."
+            exit 1
+          fi
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=../keystore/upload-keystore.jks"
+          } > android/key.properties
+
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -117,49 +172,6 @@ jobs:
 
       - name: Resolve version
         run: bash tool/ci_set_version.sh "${GITHUB_REF_NAME}"
-
-      # A tag build without credentials should stay green (the update server
-      # still publishes the build in Build.yml) rather than turn every release
-      # red until Play is configured.
-      - name: Check publishing credentials
-        id: creds
-        env:
-          PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_OAUTH_JSON: ${{ secrets.GOOGLE_PLAY_OAUTH_JSON }}
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$PLAY_KEY" ] && [ -z "$PLAY_OAUTH_JSON" ]; then
-            echo "::warning::Connect a Google account from the Play Store page to publish to Google Play."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Set ANDROID_KEYSTORE_BASE64 and the other ANDROID_* secrets; Play rejects a build signed with a throwaway key."
-            exit 1
-          fi
-          if [ -n "$PLAY_OAUTH_JSON" ]; then
-            echo "auth=oauth" >> "$GITHUB_OUTPUT"
-          else
-            echo "auth=service-account" >> "$GITHUB_OUTPUT"
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
-      - name: Provision the signing key
-        if: steps.creds.outputs.ready == 'true'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          mkdir -p keystore
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keystore/upload-keystore.jks
-          {
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyPassword=$KEY_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "storeFile=../keystore/upload-keystore.jks"
-          } > android/key.properties
 
       - name: Build AAB
         if: steps.creds.outputs.ready == 'true'
