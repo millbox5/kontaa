@@ -21,7 +21,7 @@ def admin_actor(
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
 ) -> str:
     """FastAPI dependency: verify the Admin session or legacy automation token."""
-    if authorization:
+    if isinstance(authorization, str) and authorization.strip():
         from app.api.admin_auth import require_admin
 
         principal = require_admin(authorization)

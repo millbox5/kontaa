@@ -18,6 +18,7 @@ export interface AccessSchool {
   users: number;
   activeUsers: number;
   lastLoginAt: string | null;
+  profile?: Record<string, unknown>;
 }
 
 export interface AccessUser {

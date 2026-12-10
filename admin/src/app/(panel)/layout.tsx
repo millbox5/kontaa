@@ -24,7 +24,10 @@ const NAV: NavGroup[] = [
   {
     title: "Schools",
     items: [
+      { href: "/schools", label: "School profiles", hint: "View school details stored by the backend", icon: "schools" },
       { href: "/accounts", label: "Accounts & access", hint: "Pause a school or deactivate a person", icon: "accounts" },
+      { href: "/office", label: "Virtual office", hint: "See recent user sessions and live feedback", icon: "overview" },
+      { href: "/devices", label: "Devices", hint: "Review computers registered with the backend", icon: "licence" },
     ],
   },
   {
@@ -62,6 +65,9 @@ const PERMISSION_BY_PAGE: Record<string, string> = {
   "/team": "team.manage",
   "/backups": "backups.manage",
   "/licences": "licences.manage",
+  "/schools": "schools.manage",
+  "/office": "devices.manage",
+  "/devices": "devices.manage",
 };
 
 /**

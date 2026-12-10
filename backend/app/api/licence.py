@@ -81,7 +81,7 @@ def _admin(
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
     authorization: str | None = Header(default=None),
 ) -> str:
-    if authorization:
+    if isinstance(authorization, str) and authorization.strip():
         from app.api.admin_auth import require_admin
 
         principal = require_admin(authorization)

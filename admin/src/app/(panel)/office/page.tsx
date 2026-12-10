@@ -1,12 +1,10 @@
 import Link from "next/link";
 
-import { OfficeScene } from "@/components/office-scene";
-import { Empty, Notice, PageHeader, Panel, Pill, StatCard } from "@/components/ui";
-import { currentAdmin } from "@/lib/current-admin";
+import { Empty, Notice, PageHeader, Panel, Pill, Row, StatCard, Table, Cell } from "@/components/ui";
 import { licenceServerConfigured } from "@/lib/env";
-import { buildOffice } from "@/lib/office";
-import { type UnknownRecord } from "@/lib/pocketbase";
+import { officeSnapshot } from "@/lib/office-server";
 import { surveys, type Survey } from "@/lib/content/server";
+import { formatMoment } from "@/lib/records";
 import { OfficeLiveRefresh } from "./office-live-refresh";
 
 export const metadata = { title: "Virtual office" };
@@ -25,21 +23,17 @@ function FeedbackCard({ survey }: { survey: Survey }) {
 }
 
 export default async function OfficePage() {
-  const { pb } = await currentAdmin();
-  const [schools, users, sessions, devices] = await Promise.all([
-    pb.collection("schools").getFullList<UnknownRecord>({ sort: "name" }),
-    pb.collection("users").getFullList<UnknownRecord>(),
-    pb.collection("user_sessions").getFullList<UnknownRecord>({ sort: "-last_seen_at" }),
-    pb.collection("sync_devices").getFullList<UnknownRecord>({ sort: "-last_seen_at" }),
-  ]);
-  const offices = buildOffice(schools, users, sessions, devices);
-  const people = offices.flatMap((school) => school.people);
-  const computers = [
-    ...offices.flatMap((school) => school.people.flatMap((person) => person.computers)),
-    ...offices.flatMap((school) => school.unassignedComputers),
-  ];
-  const onlinePeople = people.filter((person) => person.online).length;
-  const onlineComputers = computers.filter((computer) => computer.online).length;
+  const { sessions, devices, generatedAt } = await officeSnapshot();
+  const now = Date.parse(generatedAt);
+  const onlineSessions = sessions.filter((session) => session.active);
+  const people = new Set(sessions.map((session) => session.email || session.userName).filter(Boolean));
+  const onlinePeople = new Set(
+    onlineSessions.map((session) => session.email || session.userName).filter(Boolean),
+  );
+  const onlineDevices = devices.filter((device) => {
+    const seen = Date.parse(device.lastSeenAt);
+    return Number.isFinite(seen) && now - seen < 30 * 60 * 1000;
+  }).length;
 
   let liveSurveys: Survey[] = [];
   let feedbackError = "";
@@ -57,15 +51,30 @@ export default async function OfficePage() {
       <PageHeader
         eyebrow="Schools"
         title="Virtual office"
-        description="A live view of Kontaa people and the computers they use. Online means the app synced or checked in during the last 30 minutes."
+        description="A live view of Kontaa people and their sessions. Online means the app checked in during the last 30 minutes."
         actions={<OfficeLiveRefresh />}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="People" value={people.length} note={`${people.filter((person) => person.enabled).length} accounts enabled`} />
-        <StatCard label="Online now" value={onlinePeople} note="Signed-in sessions active in the last 30 minutes" tone={onlinePeople ? "success" : "info"} />
-        <StatCard label="Computers" value={computers.length} note={`${onlineComputers} synced in the last 30 minutes`} tone={onlineComputers ? "success" : "info"} />
-        <StatCard label="Live feedback" value={liveSurveys.length} note={licenceServerConfigured() ? "Questions currently pushed to the app" : "Licensing server not configured"} tone="primary" />
+        <StatCard label="People" value={people.size} note="Accounts with a recorded session" />
+        <StatCard
+          label="Online now"
+          value={onlinePeople.size}
+          note="Signed-in sessions active in the last 30 minutes"
+          tone={onlinePeople.size ? "success" : "info"}
+        />
+        <StatCard
+          label="Computers"
+          value={devices.length}
+          note={`${onlineDevices} synced in the last 30 minutes`}
+          tone={onlineDevices ? "success" : "info"}
+        />
+        <StatCard
+          label="Live feedback"
+          value={liveSurveys.length}
+          note={licenceServerConfigured() ? "Questions currently pushed to the app" : "Backend not configured"}
+          tone="primary"
+        />
       </div>
 
       <Panel
@@ -87,39 +96,41 @@ export default async function OfficePage() {
           <Empty>
             {licenceServerConfigured()
               ? "No feedback questions are live. Push one to the app from Feedback."
-              : "Configure the licensing server to see feedback questions."}
+              : "Configure the Python backend to see feedback questions."}
           </Empty>
         )}
       </Panel>
 
-      {offices.length === 0 ? (
-        <Panel title="School offices">
-          <Empty>No schools, users or computers have registered yet.</Empty>
-        </Panel>
-      ) : (
-        offices.map((school) => (
-          <Panel
-            key={school.id}
-            title={school.name}
-            description={[
-              school.code,
-              `${school.people.length} ${school.people.length === 1 ? "person" : "people"}`,
-              `${school.people.reduce((sum, person) => sum + person.computers.length, 0) + school.unassignedComputers.length} computers`,
-            ].filter(Boolean).join(" · ")}
-          >
-            {school.people.length || school.unassignedComputers.length ? (
-              <OfficeScene
-                people={school.people}
-                unassigned={school.unassignedComputers}
-                schoolCode={school.code}
-                schoolName={school.name}
-              />
-            ) : (
-              <Empty>No users or computers registered in this school.</Empty>
-            )}
-          </Panel>
-        ))
-      )}
+      <Panel
+        title="Recent sessions"
+        description="The latest user sessions recorded by the Python backend."
+      >
+        {sessions.length === 0 ? (
+          <Empty>No user sessions have registered yet.</Empty>
+        ) : (
+          <Table head={["Person", "School", "Device", "App", "Status", "Last seen"]}>
+            {sessions.map((session) => (
+              <Row key={session.id}>
+                <Cell>
+                  <span className="block text-[14px]">{session.userName || "Unnamed account"}</span>
+                  <span className="block text-[12px] text-ink-faint">{session.email || "—"}</span>
+                </Cell>
+                <Cell className="text-[13px]">{session.schoolName || session.schoolCode || "—"}</Cell>
+                <Cell className="text-[13px]">{session.device || "—"}</Cell>
+                <Cell className="text-[13px]">{session.appVersion || "—"}</Cell>
+                <Cell>
+                  <Pill tone={session.active ? "active" : session.live ? "pending" : "neutral"}>
+                    {session.active ? "online" : session.live ? "recent" : "offline"}
+                  </Pill>
+                </Cell>
+                <Cell className="text-[13px]">
+                  {session.lastSeenAt ? formatMoment(session.lastSeenAt) : "—"}
+                </Cell>
+              </Row>
+            ))}
+          </Table>
+        )}
+      </Panel>
     </div>
   );
 }

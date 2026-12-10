@@ -193,10 +193,3 @@ export function licenceServerConfigured(): boolean {
   return Boolean(process.env.LICENCE_SERVER_URL?.trim());
 }
 
-/** Shared secret the panel presents to the licensing admin API. */
-export function licenceAdminToken(): string {
-  return required(
-    "LICENCE_ADMIN_TOKEN",
-    "Set it to the same value as LICENCE_ADMIN_TOKEN on the licensing server.",
-  );
-}

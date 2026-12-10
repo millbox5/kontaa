@@ -4,7 +4,8 @@ The Kontaa control panel is moving its operator identity and data to the Python
 backend and MySQL. Admin sign-in now uses a MySQL-backed owner/team account,
 email verification codes, and per-operator permissions. The Overview and Team
 Access, Accounts, Licences, App Content/Feedback, Releases, IT/Android Rollout,
-Play Store, Payments, Plans, Backups, and SMTP Settings screens use this path.
+Play Store, Payments, Plans, Backups, SMTP Settings, School Profiles, Devices,
+and Virtual Office screens use this path.
 Remaining PocketBase-dependent screens are disabled until their data paths are
 migrated.
 
@@ -56,7 +57,6 @@ documents the same list.
 | --- | --- | --- |
 | `LICENCE_SERVER_URL` | yes | Python backend URL; Admin auth and migrated data are served here. |
 | `ADMIN_SESSION_SECRET` | yes | 32+ bytes, hex or base64. Seals the session cookie; rotating it signs every operator out. |
-| `LICENCE_ADMIN_TOKEN` | legacy screens only | Shared token still used by Admin screens not yet migrated. |
 | `KONTAA_LICENCE_KEY_PEM` | to issue | Private key inline. Preferred in production — nothing on disk to leak into an image. |
 | `KONTAA_LICENCE_KEY_PATH` | to issue | Private key on disk. Dev default `../tools/rssms-license/keys/private.pem`. |
 | `KONTAA_LICENCE_PUBLIC_KEY_PEM` / `KONTAA_LICENCE_PUBLIC_KEY_PATH` | to verify | The public half the app ships, used to answer "will this key activate?". |
@@ -74,60 +74,30 @@ environment variables.
 ## What the panel does
 
 > Migration note: The current navigation exposes the screens already backed by
-> Python/MySQL. School profiles, records, devices, virtual office, issue
-> diagnostics, per-school export, and destructive data tools remain disabled
-> until their data paths are migrated.
+> Python/MySQL. Records, issue diagnostics, per-school export, and destructive
+> data tools remain unavailable until their data paths are migrated.
 
-**Licences** (`/licences`) — issue a licence for a school (plan, seats, term,
-issued-to, notes, optional machine binding). With `LICENCE_SERVER_URL` set this
-creates single-use six-digit codes on the FastAPI licensing service and lists the
-server's licences, seats, codes and devices; without it the panel mints a local
-offline key. Operators can revoke a licence, revoke one device to free a seat,
-suspend/resume, extend, and reissue or revoke codes. Every server action is
+**Licences** (`/licences`) — manage server-issued licences, seats, activation
+codes, and devices through the Python backend. Operators can issue, revoke,
+suspend/resume, extend licences, and reissue or revoke codes. Actions are
 recorded in the licensing audit trail.
 
-**Schools** (`/schools`) — the tenant rows and their details, including the logo path
-the branded need-list PDF uses. Each row also carries the panel's Remove/Restore and
-Delete-permanently actions (see Records).
+**School profiles** (`/schools`) — read-only profiles synchronized to the
+Python/MySQL backend. Use Accounts to manage school and user access and Licences
+to manage seats.
 
-**Records** (`/records`) — any row of the 17 synced collections plus `user_sessions`,
-one collection at a time, filterable by school and searchable by code/name/username.
-Deleting here is offered in two modes, and neither is PocketBase's raw delete:
+**Accounts & access** (`/accounts`) — view schools and app accounts from the
+Python backend, search/filter accounts, pause a school, or deactivate an
+individual account. Access changes are server-enforced; they do not delete
+records, and access can be restored.
 
-- *Remove* stamps `deleted_at` — a tombstone. The row stays, no relation is
-  cleared, nothing cascades, the school's apps are told at their next pull
-  exactly as if the delete had come from inside the app, and Restore is one
-  click. Users also get the `status`/`is_active` flags the sync hooks honour.
-- *Delete permanently* is the only hard delete. It demands the record's label
-  typed in plus a written reason, and before deleting the panel runs a
-  dependency scan PocketBase does not: every relation field of every collection
-  is queried for live (untombstoned) rows pointing at this record. If anything
-  is found, the delete is refused and the answer names the collection, the field
-  and sample ids — the operator learns what to remove first instead of meeting
-  the fixed "record is part of a required relation reference" sentence. A
-  pointer that cannot be read counts as a blocker, never as a pass.
+**Devices** (`/devices`) — backend-registered installations, including install
+and machine ids, school, app version, last seen, and last pull.
 
-Collections without a `deleted_at` field offer only the permanent mode. The
-migration `pb_migrations/1761780000_record_tombstones.js` adds `deleted_at` to
-every synced collection (importable by dropping it in and restarting
-PocketBase), so Remove works everywhere; `user_sessions` is left alone because
-its equivalent is `revoked_at`.
-
-**Accounts** (`/accounts`) — every app user, filterable by school. Disable sets
-`status: suspended` and `is_active: false`, which is exactly what
-`pb_hooks/sync.js:69-80` honours, so that account's next sync call is refused. Re-enable
-restores `status: active`. Remove and Delete permanently are the Records actions on
-this screen too — the last `active` admin of a school cannot be disabled, removed or
-purged, and `_superusers` is never touched from either screen.
-
-**Devices** (`/devices`) — `sync_devices`: install id, machine id, label, app version,
-last seen, last pull, and the same Remove/Delete actions for retiring stale rows.
-
-**Virtual office** (`/office`) — a live view of registered school users and the
-computers they use. Presence is based on a signed-in session or a device sync
-within the last 30 minutes; user account access is shown separately. Live
-feedback questions and answer counts appear alongside the school offices, with
-a link to push another question. The view refreshes every minute.
+**Virtual office** (`/office`) — recent user sessions and registered devices
+from MySQL, with current presence calculated from session check-ins. Live
+feedback questions and answer counts appear alongside the session view, with a
+link to push another question.
 
 **Play Store** (`/play`) — edit the Android store listing (title, short and full
 description, release notes, track and release status) and publish it. The panel
@@ -156,38 +126,16 @@ entered once on this page and are stored as `ANDROID_KEYSTORE_BASE64`,
 Secrets are write-only by design; keep your own backup of the keystore.
 Existing `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` setups continue to work.
 
-**Backups** (`/backups`) — three kinds:
+**Backups** (`/backups`) — encrypted Python/MySQL backup archives stored in
+Google Drive. OAuth tokens are encrypted in MySQL and archives are encrypted
+before upload. The page supports scheduled backups, retention, restore
+confirmation, and pre-restore safety copies. PocketBase archives and per-school
+exports are not part of this backend-managed flow.
 
-- *Google Drive system backup*: encrypted full restore points containing the
-  PocketBase archive, a consistent MySQL snapshot, backend data volume and
-  published releases. Google OAuth uses the `drive.file` scope, tokens are
-  encrypted in MySQL, and the archive is AES-256-GCM encrypted before upload.
-  The page supports daily 02:00 UTC backups, retention, typed full-system
-  restore confirmation and a pre-restore safety copy.
-- *Whole instance* through PocketBase's own backup API: create, list with sizes,
-  download via the panel (the files token never reaches the browser), restore, delete.
-  Restore replaces the entire instance, so it sits behind a typed confirmation.
-- *Per school*: a portable JSON walk over the synced collections in foreign-key-safe
-  order with a `school` filter — PocketBase exposes no export endpoint — which is also
-  what makes "restore one school" possible later.
-
-Below them, the panel's own recent actions are listed, so an operator can see who did
-what.
-
-The backup, Play Store, and Danger Zone descriptions above document legacy
-PocketBase-backed screens. Those routes are unavailable until they are
-migrated; do not configure PocketBase for the current Admin login, Overview,
-or Team Access.
-
-**Danger zone** (`/danger`) — one action that empties both stores before go-live, so
-a new deployment does not inherit test schools. It deletes every row in the 17 synced
-collections (including departments, department approvers and requisition approvals),
-`user_sessions`, `kontaa_licences` and the audit trail on PocketBase, and calls
-`POST /api/v1/admin/system/truncate` on the licensing server to clear licences, codes,
-devices, sessions, payments, coupons and its audit tables. Children are deleted before
-parents, and a final read proves every collection is empty. Superusers, backups, app
-releases and `plans` are kept. It needs `DELETE ALL DATA` typed in and a written
-reason, keeps no undo, and records itself as the first row of the fresh audit trail.
+**Unavailable legacy screens** — Records, issue diagnostics, per-school export,
+and Danger Zone remain hidden/blocked while they depend on PocketBase data or
+mutations. Do not configure PocketBase for the Admin login or the migrated
+screens.
 
 Every mutation is a POST, requires the CSRF header, requires the target named exactly
 in a confirmation box, and is written to `kontaa_admin_actions` with actor, action, target,

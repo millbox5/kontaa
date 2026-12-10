@@ -93,11 +93,13 @@ function isMigratedPath(path: string, api: boolean): boolean {
   return [
     "/",
     "/overview",
+    "/office",
     "/team",
     "/accounts",
     "/android-install",
     "/backups",
     "/content",
+    "/devices",
     "/feedback",
     "/licences",
     "/payments",
@@ -105,6 +107,7 @@ function isMigratedPath(path: string, api: boolean): boolean {
     "/play",
     "/releases",
     "/rollout",
+    "/schools",
     "/settings",
   ].some((base) => path === base || path.startsWith(`${base}/`));
 }
