@@ -3,27 +3,26 @@
 import GridDistortion from "@/components/effects/grid-distortion";
 
 /**
- * The panel's default page background: a slow-drifting night landscape under
- * the grid-distortion shader. It never reads the pointer — the only motion is
- * the gentle idle drift — and it is tinted with the active theme's page colour
- * so it stays legible in App, Dim, Dark and Light.
+ * The panel's default page background: the React Bits night landscape under the
+ * grid-distortion shader. It drifts on its own, scrambles under the pointer and
+ * sends a ripple out from each click, and it is tinted with the active theme's
+ * page colour so it stays legible in App, Dim, Dark and Light.
  */
 export function AdminBackground() {
   return (
     <div className="admin-background" aria-hidden="true">
       <GridDistortion
-        imageSrc="/brand/admin-background.webp"
-        grid={18}
-        radius={0.2}
-        strength={0.12}
-        relaxation={0.95}
+        imageSrc="/assets/demo/night-landscape.webp"
+        grid={15}
+        radius={0.18}
+        strength={0.15}
+        relaxation={0.96}
         mode="drag"
-        softness={0.35}
+        softness={0}
         chroma={0}
-        idle={0.18}
-        clickRipple={false}
-        intro={false}
-        interactive={false}
+        idle={0.3}
+        clickRipple
+        intro
         className="admin-background__grid"
       />
     </div>

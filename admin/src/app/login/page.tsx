@@ -2,6 +2,7 @@ import Image from "next/image";
 
 import { LoginForm } from "@/components/login-form";
 import { OwnerSetupForm } from "@/components/owner-setup-form";
+import GradientASCII from "./GradientASCII";
 
 export const metadata = { title: "Sign in" };
 
@@ -14,8 +15,33 @@ export default async function LoginPage({
   const target = safeTarget(next);
 
   return (
-    <main className="canvas-glow flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-[20px] bg-surface shadow-pop ring-1 ring-card-bd">
+    <main className="canvas-glow relative flex min-h-screen items-center justify-center overflow-hidden p-4">
+      <div className="absolute inset-0 z-0" aria-hidden="true">
+        <GradientASCII
+          colors={["#1e3fd8", "#f6f8ff", "#a5d8ff", "#38bdf8"]}
+          shape="horizon"
+          characters=" =+xX0S8#@"
+          cellSize={18}
+          density={0.8}
+          glyphOpacity={0.85}
+          glow={0.2}
+          depthOfField={0}
+          flicker={0.2}
+          softness={0.5}
+          scale={1}
+          flow={0.5}
+          speed={1}
+          gradientOpacity={0.9}
+          grain={0.08}
+          variation={0}
+          mouseInteraction
+          scrambleRadius={0.1}
+          clickEffect="wave"
+          intro
+          lightMode={false}
+        />
+      </div>
+      <div className="relative z-10 w-full max-w-md rounded-[20px] bg-surface shadow-pop ring-1 ring-card-bd">
         <header className="px-6 pt-7 pb-2">
           <div className="flex items-center gap-3">
             <Image
