@@ -171,7 +171,8 @@ class SettingsScreen extends ConsumerWidget {
                 ],
               ),
             ),
-          if (Platform.isWindows && session.can('settings.edit'))
+          if ((Platform.isWindows || Platform.isLinux) &&
+              session.can('settings.edit'))
             SectionCard(
               title: 'Install on an Android phone',
               child: Column(
