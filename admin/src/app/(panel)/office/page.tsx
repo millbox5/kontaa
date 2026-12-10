@@ -5,6 +5,8 @@ import { licenceServerConfigured } from "@/lib/env";
 import { officeSnapshot } from "@/lib/office-server";
 import { surveys, type Survey } from "@/lib/content/server";
 import { formatMoment } from "@/lib/records";
+import { buildOfficeSnapshot } from "@/lib/office";
+import { OfficeScene } from "@/components/office-scene";
 import { OfficeLiveRefresh } from "./office-live-refresh";
 
 export const metadata = { title: "Virtual office" };
@@ -24,6 +26,7 @@ function FeedbackCard({ survey }: { survey: Survey }) {
 
 export default async function OfficePage() {
   const { sessions, devices, generatedAt } = await officeSnapshot();
+  const schools = buildOfficeSnapshot({ sessions, devices, generatedAt });
   const now = Date.parse(generatedAt);
   const onlineSessions = sessions.filter((session) => session.active);
   const people = new Set(sessions.map((session) => session.email || session.userName).filter(Boolean));
@@ -98,6 +101,29 @@ export default async function OfficePage() {
               ? "No feedback questions are live. Push one to the app from Feedback."
               : "Configure the Python backend to see feedback questions."}
           </Empty>
+        )}
+      </Panel>
+
+      <Panel
+        title="School offices"
+        description="People with registered sessions appear as characters at their desks. Click a desk for account actions."
+      >
+        {schools.length ? (
+          <div className="space-y-8">
+            {schools.map((school) => (
+              <section key={school.id} className="space-y-2">
+                <h3 className="text-[14px] font-semibold text-ink">{school.name}</h3>
+                <OfficeScene
+                  people={school.people}
+                  unassigned={school.unassignedComputers}
+                  schoolCode={school.code}
+                  schoolName={school.name}
+                />
+              </section>
+            ))}
+          </div>
+        ) : (
+          <Empty>No school sessions or registered computers are available to show yet.</Empty>
         )}
       </Panel>
 

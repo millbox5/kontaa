@@ -16,8 +16,14 @@ export interface OfficeSession {
   id: string;
   schoolCode: string;
   schoolName: string;
+  userId?: string;
+  installId?: string;
   userName: string;
   email: string;
+  role?: string;
+  status?: string;
+  isActive?: boolean;
+  deactivated?: boolean;
   device: string;
   appVersion: string;
   startedAt: string;

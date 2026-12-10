@@ -145,9 +145,10 @@ def admin_office(_actor: str = Depends(admin_actor)) -> dict[str, Any]:
             )
             device_rows = list(cur.fetchall())
             cur.execute(
-                "SELECT us.id, us.school_code, us.user_id, us.device_label, us.app_version, "
+                "SELECT us.id, us.school_code, us.user_id, us.install_id, us.device_label, us.app_version, "
                 "us.started_at, us.last_seen_at, us.presence_at, us.revoked_at, "
-                "u.full_name, u.email, s.name AS school_name "
+                "u.full_name, u.email, u.role, u.status, u.is_active, u.deactivated_at, "
+                "s.name AS school_name "
                 "FROM user_sessions us "
                 "LEFT JOIN users u ON u.record_id=us.user_id "
                 "LEFT JOIN schools s ON s.code=us.school_code "
@@ -174,8 +175,14 @@ def admin_office(_actor: str = Depends(admin_actor)) -> dict[str, Any]:
                 "id": row["id"],
                 "schoolCode": row.get("school_code") or "",
                 "schoolName": row.get("school_name") or row.get("school_code") or "",
+                "userId": row.get("user_id") or "",
+                "installId": row.get("install_id") or "",
                 "userName": row.get("full_name") or "",
                 "email": row.get("email") or "",
+                "role": row.get("role") or "",
+                "status": row.get("status") or "active",
+                "isActive": bool(row.get("is_active")),
+                "deactivated": row.get("deactivated_at") is not None,
                 "device": row.get("device_label") or "",
                 "appVersion": row.get("app_version") or "",
                 "startedAt": row.get("started_at") or "",

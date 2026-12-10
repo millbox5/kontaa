@@ -6,8 +6,12 @@ import { accessSchools } from "@/lib/access/server";
 import { formatMoment, text } from "@/lib/records";
 
 export default async function SchoolsPage() {
-  await currentAdminAccount();
+  const account = await currentAdminAccount();
   const schools = await accessSchools();
+  const canExport =
+    account.isOwner ||
+    account.permissions.includes("*") ||
+    account.permissions.includes("backups.manage");
 
   return (
     <div className="space-y-6">
@@ -59,6 +63,14 @@ export default async function SchoolsPage() {
                     >
                       Accounts
                     </Link>
+                    {canExport ? (
+                      <Link
+                        href={`/api/export/school?school=${encodeURIComponent(school.code)}`}
+                        className="ml-3 text-[13px] text-primary hover:underline"
+                      >
+                        Export
+                      </Link>
+                    ) : null}
                   </Cell>
                 </Row>
               );

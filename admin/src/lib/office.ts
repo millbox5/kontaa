@@ -1,5 +1,6 @@
 import { flag, parsePocketDate, text } from "@/lib/records";
 import type { UnknownRecord } from "@/lib/pocketbase";
+import type { OfficeSnapshot } from "@/lib/office-server";
 
 const ACTIVE_WINDOW_MS = 30 * 60 * 1000;
 
@@ -170,4 +171,65 @@ export function buildOffice(
     school.people.sort((a, b) => a.name.localeCompare(b.name));
   }
   return [...schools.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function buildOfficeSnapshot(snapshot: OfficeSnapshot, now = Date.now()): OfficeSchool[] {
+  const schoolNames = new Map<string, string>();
+  const installsByDevice = new Map<string, string>();
+  const users = new Map<string, UnknownRecord>();
+
+  for (const device of snapshot.devices) {
+    if (device.schoolCode) schoolNames.set(device.schoolCode, device.schoolName);
+    if (device.schoolCode && device.label && device.installId) {
+      installsByDevice.set(composite(device.schoolCode, device.label), device.installId);
+    }
+  }
+
+  for (const session of snapshot.sessions) {
+    if (session.schoolCode) schoolNames.set(session.schoolCode, session.schoolName);
+    const userId = session.userId || session.email || session.userName;
+    if (userId) {
+      const key = composite(session.schoolCode, userId);
+      users.set(key, {
+        id: userId,
+        school: session.schoolCode,
+        full_name: session.userName,
+        email: session.email,
+        role: session.role || "",
+        status:
+          session.deactivated && session.status === "active"
+            ? "suspended"
+            : session.status || "active",
+        is_active: session.isActive !== false && !session.deactivated,
+      });
+    }
+  }
+
+  return buildOffice(
+    [...schoolNames].map(([code, name]) => ({ id: code, code, name })),
+    [...users.values()],
+    snapshot.sessions.map((session) => ({
+      id: session.id,
+      school: session.schoolCode,
+      user: session.userId || session.email || session.userName,
+      install_id:
+        session.installId ||
+        installsByDevice.get(composite(session.schoolCode, session.device)) ||
+        `session:${session.id}`,
+      device_label: session.device,
+      app_version: session.appVersion,
+      started_at: session.startedAt,
+      last_seen_at: session.lastSeenAt,
+      revoked_at: session.live ? "" : "inactive",
+    })),
+    snapshot.devices.map((device) => ({
+      id: device.id,
+      school: device.schoolCode,
+      install_id: device.installId,
+      device_label: device.label,
+      app_version: device.appVersion,
+      last_seen_at: device.lastSeenAt,
+    })),
+    now,
+  );
 }

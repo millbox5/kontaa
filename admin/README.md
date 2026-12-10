@@ -73,9 +73,8 @@ environment variables.
 
 ## What the panel does
 
-> Migration note: The current navigation exposes the screens already backed by
-> Python/MySQL. Records, per-school export, and destructive data tools remain
-> unavailable until their data paths are migrated.
+> Migration note: Admin login and migrated operational data use the
+> Python/MySQL backend. Destructive data tools remain unavailable.
 
 **Licences** (`/licences`) — manage server-issued licences, seats, activation
 codes, and devices through the Python backend. Operators can issue, revoke,
@@ -84,7 +83,13 @@ recorded in the licensing audit trail.
 
 **School profiles** (`/schools`) — read-only profiles synchronized to the
 Python/MySQL backend. Use Accounts to manage school and user access and Licences
-to manage seats.
+to manage seats. Operators with backup/export permission can download a
+per-school JSON export from this page; it is generated from MySQL and excludes
+authentication secrets and user signatures.
+
+**Records** (`/records`) — read-only, paginated view of synced MySQL records,
+filterable by collection, school, search term, and removal status. Changes are
+made in the app; the Admin panel does not mutate synced records.
 
 **Accounts & access** (`/accounts`) — view schools and app accounts from the
 Python backend, search/filter accounts, pause a school, or deactivate an
@@ -101,7 +106,7 @@ dismiss, or reopen a report.
 **Virtual office** (`/office`) — recent user sessions and registered devices
 from MySQL, with current presence calculated from session check-ins. Live
 feedback questions and answer counts appear alongside the session view, with a
-link to push another question.
+per-school character desk view and a link to push another question.
 
 **Play Store** (`/play`) — edit the Android store listing (title, short and full
 description, release notes, track and release status) and publish it. The panel
@@ -133,13 +138,11 @@ Existing `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` setups continue to work.
 **Backups** (`/backups`) — encrypted Python/MySQL backup archives stored in
 Google Drive. OAuth tokens are encrypted in MySQL and archives are encrypted
 before upload. The page supports scheduled backups, retention, restore
-confirmation, and pre-restore safety copies. PocketBase archives and per-school
-exports are not part of this backend-managed flow.
+confirmation, and pre-restore safety copies. Per-school exports are provided
+separately from School profiles.
 
-**Unavailable legacy screens** — Records, issue diagnostics, per-school export,
-and Danger Zone remain hidden/blocked while they depend on PocketBase data or
-mutations. Do not configure PocketBase for the Admin login or the migrated
-screens.
+**Unavailable legacy screens** — Danger Zone remains hidden/blocked; do not
+configure PocketBase for the Admin login or migrated screens.
 
 Every mutation is a POST, requires the CSRF header, requires the target named exactly
 in a confirmation box, and is written to `kontaa_admin_actions` with actor, action, target,

@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import db
 from app.api.admin_accounts import router as admin_accounts_router
+from app.api.admin_records import router as admin_records_router
 from app.api.admin_auth import router as admin_auth_router
 from app.api.admin_settings import router as admin_settings_router
 from app.api.pb_records import router as pb_records_router
@@ -160,6 +161,7 @@ app.include_router(pb_records_router)
 app.include_router(seats_router)
 app.include_router(realtime_router)
 app.include_router(admin_accounts_router)
+app.include_router(admin_records_router)
 app.include_router(admin_auth_router)
 app.include_router(admin_settings_router)
 app.include_router(licence_router)

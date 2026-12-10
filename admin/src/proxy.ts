@@ -87,8 +87,10 @@ function isMigratedPath(path: string, api: boolean): boolean {
       "/api/payments",
       "/api/plans",
       "/api/play",
+      "/api/records",
       "/api/releases",
       "/api/settings/smtp",
+      "/api/export/school",
     ].some((base) => path === base || path.startsWith(`${base}/`));
   }
   return [
@@ -108,6 +110,7 @@ function isMigratedPath(path: string, api: boolean): boolean {
     "/plans",
     "/play",
     "/releases",
+    "/records",
     "/rollout",
     "/schools",
     "/settings",

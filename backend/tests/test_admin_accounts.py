@@ -38,6 +38,7 @@ class _Cursor:
                     "id": "session-1",
                     "school_code": "RW-001",
                     "user_id": "user-1",
+                    "install_id": "install-1",
                     "device_label": "OFFICE-PC",
                     "app_version": "1.2.3",
                     "started_at": now,
@@ -46,6 +47,10 @@ class _Cursor:
                     "revoked_at": "",
                     "full_name": "Test User",
                     "email": "user@example.com",
+                    "role": "storekeeper",
+                    "status": "active",
+                    "is_active": 1,
+                    "deactivated_at": None,
                     "school_name": "GS Kigarama",
                 }
             ]
@@ -90,5 +95,9 @@ def test_office_snapshot_reads_mysql_devices_and_sessions(monkeypatch):
     [session] = result["sessions"]
     assert session["email"] == "user@example.com"
     assert session["schoolName"] == "GS Kigarama"
+    assert session["userId"] == "user-1"
+    assert session["installId"] == "install-1"
+    assert session["role"] == "storekeeper"
+    assert session["isActive"] is True
     assert session["active"] is True
     assert session["live"] is True

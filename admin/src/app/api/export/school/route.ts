@@ -1,5 +1,6 @@
-import { Forbidden, jsonError, requireAdmin } from "@/lib/auth";
-import { exportSchool, resolveSchool } from "@/lib/schools";
+import { NextResponse } from "next/server";
+
+import { authorizedAdminRequest, backendError } from "@/lib/admin-backend";
 
 /**
  * One school's rows as a JSON download.
@@ -9,21 +10,17 @@ import { exportSchool, resolveSchool } from "@/lib/schools";
  * also works when the host forbids the whole-instance zip.
  */
 export async function GET(request: Request) {
+  const wanted = (new URL(request.url).searchParams.get("school") ?? "").trim();
+  if (!wanted) {
+    return NextResponse.json({ error: "Name the school to export." }, { status: 400 });
+  }
   try {
-    const { pb } = requireAdmin(request);
-    const url = new URL(request.url);
-    const wanted = (url.searchParams.get("school") ?? "").trim();
-    if (!wanted) throw new Forbidden(400, "Name the school to export.");
-
-    const school = await resolveSchool(pb, wanted);
-    if (!school) {
-      throw new Forbidden(404, `No school matches "${wanted}". Check the code.`);
-    }
-
-    const payload = await exportSchool(pb, school);
-    const code = String(school.code ?? school.id).replace(/[^A-Za-z0-9._-]/g, "-");
-
-    return new Response(JSON.stringify(payload, null, 2), {
+    const result = await authorizedAdminRequest(
+      request,
+      `/api/v1/admin/schools/${encodeURIComponent(wanted)}/export`,
+    );
+    const code = wanted.replace(/[^A-Za-z0-9._-]/g, "-");
+    return new Response(JSON.stringify(result.data, null, 2), {
       headers: {
         "content-type": "application/json; charset=utf-8",
         "content-disposition": `attachment; filename="kontaa-${code}-export.json"`,
@@ -31,6 +28,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
-    return jsonError(error);
+    const result = backendError(error);
+    return NextResponse.json({ error: result.message }, { status: result.status });
   }
 }
