@@ -116,12 +116,92 @@ if ($usbDevices.Count -eq 1) {
 }
 
 Write-Host "Kontaa v$($release.latestVersion) will be installed on $serial."
-Write-Host 'This uses adb install -r; it does not uninstall Kontaa or clear its local data.'
+$package = 'com.kontaa.app'
+$installedPathLines = @(& $adb -s $serial shell pm path $package)
+if ($LASTEXITCODE -ne 0) { throw 'ADB could not check whether Kontaa is installed.' }
+$deviceApks = @(
+  foreach ($line in $installedPathLines) {
+    $entry = "$line".Trim()
+    if ($entry -match '^package:(/.+\\.apk)$') { $Matches[1] }
+  }
+)
+if ($installedPathLines.Count -gt 0 -and $deviceApks.Count -eq 0) {
+  throw 'ADB returned an invalid installed APK path. No app was removed.'
+}
+$hasExistingInstall = $deviceApks.Count -gt 0
+if ($hasExistingInstall) {
+  Write-Host 'The current Kontaa installation will be backed up, then removed before installing the release.'
+  Write-Host 'First create the latest encrypted backup in Kontaa > Settings > School data backup.'
+  Write-Host 'Save it in the phone Downloads folder as kontaa-school-backup.kontaa and keep its passphrase.' -ForegroundColor Yellow
+  Write-Host 'This backup contains school records only; sign-in, licence, and device identity must be set up again.'
+} else {
+  Write-Host 'Kontaa is not installed; no existing app will be removed.'
+}
 $confirm = Read-Host 'Type INSTALL to continue'
 if ($confirm -cne 'INSTALL') { throw 'Install cancelled. The phone was not changed.' }
-& $adb -s $serial install -r $apk
+$installedLocalApks = @()
+$schoolBackup = $null
+$deviceBackupPath = '/sdcard/Download/kontaa-school-backup.kontaa'
+if ($hasExistingInstall) {
+  $backupConfirm = Read-Host 'After saving the current school-data backup, type BACKED UP'
+  if ($backupConfirm -cne 'BACKED UP') { throw 'Backup not confirmed. The phone was not changed.' }
+
+  $backupRoot = Join-Path $root 'device-backups'
+  $backupDir = Join-Path $backupRoot (Get-Date -Format 'yyyyMMdd-HHmmss-fff')
+  New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+  $schoolBackup = Join-Path $backupDir 'kontaa-school-backup.kontaa'
+  & $adb -s $serial pull $deviceBackupPath $schoolBackup
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $schoolBackup -PathType Leaf)) {
+    throw 'Could not copy the encrypted school-data backup from Downloads. Kontaa was not removed.'
+  }
+  $backupFile = Get-Item -LiteralPath $schoolBackup
+  if ($backupFile.Length -lt 32 -or $backupFile.Length -gt 209715200) {
+    throw 'The school-data backup is empty or exceeds 200 MB. Kontaa was not removed.'
+  }
+  $backupEnvelope = Get-Content -LiteralPath $schoolBackup -Raw | ConvertFrom-Json
+  if ($backupEnvelope.format -ne 'kontaa-business-backup' -or
+      $backupEnvelope.version -ne 1 -or
+      [string]::IsNullOrWhiteSpace([string]$backupEnvelope.ciphertext)) {
+    throw 'The downloaded file is not a valid Kontaa school-data backup. Kontaa was not removed.'
+  }
+
+  for ($i = 0; $i -lt $deviceApks.Count; $i++) {
+    $localApk = Join-Path $backupDir "installed-$i.apk"
+    & $adb -s $serial pull $deviceApks[$i] $localApk
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $localApk -PathType Leaf)) {
+      throw "Could not back up an installed APK. Kontaa was not removed; backup folder: $backupDir"
+    }
+    $installedLocalApks += $localApk
+  }
+  Write-Host "Encrypted school data and existing APK(s) backed up to $backupDir." -ForegroundColor Green
+  & $adb -s $serial uninstall $package
+  if ($LASTEXITCODE -ne 0) { throw "Could not remove the existing app. Backups are in $backupDir." }
+}
+
+& $adb -s $serial install $apk
 if ($LASTEXITCODE -ne 0) {
-  throw 'Android refused the update or ADB failed. The script did not uninstall Kontaa or clear its data.'
+  if ($hasExistingInstall) {
+    Write-Warning 'New install failed. Trying to restore the backed-up app package...'
+    if ($installedLocalApks.Count -eq 1) {
+      $restoreArgs = @('-s', $serial, 'install', '-r', $installedLocalApks[0])
+    } else {
+      $restoreArgs = @('-s', $serial, 'install-multiple', '-r') + $installedLocalApks
+    }
+    & $adb @restoreArgs
+    if ($LASTEXITCODE -ne 0) {
+      Write-Warning "Automatic APK rollback failed. The previous APKs are in $backupDir."
+    }
+  }
+  throw 'Android refused the new install. The encrypted school-data backup remains available locally.'
+}
+
+if ($hasExistingInstall) {
+  & $adb -s $serial push $schoolBackup $deviceBackupPath
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warning "Could not copy the school-data backup back to the phone. It remains at $schoolBackup."
+  } else {
+    Write-Host 'The encrypted school-data backup is back in Downloads. Restore it from Kontaa > Settings > School data backup.'
+  }
 }
 
 Write-Host 'Kontaa install completed successfully.' -ForegroundColor Green
@@ -138,9 +218,10 @@ export function buildAndroidRolloutBashScript(apiOrigin: string): string {
   const origin = rolloutApiOrigin(apiOrigin);
   return `#!/usr/bin/env bash
 set -Eeuo pipefail
+umask 077
 
 api='${origin}'
-for command_name in curl python3 unzip sha256sum awk grep; do
+for command_name in curl python3 unzip sha256sum awk grep basename; do
   if ! command -v "$command_name" >/dev/null 2>&1; then
     printf 'Missing required command: %s\\n' "$command_name" >&2
     exit 1
@@ -152,6 +233,7 @@ if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
 fi
 
 root="\${XDG_CACHE_HOME:-$HOME/.cache}/kontaa/android-rollout"
+data_root="\${XDG_DATA_HOME:-$HOME/.local/share}/kontaa/android-rollout"
 tools="$root/platform-tools"
 adb="$tools/adb"
 mkdir -p "$root"
@@ -243,13 +325,114 @@ else
 fi
 
 printf 'Kontaa v%s will be installed on %s.\\n' "$version" "$serial"
-printf 'This uses adb install -r; it does not uninstall Kontaa or clear its local data.\\n'
+package='com.kontaa.app'
+if ! installed_output="$("$adb" -s "$serial" shell pm path "$package")"; then
+  printf 'Could not check whether Kontaa is installed. No app was removed.\\n' >&2
+  exit 1
+fi
+mapfile -t installed_apks < <(
+  printf '%s\\n' "$installed_output" |
+    awk -F: '$1 == "package" { gsub(/\\r/, "", $2); if ($2 ~ /\\.apk$/) print $2 }'
+)
+if [[ -n "$installed_output" && "\${#installed_apks[@]}" -eq 0 ]]; then
+  printf 'ADB returned an invalid installed APK path. No app was removed.\\n' >&2
+  exit 1
+fi
+school_backup=''
+backup_dir=''
+device_backup='/sdcard/Download/kontaa-school-backup.kontaa'
+old_apks=()
+if ((\${#installed_apks[@]} > 0)); then
+  printf 'The current Kontaa installation will be backed up, then removed before installing the release.\\n'
+  printf 'First create the latest encrypted backup in Kontaa > Settings > School data backup.\\n'
+  printf 'Save it in the phone Downloads folder as kontaa-school-backup.kontaa and keep its passphrase.\\n'
+  printf 'This backup contains school records only; sign-in, licence, and device identity must be set up again.\\n'
+else
+  printf 'Kontaa is not installed; no existing app will be removed.\\n'
+fi
 read -r -p 'Type INSTALL to continue: ' confirm
 if [[ "$confirm" != INSTALL ]]; then
   printf 'Install cancelled. The phone was not changed.\\n'
   exit 0
 fi
-"$adb" -s "$serial" install -r "$apk"
+if ((\${#installed_apks[@]} > 0)); then
+  read -r -p 'After saving the current school-data backup, type BACKED UP: ' backup_confirm
+  if [[ "$backup_confirm" != 'BACKED UP' ]]; then
+    printf 'Backup not confirmed. The phone was not changed.\\n' >&2
+    exit 1
+  fi
+
+  backup_dir="$data_root/device-backups/$(date -u +%Y%m%dT%H%M%S)-$$"
+  mkdir -p "$backup_dir"
+  school_backup="$backup_dir/kontaa-school-backup.kontaa"
+  if ! "$adb" -s "$serial" pull "$device_backup" "$school_backup"; then
+    printf 'Could not copy the encrypted school-data backup from Downloads. Kontaa was not removed.\\n' >&2
+    exit 1
+  fi
+  if ! python3 - "$school_backup" <<'PY'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+if not 32 <= path.stat().st_size <= 200 * 1024 * 1024:
+    raise SystemExit("The school-data backup is empty or exceeds 200 MB.")
+envelope = json.loads(path.read_text(encoding="utf-8"))
+if (
+    envelope.get("format") != "kontaa-business-backup"
+    or envelope.get("version") != 1
+    or not envelope.get("ciphertext")
+):
+    raise SystemExit("The downloaded file is not a valid Kontaa school-data backup.")
+PY
+  then
+    printf 'Kontaa was not removed. Create a fresh encrypted backup and try again.\\n' >&2
+    exit 1
+  fi
+
+  index=0
+  for remote_apk in "\${installed_apks[@]}"; do
+    apk_name="$(basename "$remote_apk")"
+    if [[ ! "$apk_name" =~ ^[A-Za-z0-9._-]+\\.apk$ ]]; then
+      printf 'ADB returned an unsafe installed APK name. Kontaa was not removed.\\n' >&2
+      exit 1
+    fi
+    local_apk="$backup_dir/installed-$index-$apk_name"
+    if ! "$adb" -s "$serial" pull "$remote_apk" "$local_apk" || [[ ! -s "$local_apk" ]]; then
+      printf 'Could not back up an installed APK. Kontaa was not removed; backup folder: %s\\n' "$backup_dir" >&2
+      exit 1
+    fi
+    old_apks+=("$local_apk")
+    index=$((index + 1))
+  done
+  printf 'Encrypted school data and existing APK(s) backed up to %s.\\n' "$backup_dir"
+  if ! "$adb" -s "$serial" uninstall "$package"; then
+    printf 'Could not remove the existing app. Backups are in %s.\\n' "$backup_dir" >&2
+    exit 1
+  fi
+fi
+
+if ! "$adb" -s "$serial" install "$apk"; then
+  if ((\${#old_apks[@]} > 0)); then
+    printf 'New install failed. Trying to restore the backed-up app package...\\n' >&2
+    if ((\${#old_apks[@]} == 1)); then
+      if ! "$adb" -s "$serial" install -r "\${old_apks[0]}"; then
+        printf 'Automatic APK rollback failed. Previous APKs are in %s.\\n' "$backup_dir" >&2
+      fi
+    elif ! "$adb" -s "$serial" install-multiple -r "\${old_apks[@]}"; then
+      printf 'Automatic APK rollback failed. Previous APKs are in %s.\\n' "$backup_dir" >&2
+    fi
+  fi
+  printf 'Android refused the new install. The encrypted school-data backup remains available locally.\\n' >&2
+  exit 1
+fi
+if [[ -n "$school_backup" ]]; then
+  if ! "$adb" -s "$serial" push "$school_backup" "$device_backup"; then
+    printf 'Could not copy the school-data backup back to the phone. It remains at %s.\\n' "$school_backup" >&2
+  else
+    printf 'The encrypted school-data backup is back in Downloads. Restore it from Kontaa > Settings > School data backup.\\n'
+  fi
+fi
 printf '\\033[1;32mKontaa install completed successfully.\\033[0m\\n'
 printf 'Turn off USB debugging on the phone now. If Developer options were enabled only for this install, turn those off too.\\n'
 if ! "$adb" -s "$serial" shell am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS >/dev/null; then

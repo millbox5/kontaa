@@ -129,7 +129,8 @@ function InstallGuide({
             <li>Downloads official Google Platform-Tools once and reuses the local copy.</li>
             <li>Downloads the latest Kontaa APK, verifies its SHA-256, and caches it for later installs.</li>
             <li>Shows authorized USB phones and requires you to type INSTALL before changing the selected phone.</li>
-            <li>Uses <code>adb install -r</code>, which updates Kontaa without uninstalling it or clearing its local data.</li>
+            <li>If Kontaa is installed, requires a fresh encrypted school-data backup in the phone&apos;s Downloads folder, then copies that backup and the existing APK(s) to the computer before uninstalling.</li>
+            <li>After installing, copies the backup back to Downloads so you can restore it from Settings → School data backup. Sign-in, licence, and device identity are not included.</li>
           </ul>
           <p className="mt-3 text-[12px] leading-relaxed text-ink-faint">
             Review the full script in the terminal panel before running it. Linux USB access may require your distribution&apos;s Android udev rules or membership in its <code>plugdev</code> group; sign out and back in after changing group membership.
