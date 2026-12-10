@@ -155,7 +155,8 @@ class FeedbackController extends StateNotifier<FeedbackMemory> {
   Future<void> sendDirectMessage(String message) async {
     final data = await _ref.read(appDataProvider.future);
     final identity = await data.school.installIdentity();
-    final token = (await data.school.setting(AuthStorageKeys.token))?.trim() ?? '';
+    final token =
+        (await data.school.setting(AuthStorageKeys.token))?.trim() ?? '';
     final user = _ref.read(sessionProvider).user;
     await repository.sendDirectMessage(
       message: message.trim(),

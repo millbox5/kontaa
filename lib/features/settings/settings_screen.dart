@@ -133,8 +133,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 EntryRow(
                   title: 'Send feedback',
-                  subtitle:
-                      'Share a suggestion or tell us about a problem.',
+                  subtitle: 'Share a suggestion or tell us about a problem.',
                   trailing: const Icon(LucideIcons.chevronRight, size: 18),
                   onTap: () => _sendFeedback(context),
                 ),
@@ -626,10 +625,7 @@ class _DirectFeedbackDialogState extends ConsumerState<_DirectFeedbackDialog> {
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(
-              _error!,
-              style: const TextStyle(color: AppColors.danger),
-            ),
+            Text(_error!, style: const TextStyle(color: AppColors.danger)),
           ],
         ],
       ),

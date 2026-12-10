@@ -299,9 +299,7 @@ class FeedbackRepository {
         'schoolCode': schoolCode,
         'appVersion': AppConstants.appVersion,
       },
-      headers: {
-        if (token.isNotEmpty) 'Authorization': 'Bearer $token',
-      },
+      headers: {if (token.isNotEmpty) 'Authorization': 'Bearer $token'},
     );
   }
 

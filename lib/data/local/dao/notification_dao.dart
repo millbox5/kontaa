@@ -89,9 +89,7 @@ class NotificationDao {
       'created_at': DateTime.now().toUtc().toIso8601String(),
     }, conflictAlgorithm: ConflictAlgorithm.ignore);
     if (inserted > 0) {
-      unawaited(
-        _nativeNotifications.show(id: id, title: title, body: body),
-      );
+      unawaited(_nativeNotifications.show(id: id, title: title, body: body));
     }
     return inserted > 0;
   }
