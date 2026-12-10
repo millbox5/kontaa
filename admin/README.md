@@ -74,8 +74,8 @@ environment variables.
 ## What the panel does
 
 > Migration note: The current navigation exposes the screens already backed by
-> Python/MySQL. Records, issue diagnostics, per-school export, and destructive
-> data tools remain unavailable until their data paths are migrated.
+> Python/MySQL. Records, per-school export, and destructive data tools remain
+> unavailable until their data paths are migrated.
 
 **Licences** (`/licences`) — manage server-issued licences, seats, activation
 codes, and devices through the Python backend. Operators can issue, revoke,
@@ -93,6 +93,10 @@ records, and access can be restored.
 
 **Devices** (`/devices`) — backend-registered installations, including install
 and machine ids, school, app version, last seen, and last pull.
+
+**Issues** (`/issues`) — computer sign-in refusals recorded by the backend,
+filterable by open, resolved, or dismissed status. Operators can resolve,
+dismiss, or reopen a report.
 
 **Virtual office** (`/office`) — recent user sessions and registered devices
 from MySQL, with current presence calculated from session check-ins. Live

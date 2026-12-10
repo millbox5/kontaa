@@ -75,6 +75,7 @@ export async function proxy(request: NextRequest) {
 function isMigratedPath(path: string, api: boolean): boolean {
   if (api) {
     if (path === "/api/licences" || path === "/api/licences/server") return true;
+    if (path === "/api/issues/count" || /^\/api\/issues\/\d+\/status$/u.test(path)) return true;
     return [
       "/api/team",
       "/api/access",
@@ -101,6 +102,7 @@ function isMigratedPath(path: string, api: boolean): boolean {
     "/content",
     "/devices",
     "/feedback",
+    "/issues",
     "/licences",
     "/payments",
     "/plans",

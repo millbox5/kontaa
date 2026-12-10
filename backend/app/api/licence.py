@@ -435,8 +435,9 @@ def admin_issue(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> WpLicenceIssueResponse:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         result = _service().issue(
             school_code=body.schoolCode,
@@ -475,8 +476,9 @@ def admin_list(
     limit: int = 200,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     return {"licences": _service().list_licences(limit=limit)}
 
 
@@ -485,8 +487,9 @@ def admin_get(
     licence_id: str,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().get_licence(licence_id)
     except LicenceFailure as exc:
@@ -500,8 +503,9 @@ def admin_revoke(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().revoke_licence(
             licence_id, reason=body.reason, actor=actor, ip=_ip(request)
@@ -517,8 +521,9 @@ def admin_suspend(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().suspend_licence(
             licence_id, reason=body.reason, actor=actor, ip=_ip(request)
@@ -533,8 +538,9 @@ def admin_resume(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().resume_licence(licence_id, actor=actor, ip=_ip(request))
     except LicenceFailure as exc:
@@ -548,8 +554,9 @@ def admin_extend(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().extend_licence(
             licence_id,
@@ -569,8 +576,9 @@ def admin_set_seats(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().set_seats(licence_id, body.seats, actor=actor, ip=_ip(request))
     except LicenceFailure as exc:
@@ -585,8 +593,9 @@ def admin_revoke_device(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().revoke_device(
             licence_id,
@@ -606,8 +615,9 @@ def admin_approve_device(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().approve_device(
             licence_id, device_id, actor=actor, ip=_ip(request)
@@ -623,8 +633,9 @@ def admin_reissue_code(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().reissue_code(
             licence_id, code_id, actor=actor, ip=_ip(request)
@@ -640,8 +651,9 @@ def admin_revoke_code(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _service().revoke_code(
             licence_id, code_id, actor=actor, ip=_ip(request)
@@ -656,8 +668,9 @@ def admin_events(
     limit: int = 100,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     return {"events": _service().events(licence_id=licence_id, limit=limit)}
 
 
@@ -667,9 +680,10 @@ def admin_support_issues(
     limit: int = 200,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
     """What schools' computers were refused, grouped per computer and reason."""
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _issues().list(status=status, limit=limit)
     except IssueStoreUnavailable as exc:
@@ -681,9 +695,10 @@ def admin_resolve_school_issues(
     body: WpSupportResolveSchoolBody,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
     """Close a school's open issues once the panel has fixed the cause."""
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         closed = _issues().resolve_school(
             body.schoolCode,
@@ -702,8 +717,9 @@ def admin_set_issue_status(
     body: WpSupportIssueStatusBody,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         found = _issues().set_status(
             issue_id, status=body.status, actor=actor, resolution=body.resolution
@@ -719,8 +735,9 @@ def admin_set_issue_status(
 def admin_public_key(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return {"publicKeyPem": TokenSigner().public_key_pem()}
     except Exception as exc:  # noqa: BLE001 - no key on a full-access server

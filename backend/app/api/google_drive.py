@@ -26,8 +26,9 @@ class BackupAction(BaseModel):
 def google_drive_status(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     return google_drive.status()
 
 
@@ -35,8 +36,9 @@ def google_drive_status(
 def google_drive_backups(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     state = google_drive.status()
     files = []
     if state["connected"]:
@@ -51,8 +53,9 @@ def google_drive_backups(
 def google_drive_oauth_start(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, str]:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     log.info("Google Drive OAuth started by %s", actor)
     try:
         return google_drive.start_oauth()
@@ -83,8 +86,9 @@ def google_drive_backup_action(
     body: BackupAction,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         if body.action == "auto":
             if body.enabled is None:
@@ -115,8 +119,9 @@ def google_drive_backup_action(
 def google_drive_disconnect(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, bool]:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         google_drive.disconnect()
         log.warning("Google Drive disconnected by %s", actor)

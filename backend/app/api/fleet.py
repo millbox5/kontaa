@@ -403,8 +403,9 @@ def admin_fleet(
     limit: int = Query(default=100),
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     base = public_base(request)
     return {
         "base": base,
@@ -419,8 +420,9 @@ def admin_create_link(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         link = store.create_link(
             label=body.label,
@@ -442,8 +444,9 @@ def admin_revoke_link(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _with_commands(store.revoke_link(code), public_base(request))
     except store.FleetError as exc:
@@ -456,8 +459,9 @@ def admin_run(
     after: int = Query(default=0),
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return store.get_run(run_id, after)
     except store.FleetError as exc:

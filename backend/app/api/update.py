@@ -83,8 +83,9 @@ def _release_failure(exc: release_admin.ReleaseError) -> HTTPException:
 def admin_releases(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     return {
         "releases": release_admin.list_releases(),
         "platforms": {k: list(v) for k, v in release_admin.EXTENSIONS.items()},
@@ -101,13 +102,14 @@ async def admin_upload_release(
     sha256: str | None = None,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
     """Stores the request body as the build for [platform] at [version].
 
     The file is renamed to what the update server recognises, so the operator
     can upload the CI's kontaa-windows-x64.zip as it is.
     """
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         name = release_admin.release_name(
             version, platform, release_admin.extension_of(filename)
@@ -136,6 +138,7 @@ def admin_start_chunked(
     body: ChunkedStartBody,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
     """Opens a chunked upload for a build too large for one request.
 
@@ -143,7 +146,7 @@ def admin_start_chunked(
     (413), which is smaller than an Android APK. CI and the panel send the file
     in pieces and call finish once every byte has arrived.
     """
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         job = release_admin.start_chunked(
             body.version,
@@ -164,8 +167,9 @@ async def admin_upload_chunk(
     offset: int = Query(description="bytes already received"),
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         job = await release_admin.append_chunk(upload_id, offset, request.stream())
     except release_admin.ReleaseError as exc:
@@ -178,8 +182,9 @@ def admin_finish_chunked(
     upload_id: str,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return release_admin.finish_chunked(upload_id)
     except release_admin.ReleaseError as exc:
@@ -198,13 +203,14 @@ async def admin_download_release(
     body: DownloadBody,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
     """Starts a server-side download of a build from a URL.
 
     Returns a job id at once; the panel polls the status route below so the
     file is never pulled through the operator's browser.
     """
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         job = release_admin.start_download(
             body.url,
@@ -222,8 +228,9 @@ def admin_download_status(
     job_id: str,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     job = release_admin.find_download_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="That download is not running.")
@@ -235,8 +242,9 @@ async def admin_import_release(
     body: ImportBody,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return await release_admin.import_github_release(body.tag)
     except release_admin.ReleaseError as exc:
@@ -248,8 +256,9 @@ def admin_delete_release(
     filename: str,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         release_admin.delete_release(filename)
     except release_admin.ReleaseError as exc:

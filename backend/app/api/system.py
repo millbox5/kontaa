@@ -28,6 +28,7 @@ def truncate_system_data(
     body: TruncateBody,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
     """Deletes every school, licence, payment and synced record.
 
@@ -35,7 +36,7 @@ def truncate_system_data(
     app releases and the PocketBase instance (including its superusers and
     backups) are left alone; the admin panel performs the PocketBase half.
     """
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     if body.confirm.strip() != CONFIRMATION:
         raise HTTPException(
             status_code=400,

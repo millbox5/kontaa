@@ -39,8 +39,9 @@ def _failure(exc: play_admin.PlayError) -> HTTPException:
 def admin_play_status(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     return play_admin.status()
 
 
@@ -49,8 +50,9 @@ async def admin_play_publish(
     body: play_admin.PlayListing,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, str]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return await play_admin.dispatch_publish(body)
     except play_admin.PlayError as exc:
@@ -61,9 +63,10 @@ async def admin_play_publish(
 async def admin_play_credentials_status(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
     """Which Play secrets exist, and when each was last replaced. Never values."""
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return await play_credentials.credentials_status()
     except play_admin.PlayError as exc:
@@ -75,13 +78,14 @@ async def admin_play_credentials_save(
     body: PlayCredentials,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
     """Encrypts what was sent and stores it as GitHub Actions secrets.
 
     GitHub secrets are write-only: after this call neither this server nor
     GitHub can show the value again, only replace it. Nothing is kept here.
     """
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return await play_credentials.save_credentials(body.model_dump())
     except play_admin.PlayError as exc:
@@ -92,9 +96,10 @@ async def admin_play_credentials_save(
 def admin_play_oauth_start(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, str]:
     """Starts the browser-based Google Play account consent flow."""
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return {"url": play_admin.oauth_start_url()}
     except play_admin.PlayError as exc:
@@ -129,8 +134,9 @@ async def admin_play_runs(
     limit: int = Query(default=10, ge=1, le=30),
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return await play_admin.list_runs(limit)
     except play_admin.PlayError as exc:

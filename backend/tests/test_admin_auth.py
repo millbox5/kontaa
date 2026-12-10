@@ -129,3 +129,28 @@ def test_admin_apis_accept_the_session_token_without_legacy_shared_secret(monkey
 
     assert admin_guard.admin_actor(authorization="Bearer session-token") == principal.email
     assert licence_admin(authorization="Bearer session-token") == principal.email
+
+
+def test_licence_admin_route_uses_the_admin_session_header(monkeypatch):
+    from types import SimpleNamespace
+
+    principal = admin_auth.AdminPrincipal(
+        id="admin-id",
+        email="operator@example.com",
+        full_name="Operator",
+        permissions=("licences.manage",),
+        is_owner=False,
+    )
+    monkeypatch.setattr(admin_auth, "require_admin", lambda _authorization: principal)
+    monkeypatch.setattr(
+        "app.api.licence._service",
+        lambda: SimpleNamespace(list_licences=lambda limit: []),
+    )
+
+    response = TestClient(app).get(
+        "/api/v1/admin/licences",
+        headers={"Authorization": "Bearer session-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"licences": []}
