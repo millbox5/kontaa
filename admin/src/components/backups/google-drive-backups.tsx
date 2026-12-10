@@ -223,7 +223,6 @@ export function GoogleDriveBackups({
                 checked={state.autoBackup}
                 disabled={busy || jobRunning || !state.databaseConfigured}
                 onChange={(event) => void setAutomatic(event.target.checked, state.retentionDays)}
-                className="size-4 accent-primary"
               />
               Automatic daily backup (02:00 UTC)
             </label>

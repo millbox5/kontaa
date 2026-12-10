@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
+import { CopyIconButton } from "./copy-button";
 import { Button, Field, Input, Notice, Panel } from "./ui";
 
 interface TeamUser {
@@ -227,7 +228,6 @@ export function TeamAccess() {
                           : current.filter((value) => value !== permission.id),
                       )
                     }
-                    className="accent-primary"
                   />
                   {permission.label}
                 </label>
@@ -247,10 +247,13 @@ export function TeamAccess() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="font-semibold text-ink">{user.fullName || user.email}</p>
-                  <p className="text-[12.5px] text-ink-faint">
-                    {user.email}
-                    {user.isOwner ? " · Owner" : user.isActive ? "" : " · Deactivated"}
-                  </p>
+                  <div className="flex items-center gap-1.5 text-[12.5px] text-ink-faint">
+                    <span>
+                      {user.email}
+                      {user.isOwner ? " · Owner" : user.isActive ? "" : " · Deactivated"}
+                    </span>
+                    <CopyIconButton text={user.email} label={`Copy ${user.email}`} />
+                  </div>
                 </div>
                 {!user.isOwner && user.isActive ? (
                   <Button
@@ -280,7 +283,6 @@ export function TeamAccess() {
                               : user.permissions.filter((value) => value !== permission.id),
                           )
                         }
-                        className="accent-primary"
                       />
                       {permission.label}
                     </label>
@@ -299,9 +301,12 @@ export function TeamAccess() {
               <li key={invite.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0">
                 <div>
                   <p className="font-medium text-ink">{invite.fullName || invite.email}</p>
-                  <p className="text-[12px] text-ink-faint">
-                    {invite.email} · expires {new Date(invite.expiresAt).toLocaleDateString()}
-                  </p>
+                  <div className="flex items-center gap-1.5 text-[12px] text-ink-faint">
+                    <span>
+                      {invite.email} · expires {new Date(invite.expiresAt).toLocaleDateString()}
+                    </span>
+                    <CopyIconButton text={invite.email} label={`Copy ${invite.email}`} />
+                  </div>
                 </div>
                 <Button disabled={busy} onClick={() => void revokeInvite(invite)}>
                   Revoke

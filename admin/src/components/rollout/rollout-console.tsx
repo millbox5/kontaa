@@ -316,7 +316,7 @@ function Toggle({
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 size-4 accent-[#72BA1D]"
+        className="mt-0.5"
       />
       <span>
         <span className="block text-[13.5px] font-medium text-ink">{title}</span>

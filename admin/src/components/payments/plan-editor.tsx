@@ -262,7 +262,6 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
               type="checkbox"
               checked={draft.active}
               onChange={(e) => set("active", e.target.checked)}
-              className="size-4 accent-[var(--primary)]"
             />
             Offered to schools
           </label>
@@ -271,7 +270,6 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
               type="checkbox"
               checked={draft.isDefault}
               onChange={(e) => set("isDefault", e.target.checked)}
-              className="size-4 accent-[var(--primary)]"
             />
             Default plan
           </label>
