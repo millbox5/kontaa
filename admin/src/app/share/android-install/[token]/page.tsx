@@ -2,8 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Cable, CheckCircle2, ShieldCheck, Smartphone, Terminal } from "lucide-react";
 
-import { AndroidRolloutCopyButton } from "@/components/rollout/android-rollout-copy-button";
-import { buildAndroidRolloutScript, rolloutApiOrigin } from "@/lib/android-rollout";
+import { AndroidRolloutTerminal } from "@/components/rollout/android-rollout-terminal";
+import {
+  buildAndroidRolloutBashScript,
+  buildAndroidRolloutScript,
+  rolloutApiOrigin,
+} from "@/lib/android-rollout";
 import { licenceServerUrl } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -31,11 +35,21 @@ export default async function PublicAndroidInstallPage({
   if (!response.ok) {
     throw new Error(`The rollout service replied ${response.status}.`);
   }
-  const script = buildAndroidRolloutScript(rolloutApiOrigin(apiUrl));
-  return <InstallGuide script={script} />;
+  const apiOrigin = rolloutApiOrigin(apiUrl);
+  const scripts = {
+    windows: buildAndroidRolloutScript(apiOrigin),
+    linux: buildAndroidRolloutBashScript(apiOrigin),
+  };
+  return <InstallGuide token={token} scripts={scripts} />;
 }
 
-function InstallGuide({ script }: { script: string }) {
+function InstallGuide({
+  token,
+  scripts,
+}: {
+  token: string;
+  scripts: { windows: string; linux: string };
+}) {
   const steps = [
     {
       icon: Smartphone,
@@ -49,13 +63,13 @@ function InstallGuide({ script }: { script: string }) {
     },
     {
       icon: Terminal,
-      title: "Open PowerShell as administrator",
-      body: "On Windows, open Start, search for PowerShell or Windows Terminal, choose Run as administrator, then approve the UAC prompt.",
+      title: "Open a terminal",
+      body: "Use an elevated PowerShell or Windows Terminal on Windows. On Linux, open Terminal and make sure ADB can access your USB phone.",
     },
     {
       icon: Cable,
-      title: "Copy, paste and run",
-      body: "Copy the installer below, paste it into the elevated PowerShell window and press Enter. Review the phone and release, then type INSTALL to confirm.",
+      title: "Choose your system and run",
+      body: "Select Windows or Linux below and copy its one-line installer command. Review the script and release, then type INSTALL to confirm.",
     },
   ];
 
@@ -107,23 +121,20 @@ function InstallGuide({ script }: { script: string }) {
           })}
         </section>
 
-        <section className="overflow-hidden rounded-2xl bg-[#171923] ring-1 ring-[#2d3140]">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#343846] px-5 py-4">
-            <div className="flex items-center gap-2 text-white">
-              <Terminal size={18} className="text-[#aeb7ff]" />
-              <h2 className="text-[14px] font-bold">PowerShell installer</h2>
-            </div>
-            <AndroidRolloutCopyButton script={script} />
-          </header>
-          <pre className="max-h-[520px] overflow-auto p-5 text-[11px] leading-relaxed text-[#e0e4f0]">
-            <code>{script}</code>
-          </pre>
-          <p className="px-5 pb-5 text-[12px] leading-relaxed text-[#adb4c3]">
-            This script downloads official Google Platform-Tools on first use,
-            checks the Kontaa APK SHA-256, asks for explicit confirmation, then
-            uses <code>adb install -r</code>. Review it before running.
+        <AndroidRolloutTerminal token={token} scripts={scripts} />
+
+        <aside className="rounded-2xl border border-line bg-surface p-5">
+          <h2 className="text-[14px] font-bold">What the installer does</h2>
+          <ul className="mt-2 list-inside list-disc space-y-1.5 text-[13px] leading-relaxed text-ink-soft">
+            <li>Downloads official Google Platform-Tools once and reuses the local copy.</li>
+            <li>Downloads the latest Kontaa APK, verifies its SHA-256, and caches it for later installs.</li>
+            <li>Shows authorized USB phones and requires you to type INSTALL before changing the selected phone.</li>
+            <li>Uses <code>adb install -r</code>, which updates Kontaa without uninstalling it or clearing its local data.</li>
+          </ul>
+          <p className="mt-3 text-[12px] leading-relaxed text-ink-faint">
+            Review the full script in the terminal panel before running it. Linux USB access may require your distribution&apos;s Android udev rules or membership in its <code>plugdev</code> group; sign out and back in after changing group membership.
           </p>
-        </section>
+        </aside>
 
         <aside className="rounded-2xl border border-success/20 bg-success/8 p-5">
           <div className="flex items-start gap-3">

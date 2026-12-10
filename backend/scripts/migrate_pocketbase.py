@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""One-time migration of all PocketBase data into the Python/MySQL backend.
+"""One-time migration of Kontaa school records from PocketBase into MySQL.
 
 Run this immediately before flipping the app's base URL from PocketBase to the
 Python backend. It reads every collection from PocketBase as a superuser and
 writes the records straight into the relational tables the sync engine serves,
 keyed by the app's own UUIDs (PocketBase's ``client_id``) so offline devices
 keep syncing exactly as before (same ids, no duplicates).
+
+This migrates the school, user, role, inventory, requisition, approval, and
+stock records listed in ``ORDER``. It does not migrate PocketBase superusers,
+admin audit records, PocketBase auth sessions, or PocketBase-only licensing
+state. Migrated users must set a new password because PocketBase bcrypt hashes
+are not portable to the backend's PBKDF2 format.
 
 This is a *faithful data load*, not a replay of live sync: it writes each
 record's real stored values (status, approvals, soft-deletes, signatures)
@@ -23,11 +29,6 @@ Usage
 
 Environment: PB_URL + PB_ADMIN_TOKEN (or PB_ADMIN_EMAIL/PB_ADMIN_PASSWORD) and
 the MYSQL_* settings the backend already uses.
-
-Migrated accounts keep their email, role, permissions and signature but start
-with no password and ``must_change_password=1``: PocketBase's bcrypt hashes are
-not portable, so each person sets a new password through the emailed-code reset
-flow on first sign-in.
 """
 
 from __future__ import annotations
@@ -125,8 +126,10 @@ def _collect(client: pocketbase.PocketBaseClient) -> dict[str, list[dict]]:
         try:
             records[name] = _all_records(client, name)
         except pocketbase.PocketBaseError as exc:
-            log.warning("skipping %s: %s", name, exc)
-            records[name] = []
+            raise RuntimeError(
+                f"Could not read the required PocketBase collection {name!r}; "
+                "migration stopped before writing to MySQL."
+            ) from exc
     return records
 
 
@@ -151,7 +154,12 @@ def _build_maps(records: dict[str, list[dict]]) -> tuple[dict, dict]:
     school_code: dict[str, str] = {}
     for r in records.get("schools", []):
         code = str(r.get("code") or r.get("client_id") or r.get("id") or "").strip()
-        school_code[str(r.get("id"))] = code
+        if r.get("id"):
+            school_code[str(r["id"])] = code
+        if r.get("client_id"):
+            school_code[str(r["client_id"])] = code
+        if code:
+            school_code[code] = code
     return id_map, school_code
 
 
@@ -160,7 +168,10 @@ def _rel(id_map: dict, entity: str, pb_value: Any) -> str:
     pb_id = pocketbase.relation_id(pb_value)
     if not pb_id:
         return ""
-    return id_map.get(entity, {}).get(str(pb_id), "")
+    local_id = id_map.get(entity, {}).get(str(pb_id))
+    if not local_id:
+        raise ValueError(f"Unresolved {entity} relation {pb_id!r}; migration would lose a link.")
+    return local_id
 
 
 def _rel_list(id_map: dict, entity: str, raw: Any) -> list[str]:
@@ -173,10 +184,34 @@ def _rel_list(id_map: dict, entity: str, raw: Any) -> list[str]:
             values = [raw]
     out: list[str] = []
     for v in values or []:
-        local = id_map.get(entity, {}).get(str(v), str(v))
-        if local:
-            out.append(local)
+        local = id_map.get(entity, {}).get(str(v))
+        if not local:
+            raise ValueError(
+                f"Unresolved {entity} relation {str(v)!r}; migration would lose a link."
+            )
+        out.append(local)
     return out
+
+
+def _school_for(record: dict, school_codes: dict[str, str]) -> str:
+    school_id = pocketbase.relation_id(record.get("school"))
+    if not school_id:
+        return ""
+    school = school_codes.get(school_id)
+    if not school:
+        raise ValueError(
+            f"Unresolved school relation {school_id!r}; migration would lose its tenant."
+        )
+    return school
+
+
+def _upsert_school(conn: Any, code: str, name: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO schools (code, name, created_at) VALUES (%s, %s, %s) "
+            "ON DUPLICATE KEY UPDATE name = VALUES(name)",
+            (code.strip(), name.strip(), now_cursor()),
+        )
 
 
 def _common(r: dict, school: str) -> dict:
@@ -431,7 +466,11 @@ def migrate(dry_run: bool, truncate: bool) -> int:
 
     client = pocketbase.client()
     log.info("Reading all collections from %s ...", client.base_url)
-    records = _collect(client)
+    try:
+        records = _collect(client)
+    except RuntimeError as exc:
+        log.error("%s", exc)
+        return 1
     counts = {name: len(rows) for name, rows in records.items()}
     log.info("PocketBase record counts: %s", counts)
 
@@ -439,7 +478,9 @@ def migrate(dry_run: bool, truncate: bool) -> int:
         log.info("Dry run: nothing written. Totals above should match PocketBase.")
         return 0
 
-    db.ensure_schema()
+    if not db.ensure_schema():
+        log.error("MySQL schema could not be prepared; migration stopped.")
+        return 2
     id_map, school_code = _build_maps(records)
 
     with db.connection() as conn:
@@ -450,10 +491,16 @@ def migrate(dry_run: bool, truncate: bool) -> int:
 
         # Schools: base mirror + letterhead extras.
         for r in records.get("schools", []):
-            code = school_code.get(str(r.get("id")), "")
+            code = (
+                school_code.get(str(r.get("id")))
+                or school_code.get(str(r.get("client_id") or ""))
+                or ""
+            )
             if not code:
-                continue
-            db.upsert_school(code, str(r.get("name") or code))
+                raise ValueError(
+                    f"School record {r.get('id')!r} has no stable school code; migration stopped."
+                )
+            _upsert_school(conn, code, str(r.get("name") or code))
             extras = _school_extras(r)
             sets = ", ".join(f"`{c}` = %s" for c in extras)
             with conn.cursor() as cur:
@@ -468,8 +515,8 @@ def migrate(dry_run: bool, truncate: bool) -> int:
         # Users.
         ok = bad = 0
         for r in records.get("users", []):
-            school = school_code.get(pocketbase.relation_id(r.get("school")), "")
             try:
+                school = _school_for(r, school_code)
                 engine._save(conn, "users", _user_row(r, id_map, school))
                 ok += 1
             except Exception as exc:
@@ -482,10 +529,10 @@ def migrate(dry_run: bool, truncate: bool) -> int:
         for entity in _ENTITY_TABLES:
             ok = bad = 0
             for r in records.get(entity, []):
-                school = school_code.get(pocketbase.relation_id(r.get("school")), "")
-                if entity == "roles" and (as_bool(r.get("is_system")) or not school):
-                    school = ""  # shared/system roles are global
                 try:
+                    school = _school_for(r, school_code)
+                    if entity == "roles" and (as_bool(r.get("is_system")) or not school):
+                        school = ""  # shared/system roles are global
                     engine._save(conn, entity, _row_for(entity, r, id_map, school))
                     ok += 1
                 except Exception as exc:
@@ -494,14 +541,19 @@ def migrate(dry_run: bool, truncate: bool) -> int:
             written[entity], failed[entity] = ok, bad
             log.info("loaded %-22s %d/%d", entity, ok, counts.get(entity, 0))
 
+        total_failed = sum(failed.values())
+        if total_failed:
+            conn.rollback()
+            log.error(
+                "Migration aborted and rolled back: %d records could not be mapped or written (%s).",
+                total_failed,
+                {k: v for k, v in failed.items() if v},
+            )
+            return 1
         conn.commit()
 
     log.info("Done. Written: %s", written)
-    total_failed = sum(failed.values())
-    if total_failed:
-        log.warning("FAILURES: %s", {k: v for k, v in failed.items() if v})
-    else:
-        log.info("No failures. Every record migrated.")
+    log.info("No failures. Every collected record migrated.")
     return 0
 
 

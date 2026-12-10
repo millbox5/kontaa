@@ -65,7 +65,7 @@ export function AndroidRolloutConsole({ initial }: { initial: AndroidRolloutStat
     <div className="space-y-5">
       <Panel
         title="Public install guide"
-        description="A clean, school-branded page with phone setup steps and a checksum-verified PowerShell installer."
+        description="A clean, school-branded guide with setup steps and checksum-verified Windows and Linux installers."
         actions={
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold ${
