@@ -262,14 +262,11 @@ class _StatusCard extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (licence.allowsWrite && licence.daysRemaining >= 0)
+                    if (licence.allowsWrite &&
+                        !licence.cachedActivation &&
+                        licence.daysRemaining >= 0)
                       Text(
-                        licence.cachedActivation
-                            ? licence.daysRemaining == 0
-                                  ? 'Reconnect today'
-                                  : '${licence.daysRemaining} offline days '
-                                        'remaining'
-                            : licence.daysRemaining == 0
+                        licence.daysRemaining == 0
                             ? 'Expires today'
                             : '${licence.daysRemaining} days remaining',
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -383,15 +380,6 @@ class _ActivationCard extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Activation is confirmed with the school account. After a '
-            'successful check this computer keeps writing offline for '
-            '${activationOfflineGrace.inDays} days.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.textSecondary,
-            ),
           ),
         ],
       ),

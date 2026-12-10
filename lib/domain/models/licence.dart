@@ -205,14 +205,12 @@ class LicenceState {
       case LicenseStatus.inGrace:
         return LicenceUrgency.warning;
       case LicenseStatus.active:
-        if (isLifetime) return LicenceUrgency.none;
+        if (isLifetime || cachedActivation) return LicenceUrgency.none;
         final remaining = payload!.expiresAt.toUtc().difference(now.toUtc());
         if (remaining <= const Duration(hours: 1)) {
           return LicenceUrgency.critical;
         }
-        final warning = cachedActivation
-            ? const Duration(days: 7)
-            : const Duration(days: 3);
+        const warning = Duration(days: 3);
         if (remaining <= warning) return LicenceUrgency.warning;
         return LicenceUrgency.none;
     }
@@ -241,14 +239,10 @@ class LicenceState {
     return '$days day${days == 1 ? '' : 's'}';
   }
 
-  /// Show a renewal banner in the last 30 days.
-  ///
-  /// A cached activation is a 14-day offline window, so warning from day one
-  /// would leave a permanent banner on screen. It warns from the last seven
-  /// days instead.
+  /// Show a renewal banner in the last 30 days for expiring licences.
   bool get isExpiringSoon {
-    if (status != LicenseStatus.active) return false;
-    return daysRemaining <= (cachedActivation ? 7 : 30);
+    if (status != LicenseStatus.active || cachedActivation) return false;
+    return daysRemaining <= 30;
   }
 }
 

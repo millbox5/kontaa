@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:kontaa/core/logging/app_logger.dart';
 import 'package:kontaa/core/network/dio_client.dart';
@@ -85,15 +86,8 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
                       : 0,
                 ),
                 const SizedBox(height: 16),
-                if (Platform.isLinux)
-                  const _StatusCard(
-                    message:
-                        'Linux requires Android Platform-Tools (adb) installed '
-                        'and available on PATH. Install the adb package using '
-                        'your distribution package manager. Your user account '
-                        'may also need permission to access USB devices.',
-                    icon: LucideIcons.monitor,
-                  ),
+                _HostSetupSection(isWindows: Platform.isWindows),
+                const SizedBox(height: 4),
                 _SamsungAdbGuide(
                   onOpenAdbGuide: () => _openUrl(context, _adbGuideUrl),
                   onOpenDevOptionsGuide: () =>
@@ -287,7 +281,7 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
               ),
               const SizedBox(height: 14),
               Text(
-                'Your next phone update,\\nstep by step.',
+                'A safer, simpler\nAndroid rollout.',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w800,
                   height: 1.12,
@@ -295,18 +289,31 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
               ),
               const SizedBox(height: 10),
               Text(
-                'Connect by USB, approve this computer, and install Kontaa '
-                'without removing the app or its local data.',
+                'Follow these steps to install the latest Kontaa release over '
+                'USB. The installer verifies the release and updates the app '
+                'in place, preserving local data.',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: AppColors.textSecondary,
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                'Phone screens are illustrated examples; menu names vary by brand.',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
+              const SizedBox(height: 14),
+              const Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _FeaturePill(
+                    icon: LucideIcons.shieldCheck,
+                    label: 'Checksum verified',
+                  ),
+                  _FeaturePill(
+                    icon: LucideIcons.databaseZap,
+                    label: 'Existing data preserved',
+                  ),
+                  _FeaturePill(
+                    icon: LucideIcons.usb,
+                    label: 'USB installation',
+                  ),
+                ],
               ),
             ],
           );
@@ -987,18 +994,13 @@ class _SamsungAdbGuide extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.09),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  LucideIcons.smartphone,
-                  size: 19,
-                  color: AppColors.primary,
+              _BrandBadge(
+                asset: 'assets/brands/samsung.svg',
+                width: 56,
+                height: 20,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
                 ),
               ),
               const SizedBox(width: 12),
@@ -1297,6 +1299,359 @@ class _PhotoStep extends StatelessWidget {
               color: AppColors.textSecondary,
               height: 1.35,
             ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _FeaturePill extends StatelessWidget {
+  const _FeaturePill({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    decoration: BoxDecoration(
+      color: AppColors.surface.withValues(alpha: 0.85),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: AppColors.border.withValues(alpha: 0.35)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: AppColors.primary),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _BrandBadge extends StatelessWidget {
+  const _BrandBadge({
+    required this.asset,
+    this.width = 24,
+    this.height = 24,
+    this.padding = const EdgeInsets.all(8),
+  });
+
+  final String asset;
+  final double width;
+  final double height;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: padding,
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: AppColors.border.withValues(alpha: 0.35)),
+    ),
+    child: SvgPicture.asset(
+      asset,
+      width: width,
+      height: height,
+      fit: BoxFit.contain,
+    ),
+  );
+}
+
+class _HostStepData {
+  const _HostStepData(this.text, {this.commands = const []});
+
+  final String text;
+  final List<String> commands;
+}
+
+class _HostSetupSection extends StatefulWidget {
+  const _HostSetupSection({required this.isWindows});
+
+  final bool isWindows;
+
+  @override
+  State<_HostSetupSection> createState() => _HostSetupSectionState();
+}
+
+class _HostSetupSectionState extends State<_HostSetupSection> {
+  late int _selected = widget.isWindows ? 0 : 1;
+
+  static const List<_HostStepData> _windowsSteps = [
+    _HostStepData(
+      'On first use, accept the prompt to download Google Platform-Tools. '
+      'Kontaa fetches the official Windows build and verifies it.',
+    ),
+    _HostStepData(
+      'Connect the phone with a data-capable USB cable and unlock it. Windows '
+      'normally installs the ADB driver automatically.',
+    ),
+    _HostStepData(
+      'Choose “Set up ADB and find phone” below, then approve the “Allow USB '
+      'debugging?” prompt on the phone.',
+    ),
+  ];
+
+  static const List<_HostStepData> _linuxSteps = [
+    _HostStepData(
+      'Install Android Platform-Tools with your distribution’s package '
+      'manager.',
+      commands: ['sudo apt install adb', 'sudo dnf install android-tools'],
+    ),
+    _HostStepData(
+      'If adb cannot see the phone, allow USB access for your account with '
+      'udev rules, then reconnect the cable.',
+    ),
+    _HostStepData(
+      'Unlock the phone, choose “Set up ADB and find phone” below, and approve '
+      'the prompt on the phone.',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final windowsSelected = _selected == 0;
+    final steps = windowsSelected ? _windowsSteps : _linuxSteps;
+    return Card(
+      elevation: 0,
+      color: AppColors.surface,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: AppColors.border.withValues(alpha: 0.4)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.09),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    LucideIcons.monitorCog,
+                    size: 19,
+                    color: AppColors.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Set up this computer',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Windows and Linux need different preparation.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: _OsTab(
+                    asset: 'assets/brands/windows.svg',
+                    label: 'Windows',
+                    selected: windowsSelected,
+                    current: widget.isWindows,
+                    onTap: () => setState(() => _selected = 0),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _OsTab(
+                    asset: 'assets/brands/linux.svg',
+                    label: 'Linux',
+                    selected: !windowsSelected,
+                    current: !widget.isWindows,
+                    onTap: () => setState(() => _selected = 1),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            for (var index = 0; index < steps.length; index++)
+              _HostStep(number: index + 1, data: steps[index]),
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  LucideIcons.info,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    windowsSelected
+                        ? 'No manual download: Kontaa provisions Platform-Tools '
+                              'itself on Windows.'
+                        : 'Linux uses the adb already installed on your PATH; '
+                              'Kontaa will report clearly if it is missing.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OsTab extends StatelessWidget {
+  const _OsTab({
+    required this.asset,
+    required this.label,
+    required this.selected,
+    required this.current,
+    required this.onTap,
+  });
+
+  final String asset;
+  final String label;
+  final bool selected;
+  final bool current;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(16),
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      decoration: BoxDecoration(
+        color: selected
+            ? AppColors.primary.withValues(alpha: 0.08)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: selected
+              ? AppColors.primary.withValues(alpha: 0.35)
+              : AppColors.border.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Column(
+        children: [
+          _BrandBadge(asset: asset, width: 24, height: 24),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            current ? 'This computer' : 'Reference',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: current ? AppColors.primary : AppColors.textSecondary,
+              fontWeight: current ? FontWeight.w700 : FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _HostStep extends StatelessWidget {
+  const _HostStep({required this.number, required this.data});
+
+  final int number;
+  final _HostStepData data;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.primary.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            '$number',
+            style: const TextStyle(
+              color: AppColors.primary,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                data.text,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  height: 1.45,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              for (final command in data.commands)
+                Container(
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF20222A),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    command,
+                    style: const TextStyle(
+                      color: Color(0xFF7CE38B),
+                      fontSize: 12,
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ],

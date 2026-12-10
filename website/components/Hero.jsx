@@ -2,7 +2,7 @@ import Image from "next/image";
 import { ArrowDown, ArrowUpRight, MonitorSmartphone, ShieldCheck, WifiOff } from "lucide-react";
 
 import ElasticMesh from "@/components/reactbits/ElasticMesh";
-import PatternWaves from "@/components/reactbits/PatternWaves";
+import GridDistortion from "@/components/reactbits/GridDistortion";
 
 const TRUST = [
   { icon: WifiOff, label: "Works offline" },
@@ -13,24 +13,19 @@ const TRUST = [
 export default function Hero() {
   return (
     <section id="top" className="hero">
-      <div className="hero__pattern" aria-hidden="true">
-        <PatternWaves
-          preset="silk"
-          pattern="dot"
-          color="#86e51f"
-          backgroundColor="#05050e"
-          opacity={1}
-          fade="edges"
-          fadeSize={0.7}
-          spacing={9}
-          markSize={0.95}
-          depth={1}
-          shine={0.95}
-          contrast={1.3}
-          speed={0.32}
-          interactive
-          cursorSize={72}
-          cursorStrength={0.55}
+      <div className="hero__distortion" aria-hidden="true">
+        <GridDistortion
+          imageSrc="/assets/demo/night-landscape.webp"
+          grid={15}
+          radius={0.18}
+          strength={0.15}
+          relaxation={0.96}
+          mode="drag"
+          softness={0}
+          chroma={0}
+          idle={0.3}
+          clickRipple
+          intro
         />
       </div>
       <div className="hero__glow" aria-hidden="true" />

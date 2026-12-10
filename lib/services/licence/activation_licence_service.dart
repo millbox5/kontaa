@@ -12,9 +12,6 @@ import 'activation_api.dart';
 /// How long a confirmed activation keeps the app writable without a network.
 const Duration activationOfflineGrace = Duration(days: 14);
 
-/// Warn from this point so a school reconnects before the grace ends.
-const Duration activationOfflineWarning = Duration(days: 7);
-
 /// Minimum gap between background check-ins.
 const Duration activationHeartbeatInterval = Duration(hours: 1);
 
@@ -246,10 +243,7 @@ class ActivationLicenceService {
     final days = remaining.isNegative ? 0 : remaining.inDays;
     final message = expired
         ? 'Reconnect to confirm this computer is still activated.'
-        : days <= activationOfflineWarning.inDays
-        ? 'Activated. Reconnect within $days day${days == 1 ? '' : 's'} '
-              'to keep writing.'
-        : 'Activated. This computer works offline for $days more days.';
+        : 'Activated.';
     return LicenceState(
       status: expired ? LicenseStatus.invalid : LicenseStatus.active,
       daysRemaining: days,
@@ -303,10 +297,7 @@ class ActivationLicenceService {
       graceDaysUsed: 0,
       graceDaysRemaining: activationOfflineGrace.inDays,
       payload: payload,
-      message: response.message.isEmpty
-          ? 'Activated. This computer works offline for '
-                '${activationOfflineGrace.inDays} days.'
-          : response.message,
+      message: response.message.isEmpty ? 'Activated.' : response.message,
       cachedActivation: true,
     );
   }

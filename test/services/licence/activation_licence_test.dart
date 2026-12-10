@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/domain/models/licence.dart';
 import 'package:kontaa/services/auth/auth_tokens.dart';
 import 'package:kontaa/services/licence/activation_api.dart';
 import 'package:kontaa/services/licence/activation_licence_service.dart';
@@ -105,17 +106,21 @@ void main() {
     },
   );
 
-  test('the cache warns after seven days but keeps writing', () async {
-    checker.responses.add(const ActivationCheckIn(active: true, seats: 1));
-    await service().currentState();
+  test(
+    'the cached activation stays active without an offline countdown',
+    () async {
+      checker.responses.add(const ActivationCheckIn(active: true, seats: 1));
+      await service().currentState();
 
-    now = now.add(const Duration(days: 8));
-    final state = await service().currentState();
+      now = now.add(const Duration(days: 8));
+      final state = await service().currentState();
 
-    expect(state.allowsWrite, isTrue);
-    expect(state.isExpiringSoon, isTrue);
-    expect(state.message, contains('Reconnect within'));
-  });
+      expect(state.allowsWrite, isTrue);
+      expect(state.isExpiringSoon, isFalse);
+      expect(state.urgencyAt(now), LicenceUrgency.none);
+      expect(state.message, 'Activated.');
+    },
+  );
 
   test('the cache expires after fourteen days and goes read-only', () async {
     checker.responses.add(const ActivationCheckIn(active: true, seats: 1));
