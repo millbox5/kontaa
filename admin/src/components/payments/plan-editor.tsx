@@ -146,9 +146,17 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
             trigger="hover"
             clickPulse
             intro
+            persistent
+            radius={10}
+            opacity={0.5}
+            spotlight={0.7}
             className={`h-full bg-surface p-5 shadow-card ring-1 transition-colors ${
               editing === plan.code ? "ring-primary/60" : "ring-line hover:ring-line-strong"
             } ${plan.active ? "" : "opacity-60"}`}
+            style={{
+              backgroundImage:
+                "radial-gradient(130% 110% at 100% 0%, color-mix(in srgb, var(--th-accent) 20%, transparent), transparent 62%)",
+            }}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
