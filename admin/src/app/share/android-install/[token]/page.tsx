@@ -18,10 +18,13 @@ export const metadata: Metadata = {
  */
 export default async function PublicUpdatingGuidePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams: Promise<{ name?: string }>;
 }) {
   const { token } = await params;
+  const { name } = await searchParams;
   if (!/^[A-Za-z0-9_-]{32,64}$/.test(token)) notFound();
 
   const apiUrl = licenceServerUrl();
@@ -35,5 +38,11 @@ export default async function PublicUpdatingGuidePage({
     throw new Error(`The rollout service replied ${response.status}.`);
   }
 
-  return <UpdatingGuide />;
+  return <UpdatingGuide token={token} name={cleanName(name)} />;
+}
+
+/** The admin can greet the person they send the link to; keep it short and plain. */
+function cleanName(value?: string): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim().slice(0, 60);
 }

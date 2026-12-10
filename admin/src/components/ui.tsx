@@ -101,8 +101,9 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-[14px] bg-surface shadow-card ring-1 ring-card-bd">
-      <header className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3">
+    <section className="relative isolate overflow-hidden rounded-[14px] bg-surface shadow-card ring-1 ring-card-bd">
+      <span aria-hidden className="admin-grid pointer-events-none absolute inset-0" />
+      <header className="relative z-10 flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3">
         <div className="min-w-0">
           <h2 className="text-[16px] font-bold leading-tight text-ink">{title}</h2>
           {description ? (
@@ -111,7 +112,7 @@ export function Panel({
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </header>
-      <div className="px-5 pb-5">{children}</div>
+      <div className="relative z-10 px-5 pb-5">{children}</div>
     </section>
   );
 }
@@ -156,6 +157,7 @@ export function StatCard({
     <BentoCard
       className={`stat-card stat-card--${tone} group h-full rounded-[14px] bg-surface p-5 shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover`}
     >
+      <span aria-hidden className="admin-grid pointer-events-none absolute inset-0 -z-10" />
       <div className="flex items-start justify-between gap-3">
         <p className="text-[12px] font-medium uppercase tracking-[0.12em] text-ink-faint">{label}</p>
         {icon ? (

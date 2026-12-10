@@ -1,10 +1,28 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
-import { CheckCircle2, CircleHelp, Clock3, Info, ShieldCheck, Wifi } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+import {
+  Cable,
+  Check,
+  CheckCircle2,
+  CircleHelp,
+  Clock3,
+  Copy,
+  Info,
+  ShieldCheck,
+  Terminal,
+  Wifi,
+} from "lucide-react";
+
+import GridDistortion from "@/components/effects/grid-distortion";
 
 type DeviceKey = "android" | "windows" | "linux";
+type InstallKey = "windows" | "linux";
+
+const subscribeToLocation = () => () => {};
+const getClientOrigin = () => window.location.origin;
+const getServerOrigin = () => "";
 
 interface Step {
   title: string;
@@ -121,21 +139,78 @@ const BEFORE = [
   { icon: Clock3, text: "The device charged or plugged in" },
 ];
 
-export function UpdatingGuide() {
+export function UpdatingGuide({ token, name = "" }: { token: string; name?: string }) {
   const [active, setActive] = useState<DeviceKey>("android");
+  const [installPlatform, setInstallPlatform] = useState<InstallKey>("windows");
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState("");
+  const origin = useSyncExternalStore(
+    subscribeToLocation,
+    getClientOrigin,
+    getServerOrigin,
+  );
   const guide = GUIDES[active];
 
+  const installerUrl = origin
+    ? `${origin}/share/android-install/${encodeURIComponent(token)}/installer/${installPlatform}`
+    : "";
+  const command =
+    installPlatform === "windows"
+      ? `$script = Join-Path $env:TEMP 'kontaa-install.ps1'\ncurl.exe -fsSL '${installerUrl}' -o $script\nif ($LASTEXITCODE -eq 0) { powershell.exe -ExecutionPolicy Bypass -File $script }`
+      : `curl -fsSL '${installerUrl}' | bash`;
+  const commandLines = command.split("\n");
+
+  async function copyCommand() {
+    if (!origin) return;
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied(true);
+      setCopyError("");
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch (cause) {
+      setCopied(false);
+      setCopyError(cause instanceof Error ? cause.message : "Clipboard access failed.");
+    }
+  }
+
   return (
-    <main className="min-h-screen bg-canvas px-4 py-8 text-ink sm:px-8 sm:py-12">
-      <div className="mx-auto max-w-5xl space-y-6">
+    <main className="relative min-h-screen overflow-hidden px-4 py-8 sm:px-8 sm:py-12">
+      <div className="absolute inset-0 z-0" aria-hidden="true">
+        <GridDistortion
+          imageSrc="/assets/demo/night-landscape.webp"
+          grid={15}
+          radius={0.18}
+          strength={0.15}
+          relaxation={0.96}
+          mode="drag"
+          softness={0}
+          chroma={0}
+          idle={0.3}
+          clickRipple
+          intro
+        />
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(0,0,0,0.58) 0%, rgba(0,0,0,0.3) 30%, rgba(0,0,0,0.64) 100%)",
+          }}
+        />
+      </div>
+      <div className="relative z-10 mx-auto max-w-5xl space-y-6">
         <header className="flex items-center justify-between gap-4">
-          <span className="flex items-center gap-2 text-[13px] font-semibold tracking-tight">
-            <span className="grid size-7 place-items-center rounded-md bg-primary text-[13px] font-bold text-white">
-              K
-            </span>
+          <span className="flex items-center gap-2 text-[14px] font-semibold tracking-tight text-white">
+            <Image
+              src="/logo.png"
+              alt=""
+              width={26}
+              height={29}
+              className="h-7 w-auto"
+              aria-hidden
+            />
             Kontaa
           </span>
-          <span className="hidden items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-[11px] font-medium text-ink-soft ring-1 ring-line sm:inline-flex">
+          <span className="hidden items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-[11px] font-medium text-white/75 ring-1 ring-white/15 sm:inline-flex">
             <ShieldCheck size={13} className="text-primary" />
             Shared securely by your school
           </span>
@@ -143,19 +218,19 @@ export function UpdatingGuide() {
 
         <section className="overflow-hidden rounded-[14px] bg-surface p-6 shadow-card ring-1 ring-card-bd sm:p-9">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary">
-            Updating guide
+            School administrator
           </p>
           <h1 className="mt-2 max-w-2xl font-display text-[30px] font-bold leading-tight tracking-tight sm:text-[40px]">
-            Keep Kontaa up to date.
+            {name ? `Hello, ${name}.` : "Hello there."}
           </h1>
           <p className="mt-3 max-w-2xl text-[14px] leading-relaxed text-ink-soft sm:text-[16px]">
-            Pick your device and follow a few short steps. Updating keeps your
-            records intact and makes sure you have the latest fixes.
+            Here is a short guide to keep Kontaa up to date on your devices. Pick
+            one and follow a few steps — your records stay intact.
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
+            <Badge>Updating guide</Badge>
             <Badge>Records preserved</Badge>
             <Badge>Takes a few minutes</Badge>
-            <Badge>No reinstall needed</Badge>
           </div>
         </section>
 
@@ -175,34 +250,11 @@ export function UpdatingGuide() {
                     : "bg-surface ring-1 ring-line hover:ring-line-strong"
                 }`}
               >
-                {selected ? (
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 transition-opacity duration-300"
-                    style={{
-                      backgroundImage:
-                        "linear-gradient(to right, var(--th-card-bd) 1px, transparent 1px), linear-gradient(to bottom, var(--th-card-bd) 1px, transparent 1px)",
-                      backgroundSize: "22px 22px",
-                      maskImage: "radial-gradient(130% 120% at 100% 0%, #000 30%, transparent 75%)",
-                      WebkitMaskImage:
-                        "radial-gradient(130% 120% at 100% 0%, #000 30%, transparent 75%)",
-                      opacity: 0.9,
-                    }}
-                  />
-                ) : (
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 opacity-50"
-                    style={{
-                      backgroundImage:
-                        "linear-gradient(to right, var(--th-card-bd) 1px, transparent 1px), linear-gradient(to bottom, var(--th-card-bd) 1px, transparent 1px)",
-                      backgroundSize: "22px 22px",
-                      maskImage: "radial-gradient(130% 120% at 100% 0%, #000 20%, transparent 70%)",
-                      WebkitMaskImage:
-                        "radial-gradient(130% 120% at 100% 0%, #000 20%, transparent 70%)",
-                    }}
-                  />
-                )}
+                <span
+                  aria-hidden
+                  className="admin-grid pointer-events-none absolute inset-0 transition-opacity duration-300"
+                  style={{ opacity: selected ? 0.9 : 0.4 }}
+                />
                 <div className="relative flex items-start justify-between gap-3">
                   <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-alt ring-1 ring-line">
                     <Image
@@ -283,6 +335,17 @@ export function UpdatingGuide() {
                 </p>
               </div>
             </div>
+
+            {active === "android" ? (
+              <div className="mt-3 flex items-start gap-3 rounded-[10px] bg-primary/8 p-4 ring-1 ring-primary/20">
+                <Cable size={18} className="mt-0.5 shrink-0 text-primary" />
+                <p className="text-[12.5px] leading-relaxed text-ink-soft">
+                  Prefer a wired install? The Kontaa client software on a computer
+                  can install the new app over USB with ADB — use the one-paste
+                  installer below.
+                </p>
+              </div>
+            ) : null}
           </section>
 
           <aside className="space-y-4">
@@ -317,7 +380,116 @@ export function UpdatingGuide() {
           </aside>
         </div>
 
-        <footer className="pb-4 text-center text-[12px] text-ink-faint">
+        <section
+          aria-label="One-paste installer"
+          className="rounded-[12px] bg-surface p-5 shadow-card ring-1 ring-card-bd sm:p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                <Cable size={18} />
+              </span>
+              <div>
+                <h2 className="text-[15px] font-bold text-ink">
+                  One-paste installer for Android
+                </h2>
+                <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+                  The Kontaa client software can install the new Android app over
+                  USB with ADB. On Windows, open PowerShell as administrator. On
+                  Linux, open a terminal with the phone connected, then paste a
+                  single command.
+                </p>
+              </div>
+            </div>
+            <div
+              role="tablist"
+              aria-label="Installer platform"
+              className="inline-flex rounded-lg bg-surface-alt p-1 ring-1 ring-line"
+            >
+              {(["windows", "linux"] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  role="tab"
+                  aria-selected={installPlatform === item}
+                  onClick={() => {
+                    setInstallPlatform(item);
+                    setCopied(false);
+                  }}
+                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition ${
+                    installPlatform === item
+                      ? "bg-surface text-ink shadow-sm ring-1 ring-line"
+                      : "text-ink-faint hover:text-ink"
+                  }`}
+                >
+                  <Image
+                    src={item === "windows" ? "/brand/windows.svg" : "/brand/linux.svg"}
+                    alt=""
+                    width={14}
+                    height={14}
+                    unoptimized
+                    className="size-3.5"
+                  />
+                  {item === "windows" ? "Windows" : "Linux"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-4 overflow-hidden rounded-[10px] bg-[#050505] ring-1 ring-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-2">
+              <p className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#7d8aa0]">
+                <Terminal size={13} className="text-[#8ea2ff]" />
+                {installPlatform === "windows"
+                  ? "PowerShell · run as administrator"
+                  : "Terminal · Linux"}
+              </p>
+              <button
+                type="button"
+                disabled={!origin}
+                onClick={() => void copyCommand()}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-white/[0.06] px-2.5 font-mono text-[11px] text-[#d9deea] ring-1 ring-white/10 transition hover:bg-white/10 disabled:opacity-50"
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+                {copied ? "Copied" : "Copy command"}
+              </button>
+            </div>
+            <pre className="overflow-x-auto p-4 font-mono text-[11.5px] leading-relaxed text-[#d6dfec] sm:text-[12.5px]">
+              <code>
+                {origin ? (
+                  commandLines.map((line, index) => (
+                    <div key={index} className="whitespace-pre">
+                      <span className="mr-2 select-none text-[#7ee787]">
+                        {index === 0 ? (
+                          installPlatform === "windows" ? "PS>" : "$"
+                        ) : (
+                          <span className="text-[#2f3a4d]">··</span>
+                        )}
+                      </span>
+                      {line}
+                    </div>
+                  ))
+                ) : (
+                  <span className="text-[#7d8aa0]">Preparing the secure installer link…</span>
+                )}
+              </code>
+            </pre>
+          </div>
+
+          {copyError ? (
+            <p className="mt-2 text-[12px] text-danger">{copyError}</p>
+          ) : null}
+
+          <p className="mt-3 text-[12px] leading-relaxed text-ink-faint">
+            The installer verifies the release checksum and replaces the app with
+            the latest build. Follow its prompts: it backs up school data before
+            touching the phone, asks you to confirm, and only updates the phone
+            you choose. Approve the USB debugging prompt and keep the phone
+            unlocked during the install.
+          </p>
+        </section>
+
+        <footer className="pb-4 text-center text-[12px] text-white/55">
           Kontaa school management · Shared securely by your school administrator
         </footer>
       </div>

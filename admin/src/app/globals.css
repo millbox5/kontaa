@@ -570,12 +570,17 @@
    --------------------------------------------------------------------------- */
 .stat-card {
   --stat-accent: var(--th-accent);
-  background-image: radial-gradient(
-    130% 110% at 100% 0%,
-    color-mix(in srgb, var(--stat-accent) 18%, transparent) 0%,
-    transparent 64%
-  );
-  background-repeat: no-repeat;
+}
+
+/* A faint, fading grid used inside cards for a clean, technical texture. */
+.admin-grid {
+  background-image:
+    linear-gradient(to right, var(--th-card-bd) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--th-card-bd) 1px, transparent 1px);
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(130% 120% at 100% 0%, #000 22%, transparent 72%);
+  mask-image: radial-gradient(130% 120% at 100% 0%, #000 22%, transparent 72%);
+  opacity: 0.7;
 }
 
 .stat-card--primary {

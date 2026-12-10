@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Copy, ExternalLink, Link2, ShieldCheck, Smartphone, ToggleLeft, ToggleRight } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button, Notice, Panel } from "@/components/ui";
+import { Button, Field, Input, Notice, Panel } from "@/components/ui";
 import { api, ApiError } from "@/lib/api-client";
 import type { AndroidRolloutState } from "@/lib/android-rollout";
 
@@ -19,9 +19,13 @@ export function AndroidRolloutConsole({ initial }: { initial: AndroidRolloutStat
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const publicPath = state.shareToken
+  const [recipient, setRecipient] = useState("");
+  const basePath = state.shareToken
     ? `/share/android-install/${encodeURIComponent(state.shareToken)}`
     : "";
+  const publicPath = recipient.trim()
+    ? `${basePath}?name=${encodeURIComponent(recipient.trim())}`
+    : basePath;
 
   async function update(enabled: boolean, rotateLink = false) {
     if (rotateLink && !window.confirm("Rotate the public URL? Existing shared links will stop working.")) {
@@ -91,7 +95,18 @@ export function AndroidRolloutConsole({ initial }: { initial: AndroidRolloutStat
 
         {state.shareToken ? (
           <div className="mt-5 rounded-xl bg-inset p-4 ring-1 ring-line">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+            <Field
+              label="Send to"
+              hint="Shown as “Hello, name” and “School administrator” on the guide."
+            >
+              <Input
+                value={recipient}
+                onChange={(event) => setRecipient(event.target.value)}
+                placeholder="e.g. Amina"
+                maxLength={60}
+              />
+            </Field>
+            <p className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
               Share URL
             </p>
             <p className="mt-1 break-all font-mono text-[13px] text-ink">
