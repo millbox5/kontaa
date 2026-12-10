@@ -62,64 +62,64 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Dim (default): Somakadi dark. Shadow grey #1e1f23, graphite #2a2a2a.
+   Dim (default): Vercel-style pure black. A black page, near-black cards and
+   hairline borders, with a single orange accent.
    --------------------------------------------------------------------------- */
 :root {
   color-scheme: dark;
 
   /* Surfaces */
-  --th-bg-page: #1e1f23;
-  --th-bg-card: #2a2a2a;
-  --th-bg-subtle: rgba(255, 255, 255, 0.035);
-  --th-bg-hover: rgba(255, 255, 255, 0.06);
-  --th-bg-inset: #232428;
-  --th-bd-default: #3a3b40;
-  --th-bd-subtle: #323338;
-  --th-bd-strong: #4c4d54;
-  --th-bd-card: #3a3b40;
-  --th-card-bg: #2a2a2a;
+  --th-bg-page: #000000;
+  --th-bg-card: #0a0a0a;
+  --th-bg-subtle: rgba(255, 255, 255, 0.04);
+  --th-bg-hover: rgba(255, 255, 255, 0.07);
+  --th-bg-inset: #0a0a0a;
+  --th-bd-default: #2e2e2e;
+  --th-bd-subtle: #1f1f1f;
+  --th-bd-strong: #454545;
+  --th-bd-card: #2e2e2e;
+  --th-card-bg: #0a0a0a;
   --th-card-on-page: none;
-  --th-card-bg-solid: #2a2a2a;
-  --th-card-bd: #3a3b40;
-  --th-card-bd-hover: #4c4d54;
-  --th-divider: #35363b;
-  --th-dropdown-bg: #2a2a2a;
-  --th-dropdown-bd: #4c4d54;
+  --th-card-bg-solid: #0a0a0a;
+  --th-card-bd: #2e2e2e;
+  --th-card-bd-hover: #454545;
+  --th-divider: #1f1f1f;
+  --th-dropdown-bg: #0a0a0a;
+  --th-dropdown-bd: #2e2e2e;
 
-  /* The sidebar stays shadow grey in every mode, as in Somakadi. */
-  --th-side: #1e1f23;
+  /* The sidebar is black in every mode. */
+  --th-side: #000000;
   --th-side-ink: #ffffff;
-  --th-side-accent: #7a96ff;
+  --th-side-accent: #f97316;
 
   /* Text */
-  --th-text-strong: #f2f2ee;
-  --th-text-muted: #bebfc4;
-  --th-text-faint: #8c8e96;
+  --th-text-strong: #ededed;
+  --th-text-muted: #a1a1a1;
+  --th-text-faint: #6f6f6f;
 
-  /* Controls: --th-accent is for text and tints (readable on the surface),
-     --th-brand-fill for solid buttons (always Persian blue). */
-  --th-accent: #7a96ff;
-  --th-accent-strong: #5d7cff;
+  /* Controls: orange is the only accent. */
+  --th-accent: #fb923c;
+  --th-accent-strong: #f97316;
   --th-on-accent: #ffffff;
-  --th-brand-fill: #0e38cd;
-  --th-brand-fill-hover: #0b2db0;
-  --th-accent-2: #7a96ff;
+  --th-brand-fill: #ea580c;
+  --th-brand-fill-hover: #c2410c;
+  --th-accent-2: #fb923c;
   --th-control-bg: rgba(255, 255, 255, 0.05);
   --th-pill-active: rgba(255, 255, 255, 0.1);
-  --th-focus: rgba(122, 150, 255, 0.6);
+  --th-focus: rgba(249, 115, 22, 0.6);
 
   /* Status */
-  --th-success: #9fcb00;
-  --th-warning: #f5b041;
-  --th-danger: #ff5a5a;
-  --th-info: #7a96ff;
-  --th-violet: #b39dff;
-  --th-toast-bg: #26321a;
-  --th-toast-text: #b7dd4a;
+  --th-success: #3fb950;
+  --th-warning: #d29922;
+  --th-danger: #f85149;
+  --th-info: #fb923c;
+  --th-violet: #a78bfa;
+  --th-toast-bg: #1c1206;
+  --th-toast-text: #fdba74;
 
   /* Effects */
-  --th-shadow-pop: 0 20px 50px -12px rgba(0, 0, 0, 0.6);
-  --th-glow: 0 0 0 1px rgba(122, 150, 255, 0.25);
+  --th-shadow-pop: 0 16px 40px -12px rgba(0, 0, 0, 0.7);
+  --th-glow: 0 0 0 1px rgba(249, 115, 22, 0.3);
 
   /* Scales */
   --th-font-ui: "Gilroy", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
@@ -129,135 +129,136 @@
   --th-font-size-mono: 12px;
   --th-line-height: 1.5;
   --th-font-weight: 400;
-  --th-radius-card: 14px;
-  --th-radius-control: 10px;
+  --th-radius-card: 8px;
+  --th-radius-control: 6px;
 }
 
-/* Dark: pure black, with near-black cards separated by a hairline. */
+/* Dark: the same pure-black Vercel look, kept for the explicit choice. */
 :root[data-theme="dark"] {
   --th-bg-page: #000000;
-  --th-bg-card: #090909;
-  --th-bg-inset: #050505;
-  --th-card-bg: #090909;
-  --th-card-bg-solid: #090909;
-  --th-bd-default: #232323;
-  --th-bd-subtle: #181818;
-  --th-bd-strong: #3a3a3a;
-  --th-bd-card: #232323;
-  --th-card-bd: #232323;
-  --th-card-bd-hover: #3a3a3a;
-  --th-divider: #1c1c1c;
-  --th-dropdown-bg: #090909;
-  --th-dropdown-bd: #2c2c2c;
+  --th-bg-card: #0a0a0a;
+  --th-bg-inset: #0a0a0a;
+  --th-card-bg: #0a0a0a;
+  --th-card-bg-solid: #0a0a0a;
+  --th-bd-default: #2e2e2e;
+  --th-bd-subtle: #1f1f1f;
+  --th-bd-strong: #454545;
+  --th-bd-card: #2e2e2e;
+  --th-card-bd: #2e2e2e;
+  --th-card-bd-hover: #454545;
+  --th-divider: #1f1f1f;
+  --th-dropdown-bg: #0a0a0a;
+  --th-dropdown-bd: #2e2e2e;
   --th-side: #000000;
 }
 
+/* Light: white page, pure black ink and hairline borders, orange accent. */
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --th-bg-page: #f4f5f7;
+  --th-bg-page: #ffffff;
   --th-bg-card: #ffffff;
-  --th-bg-subtle: rgba(30, 31, 35, 0.035);
-  --th-bg-hover: rgba(30, 31, 35, 0.055);
-  --th-bg-inset: #f7f8fa;
-  --th-bd-default: #e4e5e9;
-  --th-bd-subtle: #eceef1;
-  --th-bd-strong: #d2d4da;
-  --th-bd-card: #e4e5e9;
+  --th-bg-subtle: rgba(0, 0, 0, 0.03);
+  --th-bg-hover: rgba(0, 0, 0, 0.05);
+  --th-bg-inset: #fafafa;
+  --th-bd-default: #eaeaea;
+  --th-bd-subtle: #f0f0f0;
+  --th-bd-strong: #d4d4d4;
+  --th-bd-card: #eaeaea;
   --th-card-bg: #ffffff;
   --th-card-bg-solid: #ffffff;
-  --th-card-bd: #e4e5e9;
-  --th-card-bd-hover: #d2d4da;
-  --th-divider: #eceef1;
+  --th-card-bd: #eaeaea;
+  --th-card-bd-hover: #d4d4d4;
+  --th-divider: #f0f0f0;
   --th-dropdown-bg: #ffffff;
-  --th-dropdown-bd: #d2d4da;
+  --th-dropdown-bd: #d4d4d4;
 
-  --th-text-strong: #1e1f23;
-  --th-text-muted: #42444c;
-  --th-text-faint: #70737d;
+  --th-text-strong: #000000;
+  --th-text-muted: #3f3f46;
+  --th-text-faint: #71717a;
 
-  --th-accent: #0e38cd;
-  --th-accent-strong: #0b2db0;
-  --th-accent-2: #0e38cd;
-  --th-control-bg: rgba(30, 31, 35, 0.045);
-  --th-pill-active: rgba(30, 31, 35, 0.08);
-  --th-focus: rgba(14, 56, 205, 0.55);
+  --th-accent: #c2410c;
+  --th-accent-strong: #9a3412;
+  --th-accent-2: #c2410c;
+  --th-brand-fill: #ea580c;
+  --th-brand-fill-hover: #c2410c;
+  --th-control-bg: rgba(0, 0, 0, 0.03);
+  --th-pill-active: rgba(0, 0, 0, 0.06);
+  --th-focus: rgba(234, 88, 12, 0.5);
 
-  --th-success: #709100;
-  --th-warning: #a15c00;
-  --th-danger: #e60000;
-  --th-info: #0e38cd;
+  --th-success: #15803d;
+  --th-warning: #b45309;
+  --th-danger: #dc2626;
+  --th-info: #c2410c;
   --th-violet: #7c3aed;
-  --th-toast-bg: #f2f9de;
-  --th-toast-text: #4f6600;
+  --th-toast-bg: #fff7ed;
+  --th-toast-text: #9a3412;
 
-  --th-shadow-pop: 0 20px 50px -12px rgba(30, 31, 35, 0.25);
-  --th-glow: 0 0 0 1px rgba(14, 56, 205, 0.25);
+  --th-shadow-pop: 0 16px 40px -16px rgba(0, 0, 0, 0.25);
+  --th-glow: 0 0 0 1px rgba(234, 88, 12, 0.25);
 }
 
 /* ---------------------------------------------------------------------------
-   Soma App (default): the parent app's look. Somakadi blue sidebar carrying
-   white doodles, a soft blue page under blue doodles, white cards, the app's
-   deep orange for links and highlights, and a white pill for the active menu
-   item — the same selected-tab shape the app uses.
+   Soma App (default): a Vercel-style light panel. White page, pure black ink,
+   hairline borders, a black sidebar and the single orange accent.
    --------------------------------------------------------------------------- */
 :root[data-theme="app"] {
   color-scheme: light;
 
   /* Surfaces */
-  --th-bg-page: #eef1ff;
+  --th-bg-page: #ffffff;
   --th-bg-card: #ffffff;
-  --th-bg-subtle: rgba(17, 20, 45, 0.035);
-  --th-bg-hover: rgba(17, 20, 45, 0.055);
-  --th-bg-inset: #f3f5ff;
-  --th-bd-default: #dee4fc;
-  --th-bd-subtle: #e9edff;
-  --th-bd-strong: #c4cefa;
-  --th-bd-card: #dee4fc;
+  --th-bg-subtle: rgba(0, 0, 0, 0.03);
+  --th-bg-hover: rgba(0, 0, 0, 0.05);
+  --th-bg-inset: #fafafa;
+  --th-bd-default: #eaeaea;
+  --th-bd-subtle: #f0f0f0;
+  --th-bd-strong: #d4d4d4;
+  --th-bd-card: #eaeaea;
   --th-card-bg: #ffffff;
   --th-card-on-page: none;
   --th-card-bg-solid: #ffffff;
-  --th-card-bd: #dee4fc;
-  --th-card-bd-hover: #c4cefa;
-  --th-divider: #e9edff;
+  --th-card-bd: #eaeaea;
+  --th-card-bd-hover: #d4d4d4;
+  --th-divider: #f0f0f0;
   --th-dropdown-bg: #ffffff;
-  --th-dropdown-bd: #c4cefa;
+  --th-dropdown-bd: #d4d4d4;
 
-  /* Sidebar: the app's blue screen, white text and doodles. */
-  --th-side: #0022ff;
+  /* Sidebar: black, white text, orange accent. */
+  --th-side: #000000;
   --th-side-ink: #ffffff;
-  --th-side-accent: #ff3c00;
+  --th-side-accent: #f97316;
 
-  /* Text: the app's near-black indigo ink. */
-  --th-text-strong: #11142d;
-  --th-text-muted: #373e6e;
-  --th-text-faint: #646c9c;
+  /* Text: pure black ink. */
+  --th-text-strong: #000000;
+  --th-text-muted: #3f3f46;
+  --th-text-faint: #71717a;
 
-  /* Controls: orange for text/links, the app blue for solid fills. */
-  --th-accent: #d63200;
-  --th-accent-strong: #b02a00;
+  /* Controls: orange for text/links and solid fills. */
+  --th-accent: #c2410c;
+  --th-accent-strong: #9a3412;
   --th-on-accent: #ffffff;
-  --th-brand-fill: #0022ff;
-  --th-brand-fill-hover: #0019cd;
-  --th-accent-2: #d63200;
-  --th-control-bg: rgba(17, 20, 45, 0.045);
-  --th-pill-active: rgba(17, 20, 45, 0.08);
-  --th-focus: rgba(0, 34, 255, 0.5);
+  --th-brand-fill: #ea580c;
+  --th-brand-fill-hover: #c2410c;
+  --th-accent-2: #c2410c;
+  --th-control-bg: rgba(0, 0, 0, 0.03);
+  --th-pill-active: rgba(0, 0, 0, 0.06);
+  --th-focus: rgba(234, 88, 12, 0.5);
 
   /* Status */
-  --th-success: #16803d;
-  --th-warning: #b06000;
-  --th-danger: #d61e1e;
-  --th-info: #0022ff;
-  --th-violet: #6d28d9;
-  --th-toast-bg: #e4e9ff;
-  --th-toast-text: #0019cd;
+  --th-success: #15803d;
+  --th-warning: #b45309;
+  --th-danger: #dc2626;
+  --th-info: #c2410c;
+  --th-violet: #7c3aed;
+  --th-toast-bg: #fff7ed;
+  --th-toast-text: #9a3412;
 
   /* Effects */
-  --th-shadow-pop: 0 20px 50px -12px rgba(0, 34, 255, 0.25);
-  --th-glow: 0 0 0 1px rgba(0, 34, 255, 0.25);
+  --th-shadow-pop: 0 16px 40px -16px rgba(0, 0, 0, 0.25);
+  --th-glow: 0 0 0 1px rgba(234, 88, 12, 0.25);
 
-  --th-radius-card: 20px;
+  --th-radius-card: 8px;
 }
 
 /* The theme variables, as the Tailwind names components use. */

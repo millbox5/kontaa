@@ -1,4 +1,4 @@
-import { DeviceArtwork } from "@/components/device-artwork";
+import { PlatformIcon, platformOf } from "@/components/platform-icon";
 import { Cell, Empty, PageHeader, Panel, Row, Table } from "@/components/ui";
 import { officeSnapshot } from "@/lib/office-server";
 import { formatMoment } from "@/lib/records";
@@ -37,7 +37,7 @@ export default async function DevicesPage() {
               <Row key={device.id}>
                 <Cell>
                   <span className="flex items-center gap-3">
-                    <DeviceArtwork platform="unknown" />
+                    <PlatformIcon platform={platformOf("", device.label, device.appVersion)} />
                     <span className="min-w-0">
                       <span className="block truncate text-[15px]">{device.label || "unnamed"}</span>
                       <span className="block truncate font-mono text-[13px] text-ink-faint">
