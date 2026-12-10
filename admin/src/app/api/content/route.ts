@@ -1,4 +1,4 @@
-import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
+import { Forbidden, json, jsonError, requireAdminIdentity } from "@/lib/auth";
 import {
   askSurveyAgain,
   contentOverview,
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     if (!licenceServerConfigured()) {
       throw new Forbidden(400, "The licensing server is not configured on this panel.");
     }
-    requireAdmin(request);
+    requireAdminIdentity(request);
     const url = new URL(request.url);
     const recipientsSchool = url.searchParams.get("recipients");
     if (recipientsSchool) {
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     if (!licenceServerConfigured()) {
       throw new Forbidden(400, "The licensing server is not configured on this panel.");
     }
-    const { email } = requireAdmin(request, true);
+    const { email } = requireAdminIdentity(request, true);
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const id = String(body.id ?? "");
 

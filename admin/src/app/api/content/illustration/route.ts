@@ -1,6 +1,7 @@
-import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
+import { Forbidden, json, jsonError, requireAdminIdentity } from "@/lib/auth";
 import { illustrationUploadTarget } from "@/lib/content/server";
 import { licenceServerConfigured, licenceServerUrl } from "@/lib/env";
+import { currentAdminToken } from "@/lib/admin-session";
 
 const TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"]);
 
@@ -10,7 +11,7 @@ const TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "im
  */
 export async function GET(request: Request) {
   try {
-    requireAdmin(request);
+    requireAdminIdentity(request);
     const base = licenceServerUrl();
     if (!base) throw new Forbidden(400, "The licensing server is not configured on this panel.");
     const version = new URL(request.url).searchParams.get("v") ?? "";
@@ -36,16 +37,17 @@ export async function PUT(request: Request) {
     if (!licenceServerConfigured()) {
       throw new Forbidden(400, "The licensing server is not configured on this panel.");
     }
-    const { email } = requireAdmin(request, true);
+    requireAdminIdentity(request, true);
     const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     if (!TYPES.has(type)) throw new Forbidden(415, "Upload a PNG, JPEG, WebP, GIF or SVG image.");
     if (!request.body) throw new Forbidden(400, "No image was sent.");
 
     const alt = (new URL(request.url).searchParams.get("alt") ?? "").slice(0, 200);
-    const { url, token } = illustrationUploadTarget(alt);
+    const { url } = illustrationUploadTarget(alt);
+    const { token } = await currentAdminToken();
     const response = await fetch(url, {
       method: "PUT",
-      headers: { "X-Admin-Token": token, "X-Admin-Actor": email, "content-type": type },
+      headers: { authorization: `Bearer ${token}`, "content-type": type },
       body: request.body,
       duplex: "half",
     } as RequestInit & { duplex: "half" });

@@ -1,4 +1,4 @@
-import { Forbidden, json, jsonError, requireAdmin, requireConfirmation } from "@/lib/auth";
+import { Forbidden, json, jsonError, requireAdminIdentity, requireConfirmation } from "@/lib/auth";
 import { licenceServerConfigured } from "@/lib/env";
 import { markPaymentPaid, reconcilePayments } from "@/lib/payments/server";
 
@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     if (!licenceServerConfigured()) {
       throw new Forbidden(400, "The licensing server is not configured on this panel.");
     }
-    const { email } = requireAdmin(request, true);
+    const { email } = requireAdminIdentity(request, true);
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     if (body.action === "reconcile") {
       try {

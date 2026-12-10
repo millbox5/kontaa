@@ -44,6 +44,8 @@ services:
       LICENCE_CODE_PEPPER: ${LICENCE_CODE_PEPPER:?Set LICENCE_CODE_PEPPER in .env}
       LICENCE_ADMIN_TOKEN: ${LICENCE_ADMIN_TOKEN:?Set LICENCE_ADMIN_TOKEN in .env}
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      ADMIN_OWNER_EMAIL: ${ADMIN_OWNER_EMAIL:-tuyishimiremanuel24@gmail.com}
+      ADMIN_PANEL_URL: ${ADMIN_PANEL_URL:-https://panel.kontaa.kaascan.com}
 
       LICENCE_REGISTRY: /data/licences.json
       RELEASES_DIR: /releases

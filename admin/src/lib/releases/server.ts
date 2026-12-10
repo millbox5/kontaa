@@ -4,7 +4,7 @@
  * version published for their platform.
  */
 
-import { licenceAdminToken, licenceServerUrl, PanelConfigError } from "@/lib/env";
+import { licenceServerUrl, PanelConfigError } from "@/lib/env";
 import { call } from "@/lib/licence/server";
 
 export interface AppRelease {
@@ -67,11 +67,11 @@ export async function releaseDownloadStatus(jobId: string): Promise<ReleaseDownl
   return call(`/api/v1/admin/releases/download/${encodeURIComponent(jobId)}`);
 }
 
-/** Where an upload is streamed to, with the admin token attached. */
-export function uploadTarget(params: URLSearchParams): { url: string; token: string } {
+/** Where an upload is streamed to on the Python backend. */
+export function uploadTarget(params: URLSearchParams): { url: string } {
   const base = licenceServerUrl();
   if (!base) {
     throw new PanelConfigError("LICENCE_SERVER_URL is not set; releases are unavailable.");
   }
-  return { url: `${base}/api/v1/admin/releases?${params.toString()}`, token: licenceAdminToken() };
+  return { url: `${base}/api/v1/admin/releases?${params.toString()}` };
 }

@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import db
 from app.api.admin_accounts import router as admin_accounts_router
+from app.api.admin_auth import router as admin_auth_router
 from app.api.admin_settings import router as admin_settings_router
 from app.api.pb_records import router as pb_records_router
 from app.api.auth import router as auth_router
@@ -47,6 +48,9 @@ async def lifespan(_: FastAPI):
             "MySQL is unreachable (see the logged error above). Refusing to "
             "start without cloud storage."
         )
+    from app.api.admin_auth import ensure_bootstrap_owner
+
+    ensure_bootstrap_owner()
     from app.google_drive import mark_interrupted_job
 
     await asyncio.to_thread(mark_interrupted_job)
@@ -156,6 +160,7 @@ app.include_router(pb_records_router)
 app.include_router(seats_router)
 app.include_router(realtime_router)
 app.include_router(admin_accounts_router)
+app.include_router(admin_auth_router)
 app.include_router(admin_settings_router)
 app.include_router(licence_router)
 app.include_router(payments_router)

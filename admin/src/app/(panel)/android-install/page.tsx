@@ -29,7 +29,7 @@ export default async function AndroidInstallPage() {
       />
       {!licenceServerConfigured() ? (
         <Notice tone="error">
-          Set <code>LICENCE_SERVER_URL</code> and <code>LICENCE_ADMIN_TOKEN</code> to manage public rollout links.
+          Set <code>LICENCE_SERVER_URL</code> to the Python backend to manage public rollout links.
         </Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}

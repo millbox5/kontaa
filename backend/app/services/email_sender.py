@@ -83,6 +83,35 @@ _PURPOSES: dict[str, dict[str, str]] = {
             "email; your password stays the same."
         ),
     },
+    "admin_setup": {
+        "subject": "Set up your Kontaa administrator account",
+        "heading": "Set your administrator password",
+        "intro": (
+            "Use this code to choose the password for the Kontaa control panel. "
+            "It can only be used once."
+        ),
+        "footer_note": "If you did not request setup, you can ignore this email.",
+    },
+    "admin_login": {
+        "subject": "Your Kontaa admin verification code",
+        "heading": "Verify your sign-in",
+        "intro": (
+            "Use this code to finish signing in to the Kontaa control panel. "
+            "It can only be used once."
+        ),
+        "footer_note": "If you did not try to sign in, you can ignore this email.",
+    },
+    "admin_invite": {
+        "subject": "Your Kontaa control panel invitation",
+        "heading": "You are invited to Kontaa",
+        "intro": (
+            "A Kontaa administrator invited you to the control panel. Use this "
+            "code to accept the invitation and set your password."
+        ),
+        "footer_note": (
+            "If you were not expecting a control panel invitation, you can ignore this email."
+        ),
+    },
 }
 
 
@@ -234,7 +263,12 @@ def _render_shell(
 
 
 def render_code_email(
-    *, purpose: str, code: str, minutes: int, recipient_name: str = ""
+    *,
+    purpose: str,
+    code: str,
+    minutes: int,
+    recipient_name: str = "",
+    action_url: str = "",
 ) -> tuple[str, str, str]:
     """Returns `(subject, html, text)` for a verification code email.
 
@@ -250,12 +284,20 @@ def render_code_email(
     minute_label = "minute" if minutes == 1 else "minutes"
 
     subject = copy["subject"]
+    action_html = ""
+    if action_url:
+        safe_url = html_escape(action_url, quote=True)
+        action_html = (
+            '<p style="font-size:14px;line-height:1.6;color:#51604a;">'
+            "Accept the invitation and set your password: "
+            f'<a href="{safe_url}">Open the invitation</a></p>'
+        )
     html = _render_shell(
         subject=subject,
         heading=copy["heading"],
         greeting_html=html_greeting,
         intro_html=copy["intro"],
-        content_html=f"""
+        content_html=f"""{action_html}
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
                        style="margin:26px 0;">
                   <tr>
@@ -275,6 +317,7 @@ def render_code_email(
         footer_note=copy["footer_note"],
     )
 
+    action_text = f"\nAccept the invitation and set your password: {action_url}\n" if action_url else ""
     text = f"""{copy["heading"]}
 
 {greeting}
@@ -284,6 +327,7 @@ def render_code_email(
 Your code: {code}
 
 It expires in {minutes} {minute_label}.
+{action_text}
 
 {copy["footer_note"]}
 
@@ -642,6 +686,8 @@ def send_otp_code(
     ttl_seconds: int,
     purpose: str = "sign_in",
     recipient_name: str = "",
+    allow_console_fallback: bool = True,
+    action_url: str = "",
 ) -> str:
     """Sends [code] to [email]; returns the channel that was used.
 
@@ -649,6 +695,8 @@ def send_otp_code(
     relay must still be able to sign in, so the caller falls back to logging.
     """
     if not smtp_configured():
+        if not allow_console_fallback:
+            return "unavailable"
         logger.warning(
             "SMTP is not configured; code for %s is %s (valid %ss)",
             email,
@@ -663,6 +711,7 @@ def send_otp_code(
         code=code,
         minutes=minutes,
         recipient_name=recipient_name,
+        action_url=action_url,
     )
 
     if _deliver(
@@ -674,5 +723,7 @@ def send_otp_code(
     ):
         logger.info("Sent a %s code to %s", purpose, email)
         return "email"
+    if not allow_console_fallback:
+        return "unavailable"
     logger.warning("Code for %s is %s (valid %ss)", email, code, ttl_seconds)
     return "console"

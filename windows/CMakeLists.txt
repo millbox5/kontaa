@@ -57,6 +57,14 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# win_toast 0.2.0 uses C++/WinRT headers that include MSVC's deprecated
+# experimental coroutine header. VS 2026 promotes that deprecation to an error
+# under the plugin's /WX setting; silence it only for this plugin.
+if(TARGET win_toast_plugin)
+  target_compile_definitions(win_toast_plugin PRIVATE
+    _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

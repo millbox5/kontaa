@@ -4,7 +4,7 @@
  * app every few minutes.
  */
 
-import { licenceAdminToken, licenceServerUrl, PanelConfigError } from "@/lib/env";
+import { licenceServerUrl, PanelConfigError } from "@/lib/env";
 import { call } from "@/lib/licence/server";
 
 export type AnnouncementKind = "info" | "update" | "warning" | "success";
@@ -109,14 +109,14 @@ export async function deleteIllustration(actor: string): Promise<unknown> {
   return call("/api/v1/admin/content/illustration", { method: "DELETE", actor });
 }
 
-/** Where an illustration upload goes, with the admin token attached. */
-export function illustrationUploadTarget(alt: string): { url: string; token: string } {
+/** Where an illustration upload is streamed to on the Python backend. */
+export function illustrationUploadTarget(alt: string): { url: string } {
   const base = licenceServerUrl();
   if (!base) {
     throw new PanelConfigError("LICENCE_SERVER_URL is not set; app content is unavailable.");
   }
   const query = alt ? `?alt=${encodeURIComponent(alt)}` : "";
-  return { url: `${base}/api/v1/admin/content/illustration${query}`, token: licenceAdminToken() };
+  return { url: `${base}/api/v1/admin/content/illustration${query}` };
 }
 
 // --------------------------------------------------------------------------- //

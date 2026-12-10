@@ -1,11 +1,10 @@
-import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
+import { Forbidden, json, jsonError, requireAdminIdentity } from "@/lib/auth";
 import { licenceServerConfigured } from "@/lib/env";
 import {
   playCredentialStatus,
   savePlayCredentials,
   type PlayCredentialField,
 } from "@/lib/play/server";
-import { logAction } from "@/lib/registry";
 
 /**
  * Saves Play credentials into the repository's GitHub Actions secrets.
@@ -32,10 +31,10 @@ export async function POST(request: Request) {
     if (!licenceServerConfigured()) {
       throw new Forbidden(
         400,
-        "Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to save Play credentials.",
+        "Set LICENCE_SERVER_URL to the Python backend before saving Play credentials.",
       );
     }
-    const { pb, email } = requireAdmin(request, true);
+    const { email } = requireAdminIdentity(request, true);
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
     const values: Partial<Record<PlayCredentialField, string>> = {};
@@ -57,12 +56,6 @@ export async function POST(request: Request) {
     }
 
     const status = await savePlayCredentials(values, email);
-    await logAction(pb, {
-      actor: email,
-      action: "play.credentials",
-      target: `github:${status.repo}`,
-      note: `Wrote ${written.join(", ")} as Actions secrets (values never stored here).`,
-    });
     return json(status);
   } catch (error) {
     return jsonError(error);
@@ -71,7 +64,7 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    requireAdmin(request);
+    requireAdminIdentity(request);
     if (!licenceServerConfigured()) return json({ configured: false, repo: "", credentials: [] });
     return json(await playCredentialStatus());
   } catch (error) {

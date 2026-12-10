@@ -5,7 +5,7 @@ import {
   UploadReleaseForm,
 } from "@/components/releases/release-forms";
 import { Cell, Empty, Notice, Panel, Pill, Row, Table } from "@/components/ui";
-import { currentAdmin } from "@/lib/current-admin";
+import { currentAdminAccount } from "@/lib/admin-session";
 import { licenceServerConfigured, licenceServerUrl } from "@/lib/env";
 import { formatMoment } from "@/lib/records";
 import { listReleases, type ReleaseListing } from "@/lib/releases/server";
@@ -33,7 +33,7 @@ function nextVersion(listing: ReleaseListing | null): string {
  * opens its installer.
  */
 export default async function ReleasesPage() {
-  await currentAdmin();
+  await currentAdminAccount();
   const enabled = licenceServerConfigured();
   let listing: ReleaseListing | null = null;
   let error = "";
@@ -65,7 +65,7 @@ export default async function ReleasesPage() {
 
       {!enabled ? (
         <Notice tone="error">
-          Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to publish app releases.
+          Set LICENCE_SERVER_URL to the Python backend to publish app releases.
         </Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}

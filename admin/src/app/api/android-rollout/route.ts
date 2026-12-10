@@ -1,4 +1,4 @@
-import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
+import { Forbidden, json, jsonError, requireAdminIdentity } from "@/lib/auth";
 import { licenceServerConfigured } from "@/lib/env";
 import { call } from "@/lib/licence/server";
 
@@ -15,7 +15,7 @@ function requireBackend() {
 
 export async function GET(request: Request) {
   try {
-    requireAdmin(request);
+    requireAdminIdentity(request);
     requireBackend();
     return json(await call<AndroidRolloutState>("/api/v1/admin/settings/android-rollout"));
   } catch (error) {
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const { email: actor } = requireAdmin(request, true);
+    const { email: actor } = requireAdminIdentity(request, true);
     requireBackend();
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     if (typeof body.enabled !== "boolean") {

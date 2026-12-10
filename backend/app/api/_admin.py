@@ -1,9 +1,9 @@
-"""Shared admin-token guard for the web admin API.
+"""Shared Admin-session guard for the web Admin API.
 
 Kept in its own neutral module (not in ``licence.py``) so the account and
-deactivation endpoints do not depend on the licensing package, which is slated
-for removal. Authentication is the operator's ``X-Admin-Token`` header checked
-against ``LICENCE_ADMIN_TOKEN``.
+deactivation endpoints do not depend on the licensing package. New panel
+requests use MySQL-backed Admin sessions; the legacy token remains available
+for existing automation that has not migrated.
 """
 
 from __future__ import annotations
@@ -16,10 +16,17 @@ from app.settings import settings
 
 
 def admin_actor(
+    authorization: str | None = Header(default=None),
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
 ) -> str:
-    """FastAPI dependency: verify the admin token, return the actor label."""
+    """FastAPI dependency: verify the Admin session or legacy automation token."""
+    if authorization:
+        from app.api.admin_auth import require_admin
+
+        principal = require_admin(authorization)
+        return principal.email
+
     expected = settings.licence_admin_token
     if not expected:
         raise HTTPException(

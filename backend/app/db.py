@@ -100,6 +100,91 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
     """
+    CREATE TABLE IF NOT EXISTS admin_users (
+        id            CHAR(36)     NOT NULL,
+        email         VARCHAR(254) NOT NULL,
+        full_name     VARCHAR(191) NOT NULL DEFAULT '',
+        password_hash VARCHAR(128) NULL,
+        password_salt VARCHAR(64)  NULL,
+        permissions   LONGTEXT     NOT NULL,
+        is_owner      TINYINT(1)   NOT NULL DEFAULT 0,
+        is_active     TINYINT(1)   NOT NULL DEFAULT 1,
+        created_at    DATETIME(6)  NOT NULL,
+        updated_at    DATETIME(6)  NOT NULL,
+        last_login_at DATETIME(6)  NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_admin_users_email (email),
+        KEY idx_admin_users_active (is_active)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS admin_auth_challenges (
+        id          CHAR(36)     NOT NULL,
+        admin_id    CHAR(36)     NULL,
+        invite_id   CHAR(36)     NULL,
+        email       VARCHAR(254) NOT NULL,
+        purpose     VARCHAR(24)  NOT NULL,
+        code_hash   CHAR(64)     NOT NULL,
+        attempts    TINYINT      NOT NULL DEFAULT 0,
+        created_at  DATETIME(6)  NOT NULL,
+        expires_at  DATETIME(6)  NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_admin_challenges_email (email, purpose, created_at),
+        KEY idx_admin_challenges_expiry (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS admin_sessions (
+        token_hash   CHAR(64)     NOT NULL,
+        admin_id     CHAR(36)     NOT NULL,
+        created_at   DATETIME(6)  NOT NULL,
+        expires_at   DATETIME(6)  NOT NULL,
+        last_used_at DATETIME(6)  NULL,
+        PRIMARY KEY (token_hash),
+        KEY idx_admin_sessions_user (admin_id),
+        KEY idx_admin_sessions_expiry (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS admin_login_limits (
+        email        VARCHAR(254) NOT NULL,
+        client_key   CHAR(64)     NOT NULL,
+        failures     SMALLINT     NOT NULL DEFAULT 0,
+        window_start DATETIME(6)  NOT NULL,
+        locked_until DATETIME(6)  NULL,
+        PRIMARY KEY (email, client_key),
+        KEY idx_admin_login_lock (locked_until)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS admin_invites (
+        id          CHAR(36)     NOT NULL,
+        email       VARCHAR(254) NOT NULL,
+        full_name   VARCHAR(191) NOT NULL DEFAULT '',
+        permissions LONGTEXT     NOT NULL,
+        invited_by  CHAR(36)     NOT NULL,
+        created_at  DATETIME(6)  NOT NULL,
+        expires_at  DATETIME(6)  NOT NULL,
+        accepted_at DATETIME(6)  NULL,
+        PRIMARY KEY (id),
+        KEY idx_admin_invites_email (email),
+        KEY idx_admin_invites_expiry (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS admin_audit_events (
+        id         BIGINT       NOT NULL AUTO_INCREMENT,
+        actor_id   CHAR(36)     NULL,
+        action     VARCHAR(48)  NOT NULL,
+        target     VARCHAR(254) NOT NULL DEFAULT '',
+        detail     VARCHAR(512) NOT NULL DEFAULT '',
+        created_at DATETIME(6)  NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_admin_audit_created (created_at),
+        KEY idx_admin_audit_actor (actor_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
     CREATE TABLE IF NOT EXISTS licences (
         licence_id      VARCHAR(64)  NOT NULL,
         school_code     VARCHAR(64)  NOT NULL,

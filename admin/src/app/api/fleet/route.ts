@@ -1,4 +1,4 @@
-import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
+import { Forbidden, json, jsonError, requireAdminIdentity } from "@/lib/auth";
 import { licenceServerConfigured } from "@/lib/env";
 import {
   createRolloutLink,
@@ -20,7 +20,7 @@ function ensureConfigured() {
 export async function GET(request: Request) {
   try {
     ensureConfigured();
-    requireAdmin(request);
+    requireAdminIdentity(request);
     const url = new URL(request.url);
     const run = url.searchParams.get("run");
     if (run) {
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     ensureConfigured();
-    const { email } = requireAdmin(request, true);
+    const { email } = requireAdminIdentity(request, true);
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (body.action === "create") {

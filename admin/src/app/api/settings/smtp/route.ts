@@ -1,4 +1,4 @@
-import { json, jsonError, requireAdmin } from "@/lib/auth";
+import { json, jsonError, requireAdminIdentity } from "@/lib/auth";
 import { call } from "@/lib/licence/server";
 
 /**
@@ -24,7 +24,7 @@ interface SmtpState {
 
 export async function PUT(request: Request) {
   try {
-    const { email: actor } = requireAdmin(request, true);
+    const { email: actor } = requireAdminIdentity(request, true);
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (body.action === "test") {

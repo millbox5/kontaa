@@ -2,7 +2,7 @@ import {
   Forbidden,
   json,
   jsonError,
-  requireAdmin,
+  requireAdminIdentity,
   requireConfirmation,
 } from "@/lib/auth";
 import { licenceServerConfigured } from "@/lib/env";
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     if (!licenceServerConfigured()) {
       throw new Forbidden(400, "Server licensing is not configured on this panel.");
     }
-    const { email } = requireAdmin(request, true);
+    const { email } = requireAdminIdentity(request, true);
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
     const action = String(body.action ?? "").trim();

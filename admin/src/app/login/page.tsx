@@ -1,7 +1,7 @@
 import Image from "next/image";
 
 import { LoginForm } from "@/components/login-form";
-import { PanelConfigError, adminEmail } from "@/lib/env";
+import { OwnerSetupForm } from "@/components/owner-setup-form";
 
 export const metadata = { title: "Sign in" };
 
@@ -12,15 +12,6 @@ export default async function LoginPage({
 }) {
   const { next, reason } = await searchParams;
   const target = safeTarget(next);
-
-  let email = "";
-  let configError = "";
-  try {
-    email = adminEmail();
-  } catch (error) {
-    configError =
-      error instanceof PanelConfigError ? error.message : "PB_ADMIN_EMAIL is not set.";
-  }
 
   return (
     <main className="canvas-glow flex min-h-screen items-center justify-center p-4">
@@ -44,24 +35,15 @@ export default async function LoginPage({
           </div>
         </header>
 
-        {configError ? (
-          <div className="p-6">
-            <p className="rounded-[12px] bg-danger/10 px-4 py-3 text-[14px] text-danger ring-1 ring-danger/20">
-              {configError}
-            </p>
-          </div>
-        ) : (
-          <LoginForm
-            email={email}
-            target={target}
-            notice={
-              reason === "expired"
-                ? "Your previous session stopped working — the PocketBase token it " +
-                  "held is no longer accepted. Signing in again fixes it."
-                : undefined
-            }
-          />
-        )}
+        <LoginForm
+          target={target}
+          notice={
+            reason === "expired"
+              ? "Your previous Admin session expired. Sign in again."
+              : undefined
+          }
+        />
+        <OwnerSetupForm />
       </div>
     </main>
   );

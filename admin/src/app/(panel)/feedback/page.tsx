@@ -5,7 +5,7 @@ import {
   type DirectFeedbackMessage,
   type Survey,
 } from "@/lib/content/server";
-import { currentAdmin } from "@/lib/current-admin";
+import { currentAdminAccount } from "@/lib/admin-session";
 import { licenceServerConfigured } from "@/lib/env";
 
 /**
@@ -17,7 +17,7 @@ export default async function FeedbackPage({
 }: {
   searchParams: Promise<{ school?: string; person?: string }>;
 }) {
-  await currentAdmin();
+  await currentAdminAccount();
   const { school = "", person = "" } = await searchParams;
   const enabled = licenceServerConfigured();
   let list: Survey[] | null = null;
@@ -41,7 +41,7 @@ export default async function FeedbackPage({
         description="Ask a question in the app, target one person or a whole school, or read direct messages from Support. Popups reach open apps within about 8 seconds."
       />
       {!enabled ? (
-        <Notice tone="error">Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to ask for feedback.</Notice>
+        <Notice tone="error">Set LICENCE_SERVER_URL to the Python backend to ask for feedback.</Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {list ? (

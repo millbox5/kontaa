@@ -79,7 +79,14 @@ def _friendly_date(value: object) -> str:
 def _admin(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None),
 ) -> str:
+    if authorization:
+        from app.api.admin_auth import require_admin
+
+        principal = require_admin(authorization)
+        return principal.email
+
     expected = settings.licence_admin_token
     if not expected:
         raise HTTPException(

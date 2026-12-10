@@ -1,7 +1,6 @@
-import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
+import { Forbidden, json, jsonError, requireAdminIdentity } from "@/lib/auth";
 import { licenceServerConfigured } from "@/lib/env";
 import { call } from "@/lib/licence/server";
-import { logAction } from "@/lib/registry";
 import type { GoogleDrivePayload } from "@/lib/google-drive";
 
 function requireBackend() {
@@ -12,7 +11,7 @@ function requireBackend() {
 
 export async function GET(request: Request) {
   try {
-    requireAdmin(request);
+    requireAdminIdentity(request);
     requireBackend();
     return json(await call<GoogleDrivePayload>("/api/v1/admin/google-drive/backups"));
   } catch (error) {
@@ -22,7 +21,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { pb, email: actor } = requireAdmin(request, true);
+    const { email: actor } = requireAdminIdentity(request, true);
     requireBackend();
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const action = String(body.action ?? "");
@@ -53,11 +52,6 @@ export async function POST(request: Request) {
         actor,
       },
     );
-    await logAction(pb, {
-      actor,
-      action: action === "auto" ? "backup.drive.auto" : `backup.drive.${action}`,
-      target: String(body.confirmName ?? "Google Drive"),
-    });
     return json(result);
   } catch (error) {
     return jsonError(error);
@@ -66,17 +60,11 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const { email: actor } = requireAdmin(request, true);
+    const { email: actor } = requireAdminIdentity(request, true);
     requireBackend();
     const result = await call<{ ok: boolean }>("/api/v1/admin/google-drive", {
       method: "DELETE",
       actor,
-    });
-    const { pb } = requireAdmin(request, true);
-    await logAction(pb, {
-      actor,
-      action: "backup.drive.disconnect",
-      target: "Google Drive",
     });
     return json(result);
   } catch (error) {

@@ -3,7 +3,7 @@ import Image from "next/image";
 import { PlayCredentialsForm } from "@/components/play/credentials-form";
 import { PlayPublishForm } from "@/components/play/play-form";
 import { Cell, Empty, Notice, Panel, Pill, Row, Table } from "@/components/ui";
-import { currentAdmin } from "@/lib/current-admin";
+import { currentAdminAccount } from "@/lib/admin-session";
 import { licenceServerConfigured } from "@/lib/env";
 import {
   listPlayRuns,
@@ -37,7 +37,7 @@ export default async function PlayPage({
 }: {
   searchParams: Promise<{ google?: string }>;
 }) {
-  await currentAdmin();
+  await currentAdminAccount();
   const { google } = await searchParams;
   const serverConfigured = licenceServerConfigured();
   let status: PlayStatus | null = null;
@@ -99,7 +99,7 @@ export default async function PlayPage({
 
       {!serverConfigured ? (
         <Notice tone="error">
-          Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to publish to Google Play from this
+          Set LICENCE_SERVER_URL to the Python backend to publish to Google Play from this
           panel.
         </Notice>
       ) : status && !status.configured ? (

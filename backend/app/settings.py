@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # Admin endpoints require this header (X-Admin-Token). Empty disables the
     # admin API entirely rather than leaving it open.
     licence_admin_token: str = ""
+    admin_owner_email: str = "tuyishimireemmanuel24@gmail.com"
+    admin_panel_url: str = "https://panel.kontaa.kaascan.com"
 
     # A heartbeat token is deliberately short-lived: the app can run offline
     # for the grace window, then must check in again.

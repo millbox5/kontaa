@@ -10,13 +10,11 @@
 # Required project variables (Project → Settings → Environment, or
 # `openship project env set ... --secret`):
 #
-#   PB_ADMIN_EMAIL        PocketBase superuser the panel signs in as
 #   ADMIN_SESSION_SECRET  32+ random bytes: openssl rand -hex 32
 #   LICENCE_ADMIN_TOKEN   same value as LICENCE_ADMIN_TOKEN on the backend
 #
 # Optional:
 #
-#   PB_URL                defaults to https://panel.pocketbase.kaascan.com
 #   LICENCE_SERVER_URL    defaults to https://api.kontaa.kaascan.com
 #   KONTAA_LICENCE_KEY_PEM  only to mint offline Ed25519 keys; with the licence
 #                           server configured, issuing uses six-digit codes
@@ -41,8 +39,6 @@ services:
       PORT: "3000"
       HOSTNAME: 0.0.0.0
 
-      PB_URL: ${PB_URL:-https://panel.pocketbase.kaascan.com}
-      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:?Set PB_ADMIN_EMAIL to the PocketBase superuser address}
       ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:?Set ADMIN_SESSION_SECRET (openssl rand -hex 32)}
 
       # Baked into the image at this path by admin/Dockerfile.

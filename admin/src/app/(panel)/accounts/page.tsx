@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AccessSwitch } from "@/components/accounts/access-actions";
 import { Cell, Empty, Input, Notice, PageHeader, Panel, Pill, Row, Table } from "@/components/ui";
 import { accessSchools, accessUsers, type AccessSchool, type AccessUser } from "@/lib/access/server";
-import { currentAdmin } from "@/lib/current-admin";
+import { currentAdminAccount } from "@/lib/admin-session";
 import { licenceServerConfigured } from "@/lib/env";
 
 /**
@@ -37,7 +37,7 @@ export default async function AccountsPage({
 }: {
   searchParams: Promise<{ school?: string; q?: string }>;
 }) {
-  await currentAdmin();
+  await currentAdminAccount();
   const { school: wanted = "", q = "" } = await searchParams;
   const enabled = licenceServerConfigured();
 
@@ -65,7 +65,7 @@ export default async function AccountsPage({
         description="Every school and person on the Kontaa server. Pause a whole school or deactivate one person: their app locks within two minutes of being online, stays locked offline, and syncing stops. Data is never deleted, and restoring is one click."
       />
       {!enabled ? (
-        <Notice tone="error">Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to manage access.</Notice>
+        <Notice tone="error">Set LICENCE_SERVER_URL to the Python backend to manage access.</Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
 
