@@ -146,8 +146,14 @@ entered once on this page and are stored as `ANDROID_KEYSTORE_BASE64`,
 Secrets are write-only by design; keep your own backup of the keystore.
 Existing `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` setups continue to work.
 
-**Backups** (`/backups`) — two kinds:
+**Backups** (`/backups`) — three kinds:
 
+- *Google Drive system backup*: encrypted full restore points containing the
+  PocketBase archive, a consistent MySQL snapshot, backend data volume and
+  published releases. Google OAuth uses the `drive.file` scope, tokens are
+  encrypted in MySQL, and the archive is AES-256-GCM encrypted before upload.
+  The page supports daily 02:00 UTC backups, retention, typed full-system
+  restore confirmation and a pre-restore safety copy.
 - *Whole instance* through PocketBase's own backup API: create, list with sizes,
   download via the panel (the files token never reaches the browser), restore, delete.
   Restore replaces the entire instance, so it sits behind a typed confirmation.
@@ -157,6 +163,17 @@ Existing `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` setups continue to work.
 
 Below them, the panel's own recent actions are listed, so an operator can see who did
 what.
+
+Drive setup is backend-side: enable Google Drive API in Google Cloud, create a
+Web OAuth client, register
+`https://<backend-host>/api/v1/admin/google-drive/oauth/callback`, then set the
+`GOOGLE_DRIVE_OAUTH_*` variables and a generated
+`GOOGLE_DRIVE_BACKUP_ENCRYPTION_KEY` in the backend deployment environment
+(see `backend/deploy.env.example`). Set the same `PB_URL` and superuser
+credentials/token used by the panel so automatic backups can include and
+restore PocketBase as well as MySQL. Keep the encryption key backed up
+separately: encrypted Drive archives cannot be restored without it. Restore
+replaces all system data and should only be run while schools are not writing.
 
 **Danger zone** (`/danger`) — one action that empties both stores before go-live, so
 a new deployment does not inherit test schools. It deletes every row in the 17 synced

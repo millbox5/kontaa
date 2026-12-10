@@ -25,6 +25,7 @@ from app.api.system import router as system_router
 from app.api.fleet import router as fleet_router
 from app.api.app_content import router as app_content_router
 from app.api.update import router as update_router
+from app.api.google_drive import router as google_drive_router
 from app.settings import settings
 
 
@@ -46,14 +47,19 @@ async def lifespan(_: FastAPI):
             "MySQL is unreachable (see the logged error above). Refusing to "
             "start without cloud storage."
         )
+    from app.google_drive import mark_interrupted_job
+
+    await asyncio.to_thread(mark_interrupted_job)
     _check_licence_signing_key()
     # Let the realtime hub push to websockets from the sync worker threads.
     realtime_hub.bind_loop(asyncio.get_running_loop())
     sweeper = asyncio.create_task(_settle_payments_forever())
+    drive_scheduler = asyncio.create_task(_schedule_drive_backups_forever())
     try:
         yield
     finally:
         sweeper.cancel()
+        drive_scheduler.cancel()
 
 
 def _check_licence_signing_key() -> None:
@@ -100,6 +106,25 @@ async def _settle_payments_forever() -> None:
         await asyncio.sleep(60)
 
 
+async def _schedule_drive_backups_forever() -> None:
+    """Run enabled daily Drive backups at 02:00 UTC, with a durable day marker."""
+    await asyncio.sleep(30)
+    while True:
+        try:
+            await asyncio.to_thread(_start_scheduled_drive_backup)
+        except Exception:
+            logging.getLogger("google_drive.scheduler").exception(
+                "Automatic Google Drive backup scheduler failed"
+            )
+        await asyncio.sleep(300)
+
+
+def _start_scheduled_drive_backup() -> None:
+    from app.google_drive import schedule_auto_backup_if_due
+
+    schedule_auto_backup_if_due()
+
+
 app = FastAPI(
     title="RSSMS API",
     version=settings.app_version,
@@ -140,6 +165,7 @@ app.include_router(update_router)
 app.include_router(system_router)
 app.include_router(fleet_router)
 app.include_router(app_content_router)
+app.include_router(google_drive_router)
 
 
 @app.get("/health")

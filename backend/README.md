@@ -99,6 +99,38 @@ uses it to refresh short-lived API tokens; the signing keystore remains a
 separate Actions secret. A pre-existing
 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret remains supported.
 
+### Google Drive system backups
+
+The admin panel's **Backups → Google Drive system backup** connects the
+operator's Google account with the `drive.file` scope. Configure a Google Cloud
+OAuth web client, enable the Google Drive API, and set
+`GOOGLE_DRIVE_OAUTH_CLIENT_ID`, `GOOGLE_DRIVE_OAUTH_CLIENT_SECRET`,
+`GOOGLE_DRIVE_OAUTH_REDIRECT_URI`,
+`GOOGLE_DRIVE_OAUTH_RETURN_URL`, and a random
+`GOOGLE_DRIVE_OAUTH_STATE_SECRET` (at least 32 bytes). Register the exact
+callback URL `https://<API-host>/api/v1/admin/google-drive/oauth/callback`.
+`GOOGLE_DRIVE_BACKUP_ENCRYPTION_KEY` must be a Fernet URL-safe 32-byte key;
+generate one with:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Keep that key in the deployment secret store and a separate secure recovery
+location. It is not stored in the database or Drive; losing it makes encrypted
+backups unrecoverable. OAuth refresh tokens are encrypted with the same key
+before they are persisted in MySQL.
+
+Each Drive restore point includes a consistent MySQL snapshot, a PocketBase
+backup, `/data` (including content, fleet snapshots and licence registry), and
+the `/releases` volume. The archive is encrypted with AES-256-GCM before
+upload. Daily automatic backups run at 02:00 UTC when enabled in the admin
+panel, and the selected retention period prunes old system archives. Full
+restore replaces MySQL rows, backend files and PocketBase data; the panel
+requires the exact archive filename and saves a pre-restore safety copy first.
+Pause school writes before restoring. This is a whole-system operation, not a
+single-school restore.
+
 By hand, copy a build into the releases volume with this exact name:
 
 | Platform | File |
