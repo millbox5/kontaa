@@ -40,100 +40,101 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
               child: Text('Only a school administrator can manage backups.'),
             )
           : ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Card(
-            elevation: 0,
-            color: AppColors.surface,
-            child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    LucideIcons.shieldCheck,
-                    color: AppColors.primary,
-                    size: 32,
+              children: [
+                Card(
+                  elevation: 0,
+                  color: AppColors.surface,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          LucideIcons.shieldCheck,
+                          color: AppColors.primary,
+                          size: 32,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Encrypted, portable school records',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Backups include school, stock, requisitions, staff profiles '
+                          'and audit records. Choose a strong passphrase and keep it '
+                          'somewhere safe: Kontaa cannot recover it.',
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Login passwords, device identity, licences and session '
+                          'tokens are not included. Restoring replaces the school '
+                          'records on this installation; sign in online afterwards '
+                          'to refresh account details. Re-create any user accounts '
+                          'that had not synced before the backup.',
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Encrypted, portable school records',
-                    style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _passphrase,
+                  obscureText: true,
+                  enabled: !_busy,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Backup passphrase',
+                    helperText:
+                        'Use at least 10 characters; required to restore.',
+                    border: OutlineInputBorder(),
                   ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _confirmPassphrase,
+                  obscureText: true,
+                  enabled: !_busy,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirm passphrase',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _export,
+                      icon: const Icon(LucideIcons.download),
+                      label: const Text('Create encrypted backup'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _restore,
+                      icon: const Icon(LucideIcons.upload),
+                      label: const Text('Restore from backup'),
+                    ),
+                  ],
+                ),
+                if (_busy) ...[
+                  const SizedBox(height: 20),
+                  const LinearProgressIndicator(),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Backups include school, stock, requisitions, staff profiles '
-                    'and audit records. Choose a strong passphrase and keep it '
-                    'somewhere safe: Kontaa cannot recover it.',
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Login passwords, device identity, licences and session '
-                    'tokens are not included. Restoring replaces the school '
-                    'records on this installation; sign in online afterwards '
-                    'to refresh account details. Re-create any user accounts '
-                    'that had not synced before the backup.',
-                  ),
+                  const Text('Preparing school records…'),
                 ],
-              ),
+                if (_error != null) ...[
+                  const SizedBox(height: 16),
+                  _ResultCard(error: true, message: _error!),
+                ],
+                if (_message != null) ...[
+                  const SizedBox(height: 16),
+                  _ResultCard(message: _message!),
+                ],
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _passphrase,
-            obscureText: true,
-            enabled: !_busy,
-            autocorrect: false,
-            decoration: const InputDecoration(
-              labelText: 'Backup passphrase',
-              helperText: 'Use at least 10 characters; required to restore.',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _confirmPassphrase,
-            obscureText: true,
-            enabled: !_busy,
-            autocorrect: false,
-            decoration: const InputDecoration(
-              labelText: 'Confirm passphrase',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              FilledButton.icon(
-                onPressed: _busy ? null : _export,
-                icon: const Icon(LucideIcons.download),
-                label: const Text('Create encrypted backup'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _restore,
-                icon: const Icon(LucideIcons.upload),
-                label: const Text('Restore from backup'),
-              ),
-            ],
-          ),
-          if (_busy) ...[
-            const SizedBox(height: 20),
-            const LinearProgressIndicator(),
-            const SizedBox(height: 8),
-            const Text('Preparing school records…'),
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            _ResultCard(error: true, message: _error!),
-          ],
-          if (_message != null) ...[
-            const SizedBox(height: 16),
-            _ResultCard(message: _message!),
-          ],
-        ],
-      ),
     );
   }
 
@@ -184,7 +185,9 @@ class _DataBackupScreenState extends ConsumerState<DataBackupScreen> {
               ? null
               : await File(selected.path!).readAsBytes());
       if (bytes == null) {
-        throw const KontaaBackupException('The selected file could not be read.');
+        throw const KontaaBackupException(
+          'The selected file could not be read.',
+        );
       }
       if (!mounted) return;
       final confirmed = await showDialog<bool>(

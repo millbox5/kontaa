@@ -38,10 +38,11 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
   void initState() {
     super.initState();
     final config = ref.read(appConfigProvider);
+    final updateConfig = config.updateServerConfig;
     _installer = AndroidDeviceInstaller(
       updates: AppUpdateService(
-        client: DioClient(config: config),
-        config: config,
+        client: DioClient(config: updateConfig),
+        config: updateConfig,
       ),
     );
   }
@@ -215,7 +216,9 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
                       ? null
                       : _install,
                   icon: Icon(
-                    _apkReady ? LucideIcons.download : LucideIcons.cloudDownload,
+                    _apkReady
+                        ? LucideIcons.download
+                        : LucideIcons.cloudDownload,
                   ),
                   label: Text(
                     _latestVersion == null || !_apkReady
@@ -339,9 +342,9 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
               const SizedBox(height: 12),
               Text(
                 'Phone screens are illustrated examples; menu names vary by brand.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.textSecondary,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
               ),
             ],
           );
@@ -489,7 +492,6 @@ class _AndroidInstallScreenState extends ConsumerState<AndroidInstallScreen> {
         );
       }
     }
-
   }
 
   Future<void> _install() async {
@@ -762,7 +764,10 @@ class _InstallHeroIllustration extends StatelessWidget {
                     SizedBox(height: 8),
                     Text(
                       'Kontaa',
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     SizedBox(height: 8),
                     Icon(
@@ -836,10 +841,7 @@ class _ReleaseReadyCard extends StatelessWidget {
             color: AppColors.success.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(13),
           ),
-          child: const Icon(
-            LucideIcons.packageCheck,
-            color: AppColors.success,
-          ),
+          child: const Icon(LucideIcons.packageCheck, color: AppColors.success),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -848,26 +850,22 @@ class _ReleaseReadyCard extends StatelessWidget {
             children: [
               Text(
                 'Kontaa v$version is ready',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 3),
               Text(
                 'Verified and saved on this computer. Reused for installs until a newer release is available.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.textSecondary,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
               ),
             ],
           ),
         ),
         const SizedBox(width: 10),
-        const Icon(
-          LucideIcons.circleCheck,
-          color: AppColors.success,
-          size: 20,
-        ),
+        const Icon(LucideIcons.circleCheck, color: AppColors.success, size: 20),
       ],
     ),
   );
@@ -900,9 +898,9 @@ class _SecurityWrapUp extends StatelessWidget {
             Expanded(
               child: Text(
                 'Finish safely',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
           ],
@@ -1093,9 +1091,9 @@ class _PhonePreview extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
                 ),
               ),
             ],

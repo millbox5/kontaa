@@ -62,37 +62,40 @@ wireless-device device product:model_x model:model_x
     expect(devices.map((device) => device.isAuthorized), [true, false, false]);
   });
 
-  test('reuses verified APK cache and replaces it when a release changes', () async {
-    final support = await Directory.systemTemp.createTemp('kontaa-apk-cache');
-    addTearDown(() => support.delete(recursive: true));
-    final updates = _FakeUpdateService();
-    final installer = AndroidDeviceInstaller(
-      updates: updates,
-      supportDirectory: support,
-    );
+  test(
+    'reuses verified APK cache and replaces it when a release changes',
+    () async {
+      final support = await Directory.systemTemp.createTemp('kontaa-apk-cache');
+      addTearDown(() => support.delete(recursive: true));
+      final updates = _FakeUpdateService();
+      final installer = AndroidDeviceInstaller(
+        updates: updates,
+        supportDirectory: support,
+      );
 
-    expect(await installer.prepareLatestApk(), '1.8.0+1800');
-    expect(await installer.prepareLatestApk(), '1.8.0+1800');
-    expect(updates.downloads, 1);
+      expect(await installer.prepareLatestApk(), '1.8.0+1800');
+      expect(await installer.prepareLatestApk(), '1.8.0+1800');
+      expect(updates.downloads, 1);
 
-    updates.version = '1.8.1+1801';
-    updates.bytes = utf8.encode('updated release apk');
-    expect(await installer.prepareLatestApk(), '1.8.1+1801');
-    expect(updates.downloads, 2);
+      updates.version = '1.8.1+1801';
+      updates.bytes = utf8.encode('updated release apk');
+      expect(await installer.prepareLatestApk(), '1.8.1+1801');
+      expect(updates.downloads, 2);
 
-    final cacheFiles = Directory(
-      p.join(support.path, 'android-installer', 'apk-cache'),
-    ).listSync(recursive: true).whereType<File>();
-    expect(cacheFiles, hasLength(1));
-    expect(await cacheFiles.single.readAsBytes(), updates.bytes);
+      final cacheFiles = Directory(
+        p.join(support.path, 'android-installer', 'apk-cache'),
+      ).listSync(recursive: true).whereType<File>();
+      expect(cacheFiles, hasLength(1));
+      expect(await cacheFiles.single.readAsBytes(), updates.bytes);
 
-    await cacheFiles.single.writeAsString('corrupted cache');
-    expect(await installer.prepareLatestApk(), '1.8.1+1801');
-    expect(updates.downloads, 3);
-    final repairedCache = Directory(
-      p.join(support.path, 'android-installer', 'apk-cache'),
-    ).listSync(recursive: true).whereType<File>();
-    expect(repairedCache, hasLength(1));
-    expect(await repairedCache.single.readAsBytes(), updates.bytes);
-  });
+      await cacheFiles.single.writeAsString('corrupted cache');
+      expect(await installer.prepareLatestApk(), '1.8.1+1801');
+      expect(updates.downloads, 3);
+      final repairedCache = Directory(
+        p.join(support.path, 'android-installer', 'apk-cache'),
+      ).listSync(recursive: true).whereType<File>();
+      expect(repairedCache, hasLength(1));
+      expect(await repairedCache.single.readAsBytes(), updates.bytes);
+    },
+  );
 }

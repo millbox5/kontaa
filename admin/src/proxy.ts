@@ -47,6 +47,6 @@ export const config = {
   // Everything that is not the login page, an API route (which authorizes
   // itself), or a static asset.
   matcher: [
-    "/((?!api|login|logout|_next/|favicon.ico|robots.txt|fonts/|.*\\.[\\w$]+$).*)",
+    "/((?!api|login|logout|share/|_next/|favicon.ico|robots.txt|fonts/|.*\\.[\\w$]+$).*)",
   ],
 };

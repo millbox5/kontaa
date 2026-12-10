@@ -180,8 +180,7 @@ class KontaaBackup {
       }
       final rows = <Map<String, Object?>>[];
       for (final rawRow in entry.value as List) {
-        if (rawRow is! Map ||
-            rawRow.keys.any((key) => key is! String)) {
+        if (rawRow is! Map || rawRow.keys.any((key) => key is! String)) {
           throw const KontaaBackupException('A backup record is invalid.');
         }
         rows.add(Map<String, Object?>.from(rawRow));
@@ -200,18 +199,11 @@ class KontaaBackup {
     }
 
     final db = await data.db.database;
-    final currentSchool = await db.query(
-      'school',
-      columns: ['code'],
-      limit: 1,
-    );
+    final currentSchool = await db.query('school', columns: ['code'], limit: 1);
     final restoredSchools = tables['school']!;
     if (currentSchool.isNotEmpty &&
         (restoredSchools.isEmpty ||
-            currentSchool.single['code']
-                    ?.toString()
-                    .trim()
-                    .toLowerCase() !=
+            currentSchool.single['code']?.toString().trim().toLowerCase() !=
                 restoredSchools.first['code']
                     ?.toString()
                     .trim()
@@ -225,9 +217,7 @@ class KontaaBackup {
     final columns = <String, Set<String>>{};
     for (final table in _tables) {
       final info = await db.rawQuery('PRAGMA table_info($table)');
-      columns[table] = {
-        for (final column in info) column['name']! as String,
-      };
+      columns[table] = {for (final column in info) column['name']! as String};
     }
 
     await db.transaction((txn) async {
@@ -273,10 +263,7 @@ class KontaaBackup {
   }
 
   /// Stores a pre-restore recovery copy inside the app's private data folder.
-  static Future<File> saveSafetyCopy(
-    AppData data,
-    String passphrase,
-  ) async {
+  static Future<File> saveSafetyCopy(AppData data, String passphrase) async {
     final bytes = await create(data, passphrase);
     final directory = await getApplicationSupportDirectory();
     final backups = Directory(p.join(directory.path, 'backups'));
@@ -322,9 +309,11 @@ class KontaaBackup {
       return value.map((item) => _sanitizeValue('', item)).toList();
     }
     if (value is String &&
-        const {'payload', 'local_payload', 'remote_payload'}.contains(
-          key.toLowerCase(),
-        )) {
+        const {
+          'payload',
+          'local_payload',
+          'remote_payload',
+        }.contains(key.toLowerCase())) {
       try {
         final decoded = jsonDecode(value);
         return jsonEncode(_sanitizeValue('', decoded));
@@ -336,10 +325,7 @@ class KontaaBackup {
   }
 
   static bool _isSensitiveKey(String key) {
-    final normalized = key.toLowerCase().replaceAll(
-      RegExp(r'[^a-z0-9]'),
-      '',
-    );
+    final normalized = key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
     return _sensitiveKeys.contains(normalized);
   }
 

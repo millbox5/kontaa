@@ -9,9 +9,11 @@ returned, only reported as set or not.
 
 from __future__ import annotations
 
+import hmac
+import secrets
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel
 
 from app.api._admin import admin_actor
@@ -33,6 +35,11 @@ class SmtpSettingsBody(BaseModel):
 
 class SmtpTestBody(BaseModel):
     to: str
+
+
+class AndroidRolloutBody(BaseModel):
+    enabled: bool
+    rotateLink: bool = False
 
 
 def _current() -> dict[str, Any]:
@@ -100,3 +107,50 @@ def test_smtp(
         "ok": False,
         "message": "SMTP is set but the message could not be sent. Check the host, port and credentials.",
     }
+
+
+def _rollout_state() -> dict[str, Any]:
+    token = runtime_config.get("android_rollout_token", "") or ""
+    enabled = (runtime_config.get("android_rollout_enabled", "0") or "0").strip().lower()
+    return {
+        "enabled": enabled in {"1", "true", "yes", "on"},
+        "shareToken": token or None,
+    }
+
+
+@router.get("/api/v1/admin/settings/android-rollout")
+def get_android_rollout(_actor: str = Depends(admin_actor)) -> dict[str, Any]:
+    return _rollout_state()
+
+
+@router.put("/api/v1/admin/settings/android-rollout")
+def put_android_rollout(
+    body: AndroidRolloutBody,
+    _actor: str = Depends(admin_actor),
+) -> dict[str, Any]:
+    state = _rollout_state()
+    token = state["shareToken"]
+    if body.rotateLink or (body.enabled and not token):
+        token = secrets.token_urlsafe(32)
+    runtime_config.set_many(
+        {
+            "android_rollout_enabled": "1" if body.enabled else "0",
+            "android_rollout_token": token,
+        }
+    )
+    return _rollout_state()
+
+
+@router.get("/api/v1/app/android-rollout/{token}")
+def public_android_rollout(
+    token: str = Path(min_length=32, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"),
+) -> dict[str, bool]:
+    state = _rollout_state()
+    stored = state["shareToken"]
+    if (
+        not state["enabled"]
+        or not stored
+        or not hmac.compare_digest(token, stored)
+    ):
+        raise HTTPException(status_code=404, detail="This rollout page is unavailable.")
+    return {"enabled": True}

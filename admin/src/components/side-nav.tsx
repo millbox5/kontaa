@@ -16,6 +16,7 @@ import {
   School,
   Sparkles,
   Store,
+  Smartphone,
   Table2,
   Terminal,
   Trash2,
@@ -40,6 +41,7 @@ export type NavIcon =
   | "payments"
   | "releases"
   | "rollout"
+  | "android"
   | "content"
   | "feedback"
   | "play"
@@ -59,6 +61,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   payments: CreditCard,
   releases: Rocket,
   rollout: Terminal,
+  android: Smartphone,
   content: Megaphone,
   feedback: MessageSquareHeart,
   play: Store,
