@@ -880,3 +880,221 @@
     width: 48px;
   }
 }
+
+/* A desk is a button: click for actions, double-click to ask feedback. */
+.office-desk {
+  width: 100%;
+  max-width: 176px;
+}
+
+.office-desk__sprite {
+  transition: transform 160ms ease;
+}
+
+.office-desk:hover .office-desk__sprite,
+.office-desk:focus-visible .office-desk__sprite {
+  transform: translateY(-2px);
+}
+
+.office-desk__tag {
+  transition:
+    box-shadow 160ms ease,
+    background-color 160ms ease;
+}
+
+.office-desk:hover .office-desk__tag {
+  box-shadow: 0 5px 16px -7px rgba(15, 23, 42, 0.5);
+}
+
+/* Someone online is typing: a soft bob, two hands on the keys, a blinking
+   caret and a click ring around the mouse. */
+.office-typing {
+  animation: office-typing 1.5s ease-in-out infinite;
+}
+
+@keyframes office-typing {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-0.7px);
+  }
+}
+
+.office-hand {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: office-hand 1.05s steps(2, end) infinite;
+}
+
+.office-hand--right {
+  animation-delay: 0.52s;
+}
+
+@keyframes office-hand {
+  0%,
+  49% {
+    transform: translateY(0);
+  }
+
+  50%,
+  100% {
+    transform: translateY(1.4px);
+  }
+}
+
+.office-screen-caret {
+  animation: office-screen-caret 1.15s steps(1) infinite;
+}
+
+@keyframes office-screen-caret {
+  0%,
+  49% {
+    opacity: 1;
+  }
+
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.office-click-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: office-click 1.8s ease-out infinite;
+}
+
+@keyframes office-click {
+  0% {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+
+  25% {
+    opacity: 0.85;
+  }
+
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+.office-live-dot {
+  animation: office-live 2.4s ease-out infinite;
+}
+
+@keyframes office-live {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--th-success) 55%, transparent);
+  }
+
+  70% {
+    box-shadow: 0 0 0 4px transparent;
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* Full-screen diorama: bigger room, bigger desks. */
+.office-room--full {
+  --office-wall: clamp(150px, 10vw, 210px);
+}
+
+.office-room--full .office-room__desks {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 260px));
+  gap: 18px;
+  padding: 28px 24px 34px;
+}
+
+.office-room--full .office-desk {
+  max-width: 260px;
+}
+
+.office-room--full .office-whiteboard {
+  top: 20px;
+  left: clamp(20px, 3vw, 44px);
+  width: clamp(140px, 14vw, 210px);
+  height: clamp(88px, 9vw, 132px);
+  padding: 12px 14px 16px;
+}
+
+.office-room--full .office-clock {
+  top: 24px;
+  width: clamp(42px, 3.4vw, 56px);
+}
+
+.office-room--full .office-posters {
+  top: 34px;
+  right: clamp(160px, 18vw, 240px);
+}
+
+.office-room--full .office-posters span {
+  width: clamp(26px, 2.2vw, 36px);
+  height: clamp(34px, 3vw, 48px);
+}
+
+.office-room--full .office-door {
+  right: clamp(18px, 3vw, 40px);
+  width: clamp(80px, 7vw, 110px);
+}
+
+.office-room--full .office-extinguisher {
+  width: 24px;
+  height: 50px;
+}
+
+@media (max-width: 639px) {
+  .office-room--full {
+    --office-wall: 98px;
+  }
+
+  .office-room--full .office-room__desks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 18px 12px 22px;
+  }
+
+  .office-room--full .office-desk {
+    max-width: 176px;
+  }
+
+  .office-room--full .office-whiteboard {
+    top: 10px;
+    left: 10px;
+    width: 80px;
+    height: 52px;
+    padding: 6px 7px 9px;
+  }
+
+  .office-room--full .office-clock,
+  .office-room--full .office-posters,
+  .office-room--full .office-extinguisher {
+    display: none;
+  }
+
+  .office-room--full .office-door {
+    right: 10px;
+    width: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .office-typing,
+  .office-hand,
+  .office-screen-caret,
+  .office-click-ring,
+  .office-live-dot {
+    animation: none;
+  }
+
+  .office-desk__sprite,
+  .office-desk__tag {
+    transition: none;
+  }
+}

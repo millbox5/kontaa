@@ -1,10 +1,11 @@
 import { OfficeScene } from "@/components/office-scene";
+import { Panel } from "@/components/ui";
 import type { OfficeComputer, OfficePerson } from "@/lib/office";
 
 const seen = "2026-12-10T09:42:00.000Z";
 
-function computer(id: string, label: string, online: boolean, extra: Partial<OfficeComputer> = {}): OfficeComputer {
-  return { id, installId: `install-${id}`, label, appVersion: "1.4.2", lastSeenAt: seen, online, ...extra };
+function computer(id: string, label: string, online: boolean): OfficeComputer {
+  return { id, installId: `install-${id}`, label, appVersion: "1.4.2", lastSeenAt: seen, online };
 }
 
 const people: OfficePerson[] = [
@@ -26,7 +27,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     <main className="min-h-screen bg-canvas p-6">
       <script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=${JSON.stringify(theme)}}catch(e){}` }} />
       <div className="mx-auto max-w-5xl">
-        <OfficeScene people={people} unassigned={unassigned} />
+        <Panel title="Greenfield Academy" description="GFS-001 · 8 people · 10 computers">
+          <OfficeScene people={people} unassigned={unassigned} schoolCode="GFS-001" schoolName="Greenfield Academy" />
+        </Panel>
       </div>
     </main>
   );

@@ -37,7 +37,7 @@ export function proxy(request: NextRequest) {
 
   if (!session) {
     const url = new URL("/login", request.url);
-    url.searchParams.set("next", request.nextUrl.pathname);
+    url.searchParams.set("next", `${request.nextUrl.pathname}${request.nextUrl.search}`);
     return NextResponse.redirect(url);
   }
   return NextResponse.next();

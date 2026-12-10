@@ -12,8 +12,13 @@ import { licenceServerConfigured } from "@/lib/env";
  * Feedback popups: ask everyone in the app (or one school) about a proposal,
  * then read the answers here.
  */
-export default async function FeedbackPage() {
+export default async function FeedbackPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ school?: string; person?: string }>;
+}) {
   await currentAdmin();
+  const { school = "", person = "" } = await searchParams;
   const enabled = licenceServerConfigured();
   let list: Survey[] | null = null;
   let messages: DirectFeedbackMessage[] = [];
@@ -33,13 +38,20 @@ export default async function FeedbackPage() {
       <PageHeader
         eyebrow="Infrastructure"
         title="Feedback"
-        description="Ask a question in the app, target someone active, or read direct messages sent from Support. Popups reach open apps within about 8 seconds."
+        description="Ask a question in the app, target one person or a whole school, or read direct messages from Support. Popups reach open apps within about 8 seconds."
       />
       {!enabled ? (
         <Notice tone="error">Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to ask for feedback.</Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {list ? <FeedbackConsole initial={list} initialMessages={messages} /> : null}
+      {list ? (
+        <FeedbackConsole
+          key={`${school}:${person}`}
+          initial={list}
+          initialMessages={messages}
+          initialTarget={school ? { school, person } : undefined}
+        />
+      ) : null}
     </div>
   );
 }

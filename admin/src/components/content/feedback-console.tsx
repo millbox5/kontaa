@@ -129,13 +129,23 @@ const written = (d: Draft) =>
 export function FeedbackConsole({
   initial,
   initialMessages,
+  initialTarget,
 }: {
   initial: Survey[];
   initialMessages: DirectFeedbackMessage[];
+  initialTarget?: { school: string; person?: string };
 }) {
   const [list, setList] = useState(initial);
   const [messages, setMessages] = useState(initialMessages);
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [draft, setDraft] = useState<Draft>(() => {
+    const base = emptyDraft();
+    if (!initialTarget?.school) return base;
+    return {
+      ...base,
+      schoolCode: initialTarget.school,
+      targetUserId: initialTarget.person ?? "",
+    };
+  });
   const [editing, setEditing] = useState<Survey | null>(null);
   const [tab, setTab] = useState("en");
   const [custom, setCustom] = useState("");
@@ -287,7 +297,7 @@ export function FeedbackConsole({
           title={editing ? "Edit feedback request" : "Ask for feedback"}
           description={
             draft.targetUserId
-              ? "A private popup for the selected active person. Only that account can receive and answer it."
+              ? "A private popup for the selected person. Only that account can receive and answer it."
               : "A popup in the app for everyone signed in (or one school). Each person answers once per round; “Not now” asks them again the next day."
           }
           actions={editing ? <Button tone="quiet" onClick={reset}>New instead</Button> : null}
@@ -298,7 +308,7 @@ export function FeedbackConsole({
                 <h3 className="text-[13px] font-semibold text-ink">Who should receive it?</h3>
                 <p className="mt-1 text-[12px] text-ink-soft">
                   Enter a school code below to see staff. Green means their app is open now;
-                  gray means offline. Only active people can be selected.
+                  gray means offline — they get the popup when they next open the app.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -321,15 +331,12 @@ export function FeedbackConsole({
                     <button
                       key={recipient.id}
                       type="button"
-                      disabled={!active}
                       aria-pressed={selected}
                       onClick={() => patch({ targetUserId: recipient.id })}
                       className={`flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3 text-left ring-1 transition-colors ${
                         selected
                           ? "bg-primary/10 text-primary ring-primary"
-                          : active
-                            ? "bg-surface text-ink ring-line hover:ring-primary"
-                            : "cursor-not-allowed bg-surface-alt text-ink-faint ring-line opacity-75"
+                          : "bg-surface text-ink ring-line hover:ring-primary"
                       }`}
                     >
                       <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-white ring-1 ring-line">
@@ -351,7 +358,7 @@ export function FeedbackConsole({
                       <span className="min-w-0">
                         <span className="block truncate text-[12px] font-semibold">{recipient.name}</span>
                         <span className="block truncate text-[10.5px] text-ink-faint">
-                          {active ? "Active now" : "Offline"}
+                          {active ? "Active now" : "Offline · queued"}
                         </span>
                       </span>
                     </button>

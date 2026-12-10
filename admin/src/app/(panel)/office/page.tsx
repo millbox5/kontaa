@@ -108,7 +108,12 @@ export default async function OfficePage() {
             ].filter(Boolean).join(" · ")}
           >
             {school.people.length || school.unassignedComputers.length ? (
-              <OfficeScene people={school.people} unassigned={school.unassignedComputers} />
+              <OfficeScene
+                people={school.people}
+                unassigned={school.unassignedComputers}
+                schoolCode={school.code}
+                schoolName={school.name}
+              />
             ) : (
               <Empty>No users or computers registered in this school.</Empty>
             )}
