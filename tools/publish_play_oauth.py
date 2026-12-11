@@ -23,7 +23,9 @@ def fail(message: str) -> None:
 
 
 def json_request(method: str, url: str, token: str, body: dict | None = None) -> dict:
-    data = json.dumps(body).encode("utf-8") if body is not None else None
+    # DELETE requests must not carry a body; for other methods None means no body.
+    send_body = body is not None and method != "DELETE"
+    data = json.dumps(body).encode("utf-8") if send_body else None
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     if data is not None:
         headers["Content-Type"] = "application/json"
@@ -170,11 +172,13 @@ def main() -> None:
     }
     json_request("PUT", f"{edit}/tracks/{quote(track, safe='')}", token, release)
 
-    if os.environ.get("GENERATE_SCREENSHOTS", "true").lower() == "true":
+    screenshot_dir = metadata / "images" / "phoneScreenshots"
+    screenshots = sorted(screenshot_dir.glob("*.png")) if screenshot_dir.is_dir() else []
+    if screenshots:
         image_root = f"{edit}/listings/{LANGUAGE}/phoneScreenshots"
-        json_request("POST", f"{image_root}:deleteall", token, {})
-        screenshot_dir = metadata / "images" / "phoneScreenshots"
-        for image in sorted(screenshot_dir.glob("*.png")):
+        # DELETE on the collection removes all existing images (Play API v3).
+        json_request("DELETE", image_root, token)
+        for image in screenshots:
             media_request("POST", image_root, token, "image/png", image.read_bytes())
 
     json_request("POST", f"{edit}:commit", token, {})
