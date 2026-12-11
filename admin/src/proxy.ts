@@ -120,7 +120,7 @@ function isMigratedPath(path: string, api: boolean): boolean {
 export const config = {
   // Public authentication endpoints are excluded from the protected API matcher.
   matcher: [
-    "/((?!api|login|accept-invite|logout|share/|_next/|favicon.ico|robots.txt|fonts/|.*\\.[\\w$]+$).*)",
+    "/((?!api|login|accept-invite|logout|share/|privacy|guide|_next/|favicon.ico|robots.txt|fonts/|.*\\.[\\w$]+$).*)",
     "/api/((?!auth/login(?:/verify)?|auth/setup(?:/.*)?|auth/invite/accept|auth/logout).*)",
   ],
 };
