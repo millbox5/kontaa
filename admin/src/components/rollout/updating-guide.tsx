@@ -144,6 +144,8 @@ export function UpdatingGuide({ token, name = "" }: { token: string; name?: stri
   const [installPlatform, setInstallPlatform] = useState<InstallKey>("windows");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
+  const [copiedUpdater, setCopiedUpdater] = useState(false);
+  const [copyUpdaterError, setCopyUpdaterError] = useState("");
   const origin = useSyncExternalStore(
     subscribeToLocation,
     getClientOrigin,
@@ -170,6 +172,24 @@ export function UpdatingGuide({ token, name = "" }: { token: string; name?: stri
     } catch (cause) {
       setCopied(false);
       setCopyError(cause instanceof Error ? cause.message : "Clipboard access failed.");
+    }
+  }
+
+  const updaterCommand =
+    active === "windows"
+      ? `$r = Invoke-RestMethod 'https://api.kontaa.kaascan.com/api/v1/app/update?platform=windows'\nInvoke-WebRequest $r.download_url -OutFile "$env:TEMP\\kontaa-update.exe"\nStart-Process "$env:TEMP\\kontaa-update.exe" /S -Wait`
+      : `curl -fsSL https://api.kontaa.kaascan.com/api/v1/app/update/linux | sudo bash`;
+  const updaterLines = updaterCommand.split("\n");
+
+  async function copyUpdaterCommand() {
+    try {
+      await navigator.clipboard.writeText(updaterCommand);
+      setCopiedUpdater(true);
+      setCopyUpdaterError("");
+      window.setTimeout(() => setCopiedUpdater(false), 2200);
+    } catch (cause) {
+      setCopiedUpdater(false);
+      setCopyUpdaterError(cause instanceof Error ? cause.message : "Clipboard access failed.");
     }
   }
 
@@ -380,114 +400,181 @@ export function UpdatingGuide({ token, name = "" }: { token: string; name?: stri
           </aside>
         </div>
 
-        <section
-          aria-label="One-paste installer"
-          className="rounded-[12px] bg-surface p-5 shadow-card ring-1 ring-card-bd sm:p-6"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        {active === "android" ? (
+          <section
+            aria-label="One-paste installer"
+            className="rounded-[12px] bg-surface p-5 shadow-card ring-1 ring-card-bd sm:p-6"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                  <Cable size={18} />
+                </span>
+                <div>
+                  <h2 className="text-[15px] font-bold text-ink">
+                    One-paste installer for Android
+                  </h2>
+                  <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+                    The Kontaa client software can install the new Android app over
+                    USB with ADB. On Windows, open PowerShell as administrator. On
+                    Linux, open a terminal with the phone connected, then paste a
+                    single command.
+                  </p>
+                </div>
+              </div>
+              <div
+                role="tablist"
+                aria-label="Installer platform"
+                className="inline-flex rounded-lg bg-surface-alt p-1 ring-1 ring-line"
+              >
+                {(["windows", "linux"] as const).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    role="tab"
+                    aria-selected={installPlatform === item}
+                    onClick={() => {
+                      setInstallPlatform(item);
+                      setCopied(false);
+                    }}
+                    className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition ${
+                      installPlatform === item
+                        ? "bg-surface text-ink shadow-sm ring-1 ring-line"
+                        : "text-ink-faint hover:text-ink"
+                    }`}
+                  >
+                    <Image
+                      src={item === "windows" ? "/brand/windows.svg" : "/brand/linux.svg"}
+                      alt=""
+                      width={14}
+                      height={14}
+                      unoptimized
+                      className="size-3.5"
+                    />
+                    {item === "windows" ? "Windows" : "Linux"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 overflow-hidden rounded-[10px] bg-[#050505] ring-1 ring-white/10">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-2">
+                <p className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#7d8aa0]">
+                  <Terminal size={13} className="text-[#8ea2ff]" />
+                  {installPlatform === "windows"
+                    ? "PowerShell · run as administrator"
+                    : "Terminal · Linux"}
+                </p>
+                <button
+                  type="button"
+                  disabled={!origin}
+                  onClick={() => void copyCommand()}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-white/[0.06] px-2.5 font-mono text-[11px] text-[#d9deea] ring-1 ring-white/10 transition hover:bg-white/10 disabled:opacity-50"
+                >
+                  {copied ? <Check size={13} /> : <Copy size={13} />}
+                  {copied ? "Copied" : "Copy command"}
+                </button>
+              </div>
+              <pre className="overflow-x-auto p-4 font-mono text-[11.5px] leading-relaxed text-[#d6dfec] sm:text-[12.5px]">
+                <code>
+                  {origin ? (
+                    commandLines.map((line, index) => (
+                      <div key={index} className="whitespace-pre">
+                        <span className="mr-2 select-none text-[#7ee787]">
+                          {index === 0 ? (
+                            installPlatform === "windows" ? "PS>" : "$"
+                          ) : (
+                            <span className="text-[#2f3a4d]">··</span>
+                          )}
+                        </span>
+                        {line}
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-[#7d8aa0]">Preparing the secure installer link…</span>
+                  )}
+                </code>
+              </pre>
+            </div>
+
+            {copyError ? (
+              <p className="mt-2 text-[12px] text-danger">{copyError}</p>
+            ) : null}
+
+            <p className="mt-3 text-[12px] leading-relaxed text-ink-faint">
+              The installer verifies the release checksum and replaces the app with
+              the latest build. Follow its prompts: it backs up school data before
+              touching the phone, asks you to confirm, and only updates the phone
+              you choose. Approve the USB debugging prompt and keep the phone
+              unlocked during the install.
+            </p>
+          </section>
+        ) : (
+          <section
+            aria-label="One-paste updater"
+            className="rounded-[12px] bg-surface p-5 shadow-card ring-1 ring-card-bd sm:p-6"
+          >
             <div className="flex items-start gap-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                <Cable size={18} />
+                <Terminal size={18} />
               </span>
               <div>
                 <h2 className="text-[15px] font-bold text-ink">
-                  One-paste installer for Android
+                  One-paste updater for {active === "windows" ? "Windows" : "Linux"}
                 </h2>
                 <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-                  The Kontaa client software can install the new Android app over
-                  USB with ADB. On Windows, open PowerShell as administrator. On
-                  Linux, open a terminal with the phone connected, then paste a
-                  single command.
+                  {active === "windows"
+                    ? "Open PowerShell as administrator and paste the command below. It downloads the latest build from the Kontaa server and runs the installer silently."
+                    : "Open a terminal and paste the command below. It fetches the latest build and runs the installer. You may be asked for your password to complete the install."}
                 </p>
               </div>
             </div>
-            <div
-              role="tablist"
-              aria-label="Installer platform"
-              className="inline-flex rounded-lg bg-surface-alt p-1 ring-1 ring-line"
-            >
-              {(["windows", "linux"] as const).map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  role="tab"
-                  aria-selected={installPlatform === item}
-                  onClick={() => {
-                    setInstallPlatform(item);
-                    setCopied(false);
-                  }}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition ${
-                    installPlatform === item
-                      ? "bg-surface text-ink shadow-sm ring-1 ring-line"
-                      : "text-ink-faint hover:text-ink"
-                  }`}
-                >
-                  <Image
-                    src={item === "windows" ? "/brand/windows.svg" : "/brand/linux.svg"}
-                    alt=""
-                    width={14}
-                    height={14}
-                    unoptimized
-                    className="size-3.5"
-                  />
-                  {item === "windows" ? "Windows" : "Linux"}
-                </button>
-              ))}
-            </div>
-          </div>
 
-          <div className="mt-4 overflow-hidden rounded-[10px] bg-[#050505] ring-1 ring-white/10">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-2">
-              <p className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#7d8aa0]">
-                <Terminal size={13} className="text-[#8ea2ff]" />
-                {installPlatform === "windows"
-                  ? "PowerShell · run as administrator"
-                  : "Terminal · Linux"}
-              </p>
-              <button
-                type="button"
-                disabled={!origin}
-                onClick={() => void copyCommand()}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-white/[0.06] px-2.5 font-mono text-[11px] text-[#d9deea] ring-1 ring-white/10 transition hover:bg-white/10 disabled:opacity-50"
-              >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                {copied ? "Copied" : "Copy command"}
-              </button>
-            </div>
-            <pre className="overflow-x-auto p-4 font-mono text-[11.5px] leading-relaxed text-[#d6dfec] sm:text-[12.5px]">
-              <code>
-                {origin ? (
-                  commandLines.map((line, index) => (
+            <div className="mt-4 overflow-hidden rounded-[10px] bg-[#050505] ring-1 ring-white/10">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-2">
+                <p className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#7d8aa0]">
+                  <Terminal size={13} className="text-[#8ea2ff]" />
+                  {active === "windows" ? "PowerShell · run as administrator" : "Terminal · Linux"}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void copyUpdaterCommand()}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-white/[0.06] px-2.5 font-mono text-[11px] text-[#d9deea] ring-1 ring-white/10 transition hover:bg-white/10"
+                >
+                  {copiedUpdater ? <Check size={13} /> : <Copy size={13} />}
+                  {copiedUpdater ? "Copied" : "Copy command"}
+                </button>
+              </div>
+              <pre className="overflow-x-auto p-4 font-mono text-[11.5px] leading-relaxed text-[#d6dfec] sm:text-[12.5px]">
+                <code>
+                  {updaterLines.map((line, index) => (
                     <div key={index} className="whitespace-pre">
                       <span className="mr-2 select-none text-[#7ee787]">
                         {index === 0 ? (
-                          installPlatform === "windows" ? "PS>" : "$"
+                          active === "windows" ? "PS>" : "$"
                         ) : (
                           <span className="text-[#2f3a4d]">··</span>
                         )}
                       </span>
                       {line}
                     </div>
-                  ))
-                ) : (
-                  <span className="text-[#7d8aa0]">Preparing the secure installer link…</span>
-                )}
-              </code>
-            </pre>
-          </div>
+                  ))}
+                </code>
+              </pre>
+            </div>
 
-          {copyError ? (
-            <p className="mt-2 text-[12px] text-danger">{copyError}</p>
-          ) : null}
+            {copyUpdaterError ? (
+              <p className="mt-2 text-[12px] text-danger">{copyUpdaterError}</p>
+            ) : null}
 
-          <p className="mt-3 text-[12px] leading-relaxed text-ink-faint">
-            The installer verifies the release checksum and replaces the app with
-            the latest build. Follow its prompts: it backs up school data before
-            touching the phone, asks you to confirm, and only updates the phone
-            you choose. Approve the USB debugging prompt and keep the phone
-            unlocked during the install.
-          </p>
-        </section>
+            <p className="mt-3 text-[12px] leading-relaxed text-ink-faint">
+              The updater checks the Kontaa server for the latest version, downloads
+              it, and replaces the current installation. Your sign-in and school
+              records are preserved. Keep the computer connected to power and the
+              internet during the update.
+            </p>
+          </section>
+        )}
 
         <footer className="pb-4 text-center text-[12px] text-white/55">
           Kontaa school management · Shared securely by your school administrator
