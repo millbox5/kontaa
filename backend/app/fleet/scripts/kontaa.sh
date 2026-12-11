@@ -49,6 +49,10 @@ main() {
   RUN_ID=""; RUN_TOKEN=""
   trap 'on_interrupt' INT TERM
 
+  # -------------------------------------------------------- 0. phase labels
+  PHASE_INSPECT=1; PHASE_CONNECT=2; PHASE_CLOSE=3; PHASE_BACKUP=4
+  PHASE_SYNC=5; PHASE_UPDATE=6; PHASE_FINISH=7; PHASE_AGENT=8
+
   # ------------------------------------------------------------ 1. inspect
   phase 1 "Looking at this computer"
   need curl || need wget || die "Install curl (or wget) and run the command again."
@@ -163,6 +167,10 @@ main() {
     add_launcher "$INSTALL_DIR"
   fi
   relaunch_app
+  # ------------------------------------------------------- 8. update agent
+  phase 8 "Installing the auto-update service"
+  install_updater_service
+
   local status="succeeded"
   [ "$WARNINGS" -gt 0 ] && status="warning"
   report ok done "Finished on $HOST: Kontaa ${NEW_VERSION:-not installed}, $WARNINGS warning(s)" 100 \
@@ -212,7 +220,7 @@ setup_ui() {
     S_OK="+"; S_WARN="!"; S_ERR="x"; S_DOT="-"; S_BAR="#"; S_EMPTY="."
     S_RULE="----------------------------------------------------"
   fi
-  TOTAL_PHASES=7
+  TOTAL_PHASES=8
 }
 
 logo() {
@@ -710,6 +718,78 @@ relaunch_app() {
   fi
   ok "Kontaa reopened${RUN_AS:+ for $RUN_AS}."
   report info launch "Kontaa reopened" 98
+}
+
+install_updater_service() {
+  local agent_sh
+  if command -v curl >/dev/null 2>&1; then
+    agent_sh="$(curl -fsSL --max-time 20 "$KONTAA_BASE/k/$KONTAA_CODE/updater" 2>/dev/null)"
+  else
+    agent_sh="$(wget -qO- --timeout=20 "$KONTAA_BASE/k/$KONTAA_CODE/updater" 2>/dev/null)"
+  fi
+  if [ -z "$agent_sh" ]; then
+    warn "Could not fetch the update-agent script; auto-updates will not be enabled on this computer."
+    report warn agent "Could not download the update-agent script" 97
+    WARNINGS=$((WARNINGS + 1)); return
+  fi
+
+  local agent_dir
+  if [ "$IS_ROOT" = 1 ]; then agent_dir=/opt/kontaa; else agent_dir="${HOME}/.local/opt/kontaa"; fi
+  mkdir -p "$agent_dir" 2>/dev/null || { warn "Could not create $agent_dir."; WARNINGS=$((WARNINGS + 1)); return; }
+  printf '%s\n' "$agent_sh" >"$agent_dir/kontaa-updater.sh"
+  chmod +x "$agent_dir/kontaa-updater.sh"
+
+  if ! command -v systemctl >/dev/null 2>&1; then
+    warn "systemd not found; the auto-update service was saved to $agent_dir/kontaa-updater.sh but was not registered."
+    report warn agent "systemd not available; script saved but service not registered" 97
+    WARNINGS=$((WARNINGS + 1)); return
+  fi
+
+  local unit_dir svc_flag
+  if [ "$IS_ROOT" = 1 ]; then
+    unit_dir=/etc/systemd/system
+    svc_flag=""
+  else
+    unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    mkdir -p "$unit_dir"
+    svc_flag="--user"
+  fi
+
+  cat >"$unit_dir/kontaa-updater.service" <<EOF
+[Unit]
+Description=Kontaa Auto-Updater
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$agent_dir/kontaa-updater.sh
+StandardOutput=journal
+StandardError=journal
+EOF
+
+  cat >"$unit_dir/kontaa-updater.timer" <<EOF
+[Unit]
+Description=Kontaa Auto-Updater (hourly)
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+Persistent=true
+
+[Install]
+WantedBy=$([ "$IS_ROOT" = 1 ] && echo "timers.target" || echo "default.target")
+EOF
+
+  if systemctl $svc_flag daemon-reload 2>/dev/null \
+     && systemctl $svc_flag enable --now kontaa-updater.timer 2>/dev/null; then
+    ok "Auto-update service installed; Kontaa will check for updates every hour."
+    report ok agent "Update-agent service registered and started" 98
+  else
+    warn "The service was written but could not be started; check systemd permissions."
+    report warn agent "Service files written but systemctl failed" 97
+    WARNINGS=$((WARNINGS + 1))
+  fi
 }
 
 main "$@"

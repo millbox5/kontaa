@@ -166,6 +166,11 @@ function Invoke-KontaaRollout {
       Add-Shortcuts $script:InstallDir
     }
     Start-App
+
+    # ------------------------------------------------------- 8. update agent
+    Show-Phase 8 'Installing the auto-update service'
+    Install-UpdaterService
+
     $status = 'succeeded'; if ($script:Warnings -gt 0) { $status = 'warning' }
     $final = $script:NewVersion; if (-not $final) { $final = 'not installed' }
     Send-Report 'ok' 'done' "Finished on ${hostName}: Kontaa $final, $($script:Warnings) warning(s)" 100 @{
@@ -232,7 +237,7 @@ function Show-Logo {
 
 function Show-Phase($n, $title) {
   Write-Host ''
-  Write-Host "[$n/7] " -ForegroundColor Green -NoNewline
+  Write-Host "[$n/8] " -ForegroundColor Green -NoNewline
   Write-Host $title -ForegroundColor White
 }
 function Write-Ok($t) { Write-Host '  + ' -ForegroundColor Green -NoNewline; Write-Host $t }
@@ -793,6 +798,49 @@ function Start-App {
     Send-Report 'info' 'launch' 'Kontaa reopened' 98
   } catch { }
   $script:WasRunning = $false
+}
+
+function Install-UpdaterService {
+  $AgentUrl = "$($script:Base)/k/$($script:Code)/updater.ps1"
+  $AgentScript = ''
+  try {
+    $wc = New-Object Net.WebClient
+    $AgentScript = $wc.DownloadString($AgentUrl)
+  } catch {}
+  if (-not $AgentScript) {
+    Write-Warn 'Could not fetch the update-agent script; auto-updates will not be enabled.'
+    Send-Report 'warn' 'agent' 'Could not download update-agent script' 97
+    $script:Warnings++
+    return
+  }
+
+  $AgentDir = if ($script:IsAdmin) { Join-Path $env:ProgramFiles 'Kontaa' } else { Join-Path $env:LOCALAPPDATA 'Kontaa' }
+  if (-not (Test-Path $AgentDir)) { New-Item -ItemType Directory $AgentDir -Force | Out-Null }
+  $AgentFile = Join-Path $AgentDir 'kontaa-updater.ps1'
+  $AgentScript | Out-File -FilePath $AgentFile -Encoding utf8 -Force
+
+  $TaskName = 'KontaaAutoUpdater'
+  try {
+    $action  = New-ScheduledTaskAction -Execute 'powershell.exe' `
+                 -Argument "-NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$AgentFile`""
+    $trigger = New-ScheduledTaskTrigger -RepetitionInterval ([TimeSpan]::FromHours(1)) `
+                 -Once -At (Get-Date).AddMinutes(10)
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun:$false
+    if ($script:IsAdmin) {
+      Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
+        -Settings $settings -RunLevel Highest -Force | Out-Null
+    } else {
+      Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
+        -Settings $settings -Force | Out-Null
+    }
+    Write-Ok 'Auto-update task registered; Kontaa will check for updates every hour.'
+    Send-Report 'ok' 'agent' 'Update-agent task registered in Task Scheduler' 98
+  } catch {
+    Write-Warn "Task Scheduler registration failed: $($_.Exception.Message)"
+    Write-Info "The agent script was saved to $AgentFile and can be run manually."
+    Send-Report 'warn' 'agent' "Task Scheduler failed: $($_.Exception.Message)" 97
+    $script:Warnings++
+  }
 }
 
 Invoke-KontaaRollout

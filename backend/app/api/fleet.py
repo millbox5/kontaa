@@ -397,6 +397,69 @@ def _failure(exc: store.FleetError) -> HTTPException:
     return HTTPException(status_code=exc.status_code, detail=exc.message)
 
 
+@router.get("/k/{name}/updater", include_in_schema=False)
+def updater_script(name: str, request: Request) -> PlainTextResponse:
+    """Serves the update-agent script for the given rollout code."""
+    is_ps1 = name.lower().endswith(".ps1")
+    code = name[:-4] if is_ps1 else name
+    try:
+        store.usable_link(code.lower())
+    except store.FleetError as exc:
+        return _error_script("ps1" if is_ps1 else "sh", exc.message)
+    fname = "kontaa-updater.ps1" if is_ps1 else "kontaa-updater.sh"
+    template = (_SCRIPTS / fname).read_text("utf-8")
+    body = (
+        template.replace("__KONTAA_BASE__", public_base(request))
+              .replace("__KONTAA_CODE__", code.lower())
+    )
+    if is_ps1:
+        body = body.replace("\r\n", "\n").replace("\n", "\r\n")
+    return PlainTextResponse(body, media_type="text/plain; charset=utf-8",
+                             headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/v1/fleet/agent/heartbeat", include_in_schema=False)
+async def agent_heartbeat(request: Request) -> PlainTextResponse:
+    """Called by the update-agent service every hour from each school computer."""
+    form = await _form(request)
+    code = form.get("code", "").strip().lower()
+    machine_id = form.get("machine_id", "").strip()
+    platform = form.get("os", "").strip().lower()
+    current = form.get("version", "").strip()
+
+    try:
+        store.usable_link(code)
+    except store.FleetError as exc:
+        return _kv_error(exc)
+
+    store.record_agent_heartbeat(machine_id, code, {
+        "hostname": form.get("hostname", ""),
+        "platform": platform,
+        "version": current,
+        "status": form.get("status", "ok"),
+        "message": form.get("message", ""),
+        "ip": _client_ip(request),
+    })
+
+    release = latest_for(platform) if platform in _INSTALLABLE else None
+    update: dict[str, Any] = {
+        "update_available": False, "latest": "", "url": "", "sha256": "", "size": 0, "package": "",
+    }
+    if release is not None:
+        update["latest"] = release.version
+        package = _package_of(release.filename)
+        if package in _INSTALLABLE.get(platform, ()) and is_newer(release.version, current):
+            update.update(
+                update_available=True,
+                url=f"{public_base(request)}/api/v1/app/download?file={quote(release.filename)}",
+                sha256=release.sha256(),
+                size=release.size,
+                package=package,
+            )
+
+    return _kv({"ok": True, **update})
+
+
 @router.get("/api/v1/admin/fleet")
 def admin_fleet(
     request: Request,
@@ -411,6 +474,7 @@ def admin_fleet(
         "base": base,
         "links": [_with_commands(link, base) for link in store.list_links()],
         "runs": store.list_runs(limit),
+        "agents": store.list_agents(),
     }
 
 

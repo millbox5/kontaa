@@ -7,6 +7,7 @@ import { PlatformIcon, type DevicePlatform } from "@/components/platform-icon";
 import { Button, Empty, Field, Input, Notice, Panel, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api-client";
 import type {
+  RolloutAgent,
   RolloutEvent,
   RolloutLink,
   RolloutOverview,
@@ -194,6 +195,13 @@ export function RolloutConsole({ initial }: { initial: RolloutOverview }) {
             ))}
           </ul>
         )}
+      </Panel>
+
+      <Panel
+        title="Update agents"
+        description="Computers with the auto-update service installed. Each reports hourly and auto-installs new builds."
+      >
+        <AgentTable agents={overview.agents ?? []} now={now} />
       </Panel>
     </div>
   );
@@ -672,6 +680,64 @@ function Mini({ label, value }: { label: string; value: number }) {
     <div className="rounded-[8px] bg-surface-alt px-2 py-1.5 ring-1 ring-line">
       <p className="font-mono text-[15px] font-bold text-ink">{value.toLocaleString()}</p>
       <p className="text-[10.5px] uppercase tracking-[0.08em] text-ink-faint">{label}</p>
+    </div>
+  );
+}
+
+const AGENT_STATUS: Record<string, { label: string; cls: string }> = {
+  ok:      { label: "Running",  cls: "bg-success/12 text-success ring-success/25" },
+  updated: { label: "Updated",  cls: "bg-primary/12 text-primary ring-primary/25" },
+  error:   { label: "Error",    cls: "bg-danger/12  text-danger  ring-danger/25"  },
+};
+
+function AgentTable({ agents, now }: { agents: RolloutAgent[]; now: number }) {
+  if (agents.length === 0) {
+    return (
+      <Empty>
+        No update agents yet. Run the IT rollout command on a school computer to install one.
+      </Empty>
+    );
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-line text-left text-[11px] uppercase tracking-[0.08em] text-ink-faint">
+            <th className="pb-2 pr-4 font-medium">Computer</th>
+            <th className="pb-2 pr-4 font-medium">Platform</th>
+            <th className="pb-2 pr-4 font-medium">Version</th>
+            <th className="pb-2 pr-4 font-medium">Last seen</th>
+            <th className="pb-2 font-medium">Status</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {agents.map((a) => {
+            const style = AGENT_STATUS[a.status] ?? { label: a.status, cls: "bg-surface-alt text-ink-soft ring-line" };
+            const stale = now - new Date(a.ts).getTime() > 2 * 3600 * 1000;
+            return (
+              <tr key={a.machine_id} className={stale ? "opacity-50" : ""}>
+                <td className="py-2.5 pr-4">
+                  <div className="flex items-center gap-2">
+                    <PlatformIcon platform={platformOf(a.platform)} size={16} />
+                    <span className="font-medium text-ink">{a.hostname || a.machine_id.slice(0, 12)}</span>
+                  </div>
+                </td>
+                <td className="py-2.5 pr-4 capitalize text-ink-soft">{a.platform || "—"}</td>
+                <td className="py-2.5 pr-4 font-mono text-[12px] text-ink-soft">{a.version || "—"}</td>
+                <td className="py-2.5 pr-4 text-ink-soft">{ago(a.ts, now)}</td>
+                <td className="py-2.5">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${style.cls}`}
+                    title={a.message}
+                  >
+                    {style.label}
+                  </span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

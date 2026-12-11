@@ -90,10 +90,23 @@ export interface RolloutEvent {
   message: string;
 }
 
+export interface RolloutAgent {
+  machine_id: string;
+  code: string;
+  hostname: string;
+  platform: string;
+  version: string;
+  status: "ok" | "updated" | "error" | string;
+  message: string;
+  ip: string;
+  ts: string;
+}
+
 export interface RolloutOverview {
   base: string;
   links: RolloutLink[];
   runs: RolloutRun[];
+  agents: RolloutAgent[];
 }
 
 export interface NewRolloutLink {

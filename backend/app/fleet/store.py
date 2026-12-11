@@ -41,6 +41,21 @@ STALE_AFTER = timedelta(minutes=10)
 
 _SCHEMA = (
     """
+    CREATE TABLE IF NOT EXISTS agent_heartbeats (
+        machine_id  TEXT PRIMARY KEY,
+        code        TEXT NOT NULL DEFAULT '',
+        hostname    TEXT NOT NULL DEFAULT '',
+        platform    TEXT NOT NULL DEFAULT '',
+        version     TEXT NOT NULL DEFAULT '',
+        status      TEXT NOT NULL DEFAULT 'ok',
+        message     TEXT NOT NULL DEFAULT '',
+        ip          TEXT NOT NULL DEFAULT '',
+        ts          TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_agents_code ON agent_heartbeats (code)",
+    "CREATE INDEX IF NOT EXISTS idx_agents_ts   ON agent_heartbeats (ts)",
+    """
     CREATE TABLE IF NOT EXISTS links (
         code        TEXT PRIMARY KEY,
         label       TEXT NOT NULL DEFAULT '',
@@ -477,6 +492,51 @@ def get_run(run_id: str, after_event: int = 0) -> dict[str, Any]:
     run = _run_json(row)
     run["events"] = [dict(e) for e in events]
     return run
+
+
+# --------------------------------------------------------------------------- #
+# Update-agent heartbeats
+# --------------------------------------------------------------------------- #
+
+
+def record_agent_heartbeat(machine_id: str, code: str, data: dict) -> None:
+    with _db() as db:
+        db.execute(
+            """
+            INSERT INTO agent_heartbeats
+                (machine_id, code, hostname, platform, version, status, message, ip, ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(machine_id) DO UPDATE SET
+                code=excluded.code, hostname=excluded.hostname,
+                platform=excluded.platform, version=excluded.version,
+                status=excluded.status, message=excluded.message,
+                ip=excluded.ip, ts=excluded.ts
+            """,
+            (
+                clip(machine_id, 128) or secrets.token_hex(16),
+                clip(code, 32),
+                clip(data.get("hostname"), 200),
+                clip(data.get("platform"), 50),
+                clip(data.get("version"), 50),
+                clip(data.get("status"), 50),
+                clip(data.get("message"), 500),
+                clip(data.get("ip"), 50),
+                iso(now()),
+            ),
+        )
+
+
+def list_agents(limit: int = 500) -> list[dict]:
+    with _db() as db:
+        rows = db.execute(
+            """
+            SELECT machine_id, code, hostname, platform, version,
+                   status, message, ip, ts
+            FROM agent_heartbeats ORDER BY ts DESC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def prune_snapshots() -> int:
