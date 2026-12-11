@@ -11,5 +11,8 @@
 # act picks it up automatically.
 --secret-file .github/.secrets
 
+# GitHub Actions repository variables (vars context — not secrets).
+--var-file .github/.vars
+
 # Forward the Docker socket so steps that themselves use Docker work.
 --use-gitignore=false

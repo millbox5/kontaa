@@ -31,11 +31,22 @@ def json_request(method: str, url: str, token: str, body: dict | None = None) ->
 
 
 def request(method: str, url: str, headers: dict[str, str], data: bytes | None) -> dict:
+    # Strip the auth header from the logged URL for safety.
+    short_url = url.split("?")[0].replace(API_ROOT, "…play/v3")
     try:
         with urlopen(Request(url, data=data, headers=headers, method=method), timeout=300) as response:
             content = response.read()
     except HTTPError as exc:
-        fail(f"Google Play API request failed ({exc.code}).")
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+            parsed = json.loads(body)
+            # Play API wraps errors in {"error": {"message": "…", "status": "…"}}
+            inner = parsed.get("error") or parsed
+            body = inner.get("message") or body
+        except Exception:
+            pass
+        fail(f"Google Play API request failed ({exc.code}) on {method} {short_url}: {body}")
     except URLError as exc:
         fail(f"Could not reach Google Play: {exc.reason}.")
     if not content:
@@ -97,21 +108,30 @@ def main() -> None:
 
     app = quote(PACKAGE_NAME, safe="")
     edit_url = f"{API_ROOT}/applications/{app}/edits"
-    edit_id = str(json_request("POST", edit_url, token).get("id") or "")
+    edit_resp = json_request("POST", edit_url, token)
+    edit_id = str(edit_resp.get("id") or "")
     if not edit_id:
-        fail("Google Play did not create an edit.")
+        fail(
+            f"Google Play did not return an edit ID for {PACKAGE_NAME}. "
+            "Make sure the app exists in Play Console and has had at least one "
+            "manual upload, and that the connected Google account has the "
+            "'Release to production, exclude devices, and use app signing by Google Play' "
+            "permission (or Admin) in Play Console."
+        )
     edit = f"{edit_url}/{quote(edit_id, safe='')}"
 
     bundle_path = Path("build/app/outputs/bundle/release/app-release.aab")
     if not bundle_path.is_file():
         fail(f"App bundle not found: {bundle_path}.")
-    media_request(
+    bundle_resp = media_request(
         "POST",
-        f"{edit}/bundles?uploadType=media",
+        f"{edit}/bundles",
         token,
         "application/octet-stream",
         bundle_path.read_bytes(),
     )
+    if not bundle_resp.get("versionCode"):
+        fail(f"Bundle upload did not return a version code: {bundle_resp}")
 
     metadata = Path("fastlane/metadata/android") / LANGUAGE
     listing = {

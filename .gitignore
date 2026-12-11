@@ -97,3 +97,4 @@ test/screenshots/goldens/
 
 # act local secrets (never commit)
 .github/.secrets
+.github/.vars
