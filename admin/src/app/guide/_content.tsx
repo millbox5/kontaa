@@ -56,9 +56,9 @@ export function GuideContent() {
             style={{
               padding: "8px 20px",
               borderRadius: 8,
-              border: tab === p ? "none" : "1px solid #e5e7eb",
-              background: tab === p ? "#ea580c" : "#fff",
-              color: tab === p ? "#fff" : "#374151",
+              border: tab === p ? "none" : "1px solid var(--color-line, #334155)",
+              background: tab === p ? "#ea580c" : "var(--color-surface-alt, #1e293b)",
+              color: tab === p ? "#fff" : "var(--color-ink-soft, #94a3b8)",
               fontWeight: 600,
               fontSize: 14,
               cursor: "pointer",
@@ -178,12 +178,12 @@ function Steps({
 }) {
   return (
     <div style={{ margin: "16px 0 20px" }}>
-      <p style={{ fontWeight: 600, fontSize: 14, color: "#374151", margin: "0 0 10px" }}>
+      <p style={{ fontWeight: 600, fontSize: 14, color: "var(--color-ink, #f1f5f9)", margin: "0 0 10px" }}>
         {label}
       </p>
       <ol style={{ paddingLeft: 20, margin: 0 }}>
         {steps.map((s, i) => (
-          <li key={i} style={{ marginBottom: 8, color: "#374151", lineHeight: 1.6 }}>
+          <li key={i} style={{ marginBottom: 8, color: "var(--color-ink-soft, #94a3b8)", lineHeight: 1.6 }}>
             {s}
           </li>
         ))}
@@ -263,12 +263,12 @@ function Note({ children }: { children: React.ReactNode }) {
   return (
     <div
       style={{
-        background: "#fff7ed",
-        border: "1px solid #fed7aa",
+        background: "rgba(234,88,12,0.08)",
+        border: "1px solid rgba(234,88,12,0.25)",
         borderRadius: 8,
         padding: "12px 16px",
         fontSize: 14,
-        color: "#7c2d12",
+        color: "var(--color-ink-soft, #94a3b8)",
         marginTop: 16,
         lineHeight: 1.6,
       }}
@@ -303,7 +303,7 @@ const mainStyle: React.CSSProperties = {
   maxWidth: 760,
   margin: "0 auto",
   padding: "48px 24px 80px",
-  color: "#1a1a1a",
+  color: "var(--color-ink, #f1f5f9)",
   lineHeight: 1.7,
 };
 
@@ -321,24 +321,24 @@ const badgeStyle: React.CSSProperties = {
 
 const leadStyle: React.CSSProperties = {
   fontSize: 16,
-  color: "#374151",
+  color: "var(--color-ink-soft, #94a3b8)",
   margin: "0 0 4px",
 };
 
 const inlineCode: React.CSSProperties = {
-  background: "#f3f4f6",
+  background: "var(--color-surface-alt, #1e293b)",
   borderRadius: 4,
   padding: "1px 5px",
   fontFamily: "monospace",
   fontSize: 13,
-  color: "#1f2937",
+  color: "var(--color-ink, #f1f5f9)",
 };
 
 const footerStyle: React.CSSProperties = {
   marginTop: 48,
   paddingTop: 24,
-  borderTop: "1px solid #e5e7eb",
-  color: "#9ca3af",
+  borderTop: "1px solid var(--color-line, #334155)",
+  color: "var(--color-ink-faint, #64748b)",
   fontSize: 13,
 };
 

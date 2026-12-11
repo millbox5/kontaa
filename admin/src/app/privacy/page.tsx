@@ -14,7 +14,7 @@ export default function PrivacyPolicyPage() {
         maxWidth: 760,
         margin: "0 auto",
         padding: "48px 24px 80px",
-        color: "#1a1a1a",
+        color: "var(--color-ink, #f1f5f9)",
         lineHeight: 1.7,
       }}
     >
@@ -38,7 +38,7 @@ export default function PrivacyPolicyPage() {
         <h1 style={{ fontSize: 32, fontWeight: 800, margin: "0 0 8px" }}>
           Privacy Policy
         </h1>
-        <p style={{ color: "#6b7280", fontSize: 14, margin: 0 }}>
+        <p style={{ color: "var(--color-ink-soft, #94a3b8)", fontSize: 14, margin: 0 }}>
           Effective date: 1 June 2025 &nbsp;·&nbsp; Last updated: 11 December
           2025
         </p>
@@ -267,8 +267,8 @@ export default function PrivacyPolicyPage() {
         style={{
           marginTop: 48,
           paddingTop: 24,
-          borderTop: "1px solid #e5e7eb",
-          color: "#9ca3af",
+          borderTop: "1px solid var(--color-line, #334155)",
+          color: "var(--color-ink-faint, #64748b)",
           fontSize: 13,
         }}
       >
@@ -280,7 +280,7 @@ export default function PrivacyPolicyPage() {
 
 function Hr() {
   return (
-    <hr style={{ border: "none", borderTop: "1px solid #e5e7eb", margin: "0 0 32px" }} />
+    <hr style={{ border: "none", borderTop: "1px solid var(--color-line, #334155)", margin: "0 0 32px" }} />
   );
 }
 
@@ -298,7 +298,7 @@ function Section({
           fontSize: 18,
           fontWeight: 700,
           margin: "0 0 12px",
-          color: "#111827",
+          color: "var(--color-ink, #f1f5f9)",
         }}
       >
         {title}
