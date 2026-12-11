@@ -9,10 +9,12 @@
 
 export type ThemeMode = "app" | "light" | "dim" | "dark" | "system";
 export type DoodleTarget = "none" | "background" | "sidebar" | "both";
+export type BackgroundTheme = "grid" | "topography" | "aurora" | "none";
 
 export const MODE_KEY = "kontaa-admin-theme";
 export const TOKENS_KEY = "kontaa-admin-tokens";
 export const DOODLE_KEY = "kontaa-admin-doodle";
+export const BG_KEY = "kontaa-admin-bg";
 
 // "dark" is the default and is the only mode stored as no key; "dim" is the
 // attribute-less base :root. Everything else is stored so an explicit choice
@@ -102,6 +104,22 @@ export function saveOverrides(values: Record<string, string>) {
 export function setToken(name: string, value: string | null) {
   if (value === null || value === "") document.documentElement.style.removeProperty(name);
   else document.documentElement.style.setProperty(name, value);
+}
+
+export function readBackground(): BackgroundTheme {
+  try {
+    const v = localStorage.getItem(BG_KEY);
+    if (v === "grid" || v === "topography" || v === "aurora" || v === "none") return v;
+  } catch {}
+  return "grid";
+}
+
+export function saveBackground(theme: BackgroundTheme) {
+  try {
+    if (theme === "grid") localStorage.removeItem(BG_KEY);
+    else localStorage.setItem(BG_KEY, theme);
+  } catch {}
+  window.dispatchEvent(new Event("kontaa-bg"));
 }
 
 /** The value the stylesheet gives a token for the current mode, ignoring overrides. */

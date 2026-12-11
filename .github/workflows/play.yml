@@ -94,6 +94,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
       # A tag build without Play credentials stays green, but validates
       # configured signing inputs before Flutter setup/tests.
       - name: Check publishing credentials
@@ -201,6 +206,12 @@ jobs:
 
       - name: Build AAB
         if: steps.creds.outputs.ready == 'true'
+        env:
+          GRADLE_OPTS: >-
+            -Dorg.gradle.internal.http.connectionTimeout=120000
+            -Dorg.gradle.internal.http.socketTimeout=120000
+            -Dorg.gradle.internal.repository.max.retries=5
+            -Dorg.gradle.internal.repository.initial.backoff=500
         run: |
           flutter build appbundle --release \
             --build-name="$APP_VERSION_NAME" \

@@ -677,7 +677,12 @@ function FullscreenOffice({
   onAsk: (person: OfficePerson) => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-black/75 p-2 backdrop-blur-sm sm:p-5">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Full-screen office for ${schoolName}`}
+      className="fixed inset-0 z-[70] flex flex-col bg-black/75 p-2 backdrop-blur-sm sm:p-5"
+    >
       <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden rounded-[20px] bg-canvas ring-1 ring-white/10">
         <header className="flex items-center gap-3 border-b border-line px-4 py-3 sm:px-6">
           <div className="min-w-0">

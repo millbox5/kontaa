@@ -1,0 +1,15 @@
+# act configuration for running GitHub Actions workflows locally.
+# https://github.com/nektos/act
+#
+# Use the full ubuntu-latest image so Flutter, Ruby, Python, Java and all
+# the other tools the workflows need are already present (matches GitHub).
+# The image is ~18 GB; act pulls it once and reuses it.
+-P ubuntu-latest=catthehacker/ubuntu:full-24.04
+
+# Pass secrets from a local file so you never have to type them on the
+# command line.  Copy .secrets.example to .secrets, fill it in, and
+# act picks it up automatically.
+--secret-file .github/.secrets
+
+# Forward the Docker socket so steps that themselves use Docker work.
+--use-gitignore=false
