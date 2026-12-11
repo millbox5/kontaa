@@ -4,7 +4,7 @@ name: Play Store
 # the AAB, the store listing (title, short and full description), the release
 # notes and phone screenshots generated from the app itself.
 #
-# - Pushing a tag like v1.7.0 publishes to the internal track as a draft, so a
+# - Pushing a tag like v1.8.0 publishes to the internal track as a draft, so a
 #   release can be reviewed before it reaches production.
 # - The admin panel's Play Store page asks the licensing server to dispatch
 #   this workflow with a chosen track, release status and listing text. The
@@ -14,8 +14,8 @@ name: Play Store
 # - Can also be triggered by hand from the Actions tab.
 #
 # Required repository secrets:
-#   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON  service-account JSON with Play Console
-#                                     access to com.kontaa.app
+#   GOOGLE_PLAY_OAUTH_JSON            OAuth client ID, secret and user refresh
+#                                     token for a Play Console account
 #   ANDROID_KEYSTORE_BASE64           the upload keystore, as in Build.yml
 #   ANDROID_KEYSTORE_PASSWORD
 #   ANDROID_KEY_ALIAS
@@ -94,6 +94,92 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4.4.4
+        with:
+          gradle-home-cache-cleanup: true
+
+      # A tag build without Play credentials stays green, but validates
+      # configured signing inputs before Flutter setup/tests.
+      - name: Check publishing credentials
+        id: creds
+        env:
+          PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_OAUTH_JSON: ${{ secrets.GOOGLE_PLAY_OAUTH_JSON }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$PLAY_KEY" ] && [ -z "$PLAY_OAUTH_JSON" ]; then
+            echo "::warning::Connect a Google account from the Play Store page to publish to Google Play."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] \
+            || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
+            exit 1
+          fi
+          if [ -n "$PLAY_OAUTH_JSON" ]; then
+            echo "auth=oauth" >> "$GITHUB_OUTPUT"
+          else
+            echo "auth=service-account" >> "$GITHUB_OUTPUT"
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Provision the signing key
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p keystore
+          if ! printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keystore/upload-keystore.jks; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not a valid encoded keystore. Upload the .jks file itself in the Play credentials form."
+            exit 1
+          fi
+          if ! listing="$(LC_ALL=C keytool -list -v -storetype JKS \
+            -keystore keystore/upload-keystore.jks \
+            -storepass:env KEYSTORE_PASSWORD 2>/dev/null)"; then
+            echo "::error::Could not open the uploaded Android keystore with ANDROID_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          private_key_aliases="$(printf '%s\n' "$listing" | awk '
+            /^Alias name: / { alias = substr($0, index($0, ": ") + 2) }
+            /^Entry type: PrivateKeyEntry$/ { print alias }
+          ')"
+          alias_count="$(printf '%s\n' "$private_key_aliases" | awk 'NF { n++ } END { print n+0 }')"
+          if printf '%s\n' "$private_key_aliases" | grep -Fxq -- "$KEY_ALIAS"; then
+            resolved_alias="$KEY_ALIAS"
+          elif [ "$alias_count" -eq 1 ]; then
+            resolved_alias="$private_key_aliases"
+            echo "::warning::ANDROID_KEY_ALIAS did not match the keystore; using its only private-key alias. Update the secret to match the keystore."
+          else
+            echo "::error::ANDROID_KEY_ALIAS did not match the keystore, which contains $alias_count private-key aliases. Set the exact alias from the uploaded keystore."
+            exit 1
+          fi
+          csr_file="$(mktemp)"
+          trap 'rm -f "$csr_file"' EXIT
+          if ! keytool -certreq -storetype JKS -keystore keystore/upload-keystore.jks \
+            -alias "$resolved_alias" -storepass:env KEYSTORE_PASSWORD \
+            -keypass:env KEY_PASSWORD -file "$csr_file" >/dev/null 2>&1; then
+            echo "::error::ANDROID_KEY_PASSWORD does not unlock the selected private key."
+            exit 1
+          fi
+          rm -f "$csr_file"
+          trap - EXIT
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$resolved_alias"
+            echo "storeFile=../keystore/upload-keystore.jks"
+          } > android/key.properties
+
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -118,45 +204,14 @@ jobs:
       - name: Resolve version
         run: bash tool/ci_set_version.sh "${GITHUB_REF_NAME}"
 
-      # A tag build without credentials should stay green (the update server
-      # still publishes the build in Build.yml) rather than turn every release
-      # red until Play is configured.
-      - name: Check publishing credentials
-        id: creds
-        env:
-          PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$PLAY_KEY" ]; then
-            echo "::warning::Set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to publish to Google Play."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Set ANDROID_KEYSTORE_BASE64 and the other ANDROID_* secrets; Play rejects a build signed with a throwaway key."
-            exit 1
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
-      - name: Provision the signing key
-        if: steps.creds.outputs.ready == 'true'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          mkdir -p keystore
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keystore/upload-keystore.jks
-          {
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyPassword=$KEY_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "storeFile=../keystore/upload-keystore.jks"
-          } > android/key.properties
-
       - name: Build AAB
         if: steps.creds.outputs.ready == 'true'
+        env:
+          GRADLE_OPTS: >-
+            -Dorg.gradle.internal.http.connectionTimeout=120000
+            -Dorg.gradle.internal.http.socketTimeout=120000
+            -Dorg.gradle.internal.repository.max.retries=5
+            -Dorg.gradle.internal.repository.initial.backoff=500
         run: |
           flutter build appbundle --release \
             --build-name="$APP_VERSION_NAME" \
@@ -237,16 +292,30 @@ jobs:
           print("Listing lengths are within Play's limits.")
           PY
 
+      - name: Write the Play OAuth credentials
+        if: steps.creds.outputs.ready == 'true' && steps.creds.outputs.auth == 'oauth'
+        env:
+          PLAY_OAUTH_JSON: ${{ secrets.GOOGLE_PLAY_OAUTH_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$PLAY_OAUTH_JSON" > "$RUNNER_TEMP/play-oauth.json"
+
       - name: Write the Play service-account key
-        if: steps.creds.outputs.ready == 'true'
+        if: steps.creds.outputs.ready == 'true' && steps.creds.outputs.auth == 'service-account'
         env:
           PLAY_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           umask 077
           printf '%s' "$PLAY_KEY" > "$RUNNER_TEMP/play-service-account.json"
 
+      - name: Publish to Google Play with OAuth
+        if: steps.creds.outputs.ready == 'true' && steps.creds.outputs.auth == 'oauth'
+        env:
+          PLAY_OAUTH_FILE: ${{ runner.temp }}/play-oauth.json
+        run: python3 tools/publish_play_oauth.py
+
       - name: Publish to Google Play
-        if: steps.creds.outputs.ready == 'true'
+        if: steps.creds.outputs.ready == 'true' && steps.creds.outputs.auth == 'service-account'
         env:
           PLAY_KEY_FILE: ${{ runner.temp }}/play-service-account.json
         run: |

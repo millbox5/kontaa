@@ -30,6 +30,7 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
 
   T fromMap(Map<String, Object?> map);
   Map<String, Object?> toMap(T entity);
+  int priorityFor(T entity) => syncPriority;
 
   Future<Database> get handle => db.database;
 
@@ -70,7 +71,7 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
         entityId: entity.id,
         operation: operation,
         payload: remotePayload(entity),
-        priority: syncPriority,
+        priority: priorityFor(entity),
         executor: exec,
       );
     });
@@ -156,7 +157,7 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
             ? SyncOperation.create
             : SyncOperation.update,
         payload: remotePayload(entity),
-        priority: syncPriority,
+        priority: priorityFor(entity),
         executor: exec,
       );
     });
@@ -290,7 +291,7 @@ abstract class BaseDao<T extends SyncableEntity> implements SyncTarget {
           ? SyncOperation.create
           : SyncOperation.update,
       payload: remotePayload(entity),
-      priority: syncPriority,
+      priority: priorityFor(entity),
     );
     return true;
   }

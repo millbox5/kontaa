@@ -31,7 +31,7 @@ export default async function PlansPage() {
       />
       {!enabled ? (
         <Notice tone="error">
-          Plans live on the licensing server. Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN
+          Plans live on the Python backend. Set LICENCE_SERVER_URL
           and restart the panel.
         </Notice>
       ) : failure ? (

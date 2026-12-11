@@ -2,7 +2,7 @@ name: kontaa
 description: "Rwandan Schools Stock Management System"
 publish_to: 'none'
 
-version: 1.7.0+1700
+version: 1.8.0+1800
 
 environment:
   sdk: ^3.12.2
@@ -75,6 +75,7 @@ dependencies:
   archive: ^4.5.2
   xml: ^7.0.1
   open_filex: ^4.7.0
+  win_toast: ^0.2.0
 
 dev_dependencies:
   flutter_test:
@@ -88,6 +89,8 @@ flutter:
   assets:
     - assets/images/
     - assets/images/illustrations/
+    - assets/images/adb/samsung/
+    - assets/brands/
     - assets/manual/
     # Ed25519 public key used to verify offline licence keys. Public by
     # design: it can only check a signature, never issue one.

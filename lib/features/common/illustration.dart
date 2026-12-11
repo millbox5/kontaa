@@ -24,6 +24,7 @@ abstract final class Illustrations {
   static const String offline = 'assets/images/illustrations/offline.svg';
   static const String error = 'assets/images/illustrations/error.svg';
   static const String empty = 'assets/images/illustrations/empty.svg';
+  static const String dashboardBanner = 'assets/images/illustrations/g8822.png';
 }
 
 /// Renders a bundled SVG illustration at a fixed height, shrinking to fit

@@ -101,8 +101,9 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-[14px] bg-surface shadow-card ring-1 ring-card-bd">
-      <header className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3">
+    <section className="relative isolate overflow-hidden rounded-[14px] bg-surface shadow-card ring-1 ring-card-bd">
+      <span aria-hidden className="admin-grid pointer-events-none absolute inset-0" />
+      <header className="relative z-10 flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3">
         <div className="min-w-0">
           <h2 className="text-[16px] font-bold leading-tight text-ink">{title}</h2>
           {description ? (
@@ -111,12 +112,23 @@ export function Panel({
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </header>
-      <div className="px-5 pb-5">{children}</div>
+      <div className="relative z-10 px-5 pb-5">{children}</div>
     </section>
   );
 }
 
 /** A headline number with a label, and an optional note under it. */
+export type StatTone =
+  | "primary"
+  | "success"
+  | "warning"
+  | "danger"
+  | "info"
+  | "green"
+  | "orange"
+  | "purple"
+  | "blue";
+
 export function StatCard({
   label,
   value,
@@ -127,25 +139,32 @@ export function StatCard({
   label: string;
   value: ReactNode;
   note?: ReactNode;
-  tone?: "primary" | "success" | "warning" | "danger" | "info";
+  tone?: StatTone;
   icon?: ReactNode;
 }) {
-  const tint: Record<string, string> = {
+  const tint: Record<StatTone, string> = {
     primary: "bg-primary/12 text-primary",
     success: "bg-success/12 text-success",
     warning: "bg-warning/12 text-warning",
     danger: "bg-danger/12 text-danger",
     info: "bg-primary-2/12 text-primary-2",
+    green: "bg-success/12 text-success",
+    orange: "bg-warning/12 text-warning",
+    purple: "bg-violet/12 text-violet",
+    blue: "bg-info/12 text-info",
   };
   return (
-    <BentoCard className="group h-full rounded-[14px] bg-surface p-5 shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover">
+    <BentoCard
+      className={`stat-card stat-card--${tone} group h-full rounded-[14px] bg-surface p-5 shadow-card ring-1 ring-card-bd transition-colors hover:ring-card-bd-hover`}
+    >
+      <span aria-hidden className="admin-grid pointer-events-none absolute inset-0 -z-10" />
       <div className="flex items-start justify-between gap-3">
         <p className="text-[12px] font-medium uppercase tracking-[0.12em] text-ink-faint">{label}</p>
         {icon ? (
           <span className={`grid size-8 place-items-center rounded-[10px] ${tint[tone]}`}>{icon}</span>
         ) : null}
       </div>
-      <p className="mt-3 font-[family-name:var(--font-display)] text-[30px] font-bold leading-none text-ink">
+      <p className="stat-card__value mt-3 font-[family-name:var(--font-display)] text-[30px] font-bold leading-none">
         {value}
       </p>
       {note ? <p className="mt-2 text-[12px] text-ink-soft">{note}</p> : null}

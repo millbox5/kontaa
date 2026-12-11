@@ -1,6 +1,7 @@
-import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
+import { Forbidden, json, jsonError, requireAdminIdentity } from "@/lib/auth";
 import { licenceServerConfigured } from "@/lib/env";
 import { uploadTarget } from "@/lib/releases/server";
+import { currentAdminToken } from "@/lib/admin-session";
 
 /**
  * Streams an app build from the browser to the licensing server.
@@ -14,7 +15,7 @@ export async function PUT(request: Request) {
     if (!licenceServerConfigured()) {
       throw new Forbidden(400, "The licensing server is not configured on this panel.");
     }
-    const { email } = requireAdmin(request, true);
+    requireAdminIdentity(request, true);
     const incoming = new URL(request.url).searchParams;
     const params = new URLSearchParams();
     for (const key of ["version", "platform", "filename", "sha256"]) {
@@ -26,12 +27,12 @@ export async function PUT(request: Request) {
     }
     if (!request.body) throw new Forbidden(400, "No file was sent.");
 
-    const { url, token } = uploadTarget(params);
+    const { url } = uploadTarget(params);
+    const { token } = await currentAdminToken();
     const response = await fetch(url, {
       method: "PUT",
       headers: {
-        "X-Admin-Token": token,
-        "X-Admin-Actor": email,
+        authorization: `Bearer ${token}`,
         "content-type": "application/octet-stream",
       },
       body: request.body,

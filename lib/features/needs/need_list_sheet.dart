@@ -88,6 +88,10 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
   String _term = '';
   bool _busy = false;
 
+  /// Which paper form to print: the main-store consumables form or the
+  /// kitchen food requisition form.
+  RequisitionFormVariant _variant = RequisitionFormVariant.consumables;
+
   /// One builder for the whole session so the fonts load once, not per print.
   final RequisitionFormPdf _pdf = RequisitionFormPdf();
 
@@ -105,6 +109,7 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
         : null;
     return _pdf.build(
       RequisitionForm.fromNeedList(document, preparer: preparer),
+      variant: _variant,
     );
   }
 
@@ -148,6 +153,27 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
             Expanded(
               child: ListView(
                 children: [
+                  Text('Form type', style: theme.textTheme.labelLarge),
+                  const SizedBox(height: 6),
+                  SegmentedButton<RequisitionFormVariant>(
+                    segments: const [
+                      ButtonSegment(
+                        value: RequisitionFormVariant.consumables,
+                        icon: Icon(Icons.inventory_2_outlined, size: 18),
+                        label: Text('Consumables'),
+                      ),
+                      ButtonSegment(
+                        value: RequisitionFormVariant.food,
+                        icon: Icon(Icons.restaurant_outlined, size: 18),
+                        label: Text('Food (kitchen)'),
+                      ),
+                    ],
+                    selected: {_variant},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (selection) =>
+                        setState(() => _variant = selection.first),
+                  ),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: _department,
                     decoration: const InputDecoration(labelText: 'Department'),
@@ -404,8 +430,13 @@ class _NeedListSheetState extends ConsumerState<_NeedListSheet> {
     _notify(context, '${requisition.code} saved as a draft requisition.');
   });
 
-  String _fileName(NeedListDocument document) =>
-      'need-list-${document.documentNo.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '-')}.pdf';
+  String _fileName(NeedListDocument document) {
+    final prefix = _variant == RequisitionFormVariant.food
+        ? 'food-requisition'
+        : 'need-list';
+    final ref = document.documentNo.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '-');
+    return '$prefix-$ref.pdf';
+  }
 
   String _shorten(String value) =>
       value.length <= 8 ? value : value.substring(0, 8);
@@ -559,8 +590,9 @@ class _ItemRowState extends State<_ItemRow> {
   }
 }
 
-/// Search over the items that are not below their reorder level.
-class _AddItemSearch extends StatelessWidget {
+/// Search over the items that are not already on the list, with a category
+/// filter so a long catalogue is easy to narrow down.
+class _AddItemSearch extends StatefulWidget {
   const _AddItemSearch({
     required this.options,
     required this.selectedIds,
@@ -576,18 +608,43 @@ class _AddItemSearch extends StatelessWidget {
   final ValueChanged<NeedListCandidate> onPick;
 
   @override
+  State<_AddItemSearch> createState() => _AddItemSearchState();
+}
+
+class _AddItemSearchState extends State<_AddItemSearch> {
+  /// null = every category.
+  String? _category;
+
+  /// How many matches to show before asking the searcher to narrow down.
+  static const int _cap = 40;
+
+  List<String> get _categories {
+    final names = <String>{
+      for (final candidate in widget.options.others)
+        if (candidate.category.trim().isNotEmpty) candidate.category.trim(),
+    }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return names;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final needle = term.trim().toLowerCase();
+    final needle = widget.term.trim().toLowerCase();
+    final categories = _categories;
+    // Drop a category chip that no longer has any pickable item.
+    if (_category != null && !categories.contains(_category)) _category = null;
+
     final matches = <NeedListCandidate>[
-      for (final candidate in options.others)
-        if (!selectedIds.contains(candidate.itemId) &&
+      for (final candidate in widget.options.others)
+        if (!widget.selectedIds.contains(candidate.itemId) &&
+            (_category == null || candidate.category.trim() == _category) &&
             (needle.isEmpty ||
                 candidate.itemName.toLowerCase().contains(needle) ||
-                candidate.itemCode.toLowerCase().contains(needle)))
+                candidate.itemCode.toLowerCase().contains(needle) ||
+                candidate.category.toLowerCase().contains(needle)))
           candidate,
     ];
-    final shown = matches.take(12).toList();
+    final shown = matches.take(_cap).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -595,17 +652,44 @@ class _AddItemSearch extends StatelessWidget {
         Text('Add item', style: theme.textTheme.labelLarge),
         const SizedBox(height: 4),
         TextField(
-          onChanged: onSearch,
+          onChanged: widget.onSearch,
           decoration: const InputDecoration(
-            hintText: 'Search the other items',
+            hintText: 'Search by name, code or category',
             prefixIcon: Icon(Icons.search),
           ),
         ),
-        if (needle.isNotEmpty && shown.isEmpty)
+        if (categories.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ChoiceChip(
+                  label: const Text('All'),
+                  selected: _category == null,
+                  onSelected: (_) => setState(() => _category = null),
+                ),
+                for (final name in categories) ...[
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: Text(name),
+                    selected: _category == name,
+                    onSelected: (_) => setState(
+                      () => _category = _category == name ? null : name,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        if (shown.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              'No item matches “$term”.',
+              needle.isNotEmpty || _category != null
+                  ? 'No item matches this search.'
+                  : 'Every item is already on the list.',
               style: theme.textTheme.bodySmall,
             ),
           ),
@@ -615,11 +699,26 @@ class _AddItemSearch extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             title: Text(candidate.itemName),
             subtitle: Text(
-              '${candidate.itemCode} · on hand ${candidate.onHand}',
+              [
+                candidate.itemCode,
+                if (candidate.category.trim().isNotEmpty) candidate.category,
+                'on hand ${candidate.onHand}',
+              ].join(' · '),
               style: theme.textTheme.bodySmall,
             ),
             trailing: const Icon(Icons.add),
-            onTap: () => onPick(candidate),
+            onTap: () => widget.onPick(candidate),
+          ),
+        if (matches.length > shown.length)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '${matches.length - shown.length} more — keep typing or pick a '
+              'category to narrow down.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
           ),
       ],
     );

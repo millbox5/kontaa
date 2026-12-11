@@ -269,6 +269,7 @@ _TABLES: tuple[str, ...] = (
         app_version    VARCHAR(32)  NOT NULL DEFAULT '',
         started_at     VARCHAR(64)  NOT NULL DEFAULT '',
         last_seen_at   VARCHAR(64)  NOT NULL DEFAULT '',
+        presence_at    VARCHAR(64)  NOT NULL DEFAULT '',
         revoked_at     VARCHAR(64)  NOT NULL DEFAULT '',
         revoked_reason VARCHAR(255) NOT NULL DEFAULT '',
         created_at     DATETIME(6)  NOT NULL,
@@ -347,6 +348,7 @@ def ensure(conn: Any) -> None:
             _add_column(cur, "users", name, definition)
         for name, definition in _SCHOOL_COLUMNS:
             _add_column(cur, "schools", name, definition)
+        _add_column(cur, "user_sessions", "presence_at", "VARCHAR(64) NOT NULL DEFAULT ''")
         # Pull indexes on users/schools (synced entities too).
         _add_index(cur, "users", "idx_users_pull", "(school_code, updated)")
         _add_index(cur, "schools", "idx_schools_pull", "(updated)")

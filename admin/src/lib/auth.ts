@@ -29,6 +29,10 @@ export interface AdminContext {
   email: string;
 }
 
+export interface AdminIdentity {
+  email: string;
+}
+
 function readCookie(request: Request, name: string): string | undefined {
   const header = request.headers.get("cookie");
   if (!header) return undefined;
@@ -49,7 +53,10 @@ function readCookie(request: Request, name: string): string | undefined {
  * match a value derived from that same cookie. A cross-site form can carry the
  * cookie but cannot read it, so it cannot produce the header.
  */
-export function requireAdmin(request: Request, mutating = false): AdminContext {
+function requireAdminSession(
+  request: Request,
+  mutating: boolean,
+): NonNullable<ReturnType<typeof openSession>> {
   const sealed = readCookie(request, SESSION_COOKIE);
   const session = openSession(sealed);
   if (!session) {
@@ -58,6 +65,16 @@ export function requireAdmin(request: Request, mutating = false): AdminContext {
   if (mutating && !csrfMatches(sealed, request.headers.get(CSRF_HEADER) ?? undefined)) {
     throw new Forbidden(403, "This request did not come from the panel.");
   }
+  return session;
+}
+
+export function requireAdminIdentity(request: Request, mutating = false): AdminIdentity {
+  const session = requireAdminSession(request, mutating);
+  return { email: session.email };
+}
+
+export function requireAdmin(request: Request, mutating = false): AdminContext {
+  const session = requireAdminSession(request, mutating);
   return { pb: clientForToken(session.token), email: session.email };
 }
 

@@ -14,6 +14,14 @@ import 'requisition_form.dart';
 /// Loads a bundled asset (the coat of arms); replaced in tests.
 typedef FormAssetLoader = Future<Uint8List?> Function(String asset);
 
+/// Which paper form to reproduce.
+///
+/// [consumables] is the main-store "Consumables requisition form"; [food] is
+/// the kitchen "FOOD REQUISITION FORM" (S/N · Food item · Unit · Specification
+/// · Qty requested · Qty received · Signature, with the feeding-team approval
+/// block). Both share the Republic of Rwanda letterhead and the school logo.
+enum RequisitionFormVariant { consumables, food }
+
 /// Prints a requisition the way the school's paper form looks: the Republic
 /// of Rwanda letterhead with the coat of arms on the left and the school logo
 /// on the right, the ruled table, and the signature boxes with each person's
@@ -47,7 +55,10 @@ class RequisitionFormPdf {
 
   static final PdfColor _ink = PdfColors.black;
 
-  Future<Uint8List> build(RequisitionForm form) async {
+  Future<Uint8List> build(
+    RequisitionForm form, {
+    RequisitionFormVariant variant = RequisitionFormVariant.consumables,
+  }) async {
     final coat = await _image(() => _loadAsset(coatOfArmsAsset));
     final logo = await _image(() => _file(form.school.logoPath));
     // Carlito has Calibri's letter widths, so text sits on the page as on the
@@ -58,8 +69,11 @@ class RequisitionFormPdf {
     _letterheadFont = await _font(letterheadFontAsset) ?? pw.Font.timesBold();
     final theme = pw.ThemeData.withFont(base: regular, bold: bold);
 
+    final isFood = variant == RequisitionFormVariant.food;
     final pdf = pw.Document(
-      title: 'Consumables requisition ${form.voucherNo}',
+      title: isFood
+          ? 'Food requisition ${form.voucherNo}'
+          : 'Consumables requisition ${form.voucherNo}',
       author: form.school.name,
       creator: 'Kontaa ${AppConstants.appVersion}',
       theme: theme,
@@ -71,15 +85,25 @@ class RequisitionFormPdf {
           pageFormat: PdfPageFormat.a4,
           margin: pw.EdgeInsets.fromLTRB(42, 34, 42, 34),
         ),
-        build: (context) => [
-          _letterhead(form, coat, logo),
-          pw.SizedBox(height: 16),
-          _heading(form),
-          pw.SizedBox(height: 4),
-          _table(form),
-          pw.SizedBox(height: 14),
-          _signatures(form),
-        ],
+        build: (context) => isFood
+            ? [
+                _letterhead(form, coat, logo),
+                pw.SizedBox(height: 14),
+                _foodHeading(form),
+                pw.SizedBox(height: 6),
+                _foodTable(form),
+                pw.SizedBox(height: 14),
+                _foodFooter(form),
+              ]
+            : [
+                _letterhead(form, coat, logo),
+                pw.SizedBox(height: 16),
+                _heading(form),
+                pw.SizedBox(height: 4),
+                _table(form),
+                pw.SizedBox(height: 14),
+                _signatures(form),
+              ],
       ),
     );
     return pdf.save();
@@ -394,6 +418,162 @@ class RequisitionFormPdf {
             DateFormat('dd/MM/yyyy').format(signer.signedAt!.toLocal()),
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
           ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Food requisition form (kitchen)
+  // ---------------------------------------------------------------------------
+
+  /// Rows ruled on the kitchen's paper form; a longer request adds rows.
+  static const int foodPaperRows = 25;
+
+  pw.Widget _foodHeading(RequisitionForm form) {
+    const body = pw.TextStyle(fontSize: 10.5);
+    final value = pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold);
+    final department = form.trade.trim().isEmpty
+        ? 'KITCHEN'
+        : form.trade.trim().toUpperCase();
+
+    pw.Widget filled(String label, String text, {double width = 180}) => pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.end,
+      children: [
+        pw.Text(label, style: body),
+        pw.SizedBox(width: 4),
+        pw.Container(
+          width: width,
+          padding: const pw.EdgeInsets.only(left: 4, bottom: 1),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(
+              bottom: pw.BorderSide(width: 0.6, style: pw.BorderStyle.dotted),
+            ),
+          ),
+          child: pw.Text(text, style: value),
+        ),
+      ],
+    );
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Center(
+          child: pw.Text(
+            'FOOD REQUISITION FORM',
+            style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+          ),
+        ),
+        pw.SizedBox(height: 10),
+        filled('Requested by:', form.requester.name, width: 230),
+        pw.SizedBox(height: 5),
+        pw.Row(children: [pw.Text('Department : $department', style: value)]),
+        pw.SizedBox(height: 5),
+        pw.Row(
+          children: [
+            filled(
+              'Date:',
+              DateFormat('dd/MM/yyyy').format(form.date),
+              width: 120,
+            ),
+            pw.SizedBox(width: 30),
+            filled('Signature:', '', width: 140),
+          ],
+        ),
+      ],
+    );
+  }
+
+  pw.Widget _foodTable(RequisitionForm form) {
+    final border = pw.TableBorder.all(color: _ink, width: 0.8);
+    const head = pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold);
+    const cell = pw.TextStyle(fontSize: 10);
+    final rows = form.lines.length < foodPaperRows
+        ? foodPaperRows
+        : form.lines.length;
+
+    pw.Widget box(
+      String text, {
+      pw.TextStyle style = cell,
+      pw.Alignment alignment = pw.Alignment.centerLeft,
+    }) => pw.Container(
+      constraints: const pw.BoxConstraints(minHeight: 17),
+      alignment: alignment,
+      padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
+      child: pw.Text(text, style: style),
+    );
+
+    return pw.Table(
+      border: border,
+      columnWidths: const {
+        0: pw.FixedColumnWidth(28), // S/N
+        1: pw.FlexColumnWidth(2.6), // Food item
+        2: pw.FlexColumnWidth(1.0), // Unit
+        3: pw.FlexColumnWidth(1.7), // Specification
+        4: pw.FlexColumnWidth(1.2), // Qty requested
+        5: pw.FlexColumnWidth(1.2), // Qty received
+        6: pw.FlexColumnWidth(1.3), // Signature
+      },
+      children: [
+        pw.TableRow(
+          repeat: true,
+          children: [
+            box('S/N', style: head, alignment: pw.Alignment.center),
+            box('FOOD ITEM', style: head),
+            box('Unit', style: head, alignment: pw.Alignment.center),
+            box('Specification', style: head),
+            box('QTY Requested', style: head, alignment: pw.Alignment.center),
+            box('QTY Received', style: head, alignment: pw.Alignment.center),
+            box('Signature', style: head, alignment: pw.Alignment.center),
+          ],
+        ),
+        for (var i = 0; i < rows; i++)
+          if (i < form.lines.length)
+            pw.TableRow(
+              children: [
+                box('${i + 1}', alignment: pw.Alignment.center),
+                box(form.lines[i].item),
+                box(form.lines[i].unit, alignment: pw.Alignment.center),
+                box(
+                  form.lines[i].specification,
+                  style: const pw.TextStyle(fontSize: 9),
+                ),
+                box(form.lines[i].quantity, alignment: pw.Alignment.center),
+                box(
+                  form.lines[i].quantityReceived ?? '',
+                  alignment: pw.Alignment.center,
+                ),
+                box(''),
+              ],
+            )
+          else
+            pw.TableRow(children: [for (var c = 0; c < 7; c++) box('')]),
+      ],
+    );
+  }
+
+  pw.Widget _foodFooter(RequisitionForm form) {
+    const label = pw.TextStyle(fontSize: 10.5);
+    final headTeacher = form.school.headTeacherName.trim();
+
+    pw.Widget line(String text) => pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 7),
+      child: pw.Text(text, style: label),
+    );
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        line('Approved by school Feeding Team :'),
+        line('Storekeeper:'),
+        line(
+          'Verified by Deputies School Manager in charges of Discipline (DOD):',
+        ),
+        pw.Text(
+          'Approved by Head teacher: '
+          '${headTeacher.isEmpty ? '' : headTeacher.toUpperCase()}'
+          '        Date: ....../....../..........',
+          style: label,
+        ),
       ],
     );
   }

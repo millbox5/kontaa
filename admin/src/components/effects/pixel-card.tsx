@@ -30,6 +30,8 @@ export interface PixelCardProps {
   radius?: number;
   clickPulse?: boolean;
   intro?: boolean;
+  /** Keep the reveal lit by default instead of only while hovered. */
+  persistent?: boolean;
   theme?: "dark" | "light";
 }
 
@@ -59,6 +61,7 @@ interface EngineOptions {
   trigger: "hover" | "click";
   clickPulse: boolean;
   intro: boolean;
+  persistent: boolean;
   theme: "dark" | "light";
 }
 
@@ -142,10 +145,10 @@ class PixelEngine {
     this.last = performance.now();
     this.frame = requestAnimationFrame(this.tick);
 
-    if (options.intro) {
+    if (options.intro || options.persistent) {
       this.revealed = true;
       this.introTimer = setTimeout(() => {
-        if (!this.pointer.active) this.revealed = false;
+        if (!options.persistent && !this.pointer.active) this.revealed = false;
       }, options.revealDuration + 350);
     }
   }
@@ -238,7 +241,7 @@ class PixelEngine {
     const dt = Math.min(34, Math.max(1, now - this.last));
     this.last = now;
 
-    const target = this.revealed ? 1 : 0;
+    const target = this.options.persistent ? 1 : this.revealed ? 1 : 0;
     const duration = this.revealed
       ? this.options.revealDuration
       : this.options.revealDuration * this.options.fade;
@@ -352,6 +355,7 @@ export function PixelCard({
   radius = 24,
   clickPulse = true,
   intro = true,
+  persistent = false,
   theme = "dark",
 }: PixelCardProps) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -379,6 +383,7 @@ export function PixelCard({
       trigger,
       clickPulse,
       intro,
+      persistent,
       theme,
     });
     return () => engine.destroy();
@@ -398,6 +403,7 @@ export function PixelCard({
     trigger,
     clickPulse,
     intro,
+    persistent,
     theme,
   ]);
 

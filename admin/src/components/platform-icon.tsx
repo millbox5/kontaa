@@ -24,15 +24,6 @@ const LABELS: Record<DevicePlatform, string> = {
   unknown: "Unknown platform",
 };
 
-const COLOURS: Record<DevicePlatform, string> = {
-  windows: "#3b9cf5",
-  android: "#3ddc84",
-  linux: "#f5c542",
-  macos: "currentColor",
-  ios: "currentColor",
-  unknown: "currentColor",
-};
-
 /**
  * The platform a device runs: what the app reported when it synced, or, for
  * devices that synced before apps reported it, a guess from the computer's
@@ -67,7 +58,7 @@ export function PlatformIcon({
   /** A tighter tile, for chips inside a list row. */
   small?: boolean;
 }) {
-  const colour = COLOURS[platform];
+  const colour = "currentColor";
   return (
     <span
       title={LABELS[platform]}

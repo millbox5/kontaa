@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # Admin endpoints require this header (X-Admin-Token). Empty disables the
     # admin API entirely rather than leaving it open.
     licence_admin_token: str = ""
+    admin_owner_email: str = "tuyishimireemmanuel24@gmail.com"
+    admin_panel_url: str = "https://panel.kontaa.kaascan.com"
 
     # A heartbeat token is deliberately short-lived: the app can run offline
     # for the grace window, then must check in again.
@@ -90,10 +92,28 @@ class Settings(BaseSettings):
     # default is the Play publish workflow on the main branch.
     github_play_workflow: str = "play.yml"
     github_play_ref: str = "main"
+    # Google OAuth web client used to connect a Play Console account from the
+    # panel. The redirect URI must match the Google Cloud OAuth client.
+    google_play_oauth_client_id: str = ""
+    google_play_oauth_client_secret: str = ""
+    google_play_oauth_redirect_uri: str = ""
+    google_play_oauth_return_url: str = ""
+    google_play_oauth_state_secret: str = ""
+    # Google Drive OAuth and authenticated encrypted system backups.
+    google_drive_oauth_client_id: str = ""
+    google_drive_oauth_client_secret: str = ""
+    google_drive_oauth_redirect_uri: str = ""
+    google_drive_oauth_return_url: str = ""
+    google_drive_oauth_state_secret: str = ""
+    google_drive_backup_encryption_key: str = ""
+    # Persistent backend data and release volumes included in Drive backups.
+    backup_data_dir: str = "data"
+
+
 
     # ------------------------------------------------------- cloud sign-in
     # Signs OTP hashes and session tokens. Give every deployment its own value.
-    auth_secret: str = "replace-with-strong-secret"
+    auth_secret: str = ""
     otp_ttl_seconds: int = 300
     otp_max_attempts: int = 5
     # Minimum gap between two codes sent to the same address, so the endpoint
@@ -140,6 +160,24 @@ class Settings(BaseSettings):
     intouch_callback_password: str = ""
     # A payment with no answer after this long is shown as expired.
     payment_pending_ttl_seconds: int = 15 * 60
+
+    # ------------------------------------------------------------ app content
+    # The dashboard illustration and the announcements pushed to the app from
+    # the admin panel. Relative paths are resolved against the backend
+    # directory; point it at a volume.
+    content_dir: str = "data/content"
+    # Largest illustration the panel may upload.
+    content_image_max_bytes: int = 8 * 1024 * 1024
+
+    # ------------------------------------------------------------ IT rollout
+    # Where the rollout CLI's links, runs, events and uploaded database
+    # snapshots live (a small SQLite file plus a snapshots folder). Relative
+    # paths are resolved against the backend directory; point it at a volume.
+    fleet_dir: str = "data/fleet"
+    # Largest gzip-compressed database a machine may upload in one request.
+    fleet_snapshot_max_bytes: int = 256 * 1024 * 1024
+    # Snapshots older than this many days are deleted when a new run starts.
+    fleet_snapshot_keep_days: int = 30
 
     model_config = {
         "env_file": ".env",

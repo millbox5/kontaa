@@ -20,6 +20,14 @@ routerAdd("POST", "/api/v1/session/end", (e) => {
   return e.json(200, { ok: true });
 });
 
+routerAdd("POST", "/api/v1/session/presence", (e) => {
+  const sync = require(`${__hooks}/sync.js`);
+  const s = require(`${__hooks}/sessions.js`);
+  const auth = sync.requireActiveUser(e);
+  if (!auth) return e.json(401, { message: "Sign in with a school account first." });
+  return e.json(200, s.touchPresence($app, auth, e));
+});
+
 routerAdd("GET", "/api/v1/sessions", (e) => {
   const sync = require(`${__hooks}/sync.js`);
   const s = require(`${__hooks}/sessions.js`);

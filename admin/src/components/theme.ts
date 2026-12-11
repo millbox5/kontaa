@@ -1,21 +1,25 @@
 /**
  * Theme mode and token overrides, kept per browser.
  *
- * Mode is one of light / dim / dark / system ("dim" is the default and needs
- * no attribute). Overrides are the values saved on the Design tokens page,
+ * Mode is one of light / dim / dark / system ("dark" is the default and needs
+ * no attribute). Overrides are the values saved on the Theme settings page,
  * written as inline custom properties on <html> so they win over the
  * stylesheet. Both are applied by THEME_BOOT_SCRIPT before the first paint.
  */
 
 export type ThemeMode = "app" | "light" | "dim" | "dark" | "system";
+export type DoodleTarget = "none" | "background" | "sidebar" | "both";
+export type BackgroundTheme = "grid" | "topography" | "aurora" | "none";
 
 export const MODE_KEY = "kontaa-admin-theme";
 export const TOKENS_KEY = "kontaa-admin-tokens";
+export const DOODLE_KEY = "kontaa-admin-doodle";
+export const BG_KEY = "kontaa-admin-bg";
 
-// "app" (the Soma App look) is the default and carries a data-theme attribute;
-// "dim" is the only attribute-less mode (the base :root). Everything, dim
-// included, is stored so the default never overrides an explicit choice.
-export const THEME_BOOT_SCRIPT = `try{var m=localStorage.getItem("${MODE_KEY}")||"app";var r=m==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dim"):m;if(r!=="dim")document.documentElement.dataset.theme=r;var t=JSON.parse(localStorage.getItem("${TOKENS_KEY}")||"{}");for(var k in t){if(/^--th-[a-z0-9-]+$/.test(k))document.documentElement.style.setProperty(k,String(t[k]))}}catch(e){}`;
+// "dark" is the default and is the only mode stored as no key; "dim" is the
+// attribute-less base :root. Everything else is stored so an explicit choice
+// always wins over the default.
+export const THEME_BOOT_SCRIPT = `try{var m=localStorage.getItem("${MODE_KEY}")||"dark";var r=m==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dim"):m;if(r!=="dim")document.documentElement.dataset.theme=r;var d=localStorage.getItem("${DOODLE_KEY}")||"none";if(d!=="none")document.documentElement.dataset.doodle=d;var t=JSON.parse(localStorage.getItem("${TOKENS_KEY}")||"{}");for(var k in t){if(/^--th-[a-z0-9-]+$/.test(k))document.documentElement.style.setProperty(k,String(t[k]))}}catch(e){}`;
 
 export function readMode(): ThemeMode {
   try {
@@ -31,7 +35,7 @@ export function readMode(): ThemeMode {
   } catch {
     // Storage blocked: the default stands.
   }
-  return "app";
+  return "dark";
 }
 
 export function resolveMode(mode: ThemeMode): "app" | "light" | "dim" | "dark" {
@@ -44,8 +48,30 @@ export function applyMode(mode: ThemeMode) {
   if (resolved === "dim") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = resolved;
   try {
-    if (mode === "app") localStorage.removeItem(MODE_KEY);
+    if (mode === "dark") localStorage.removeItem(MODE_KEY);
     else localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Private windows: the choice lasts for this page only.
+  }
+  window.dispatchEvent(new Event("kontaa-theme"));
+}
+
+export function readDoodle(): DoodleTarget {
+  try {
+    const value = localStorage.getItem(DOODLE_KEY);
+    if (value === "background" || value === "sidebar" || value === "both") return value;
+  } catch {
+    // Storage blocked: doodles stay off.
+  }
+  return "none";
+}
+
+export function applyDoodle(target: DoodleTarget) {
+  if (target === "none") delete document.documentElement.dataset.doodle;
+  else document.documentElement.dataset.doodle = target;
+  try {
+    if (target === "none") localStorage.removeItem(DOODLE_KEY);
+    else localStorage.setItem(DOODLE_KEY, target);
   } catch {
     // Private windows: the choice lasts for this page only.
   }
@@ -78,6 +104,22 @@ export function saveOverrides(values: Record<string, string>) {
 export function setToken(name: string, value: string | null) {
   if (value === null || value === "") document.documentElement.style.removeProperty(name);
   else document.documentElement.style.setProperty(name, value);
+}
+
+export function readBackground(): BackgroundTheme {
+  try {
+    const v = localStorage.getItem(BG_KEY);
+    if (v === "grid" || v === "topography" || v === "aurora" || v === "none") return v;
+  } catch {}
+  return "grid";
+}
+
+export function saveBackground(theme: BackgroundTheme) {
+  try {
+    if (theme === "grid") localStorage.removeItem(BG_KEY);
+    else localStorage.setItem(BG_KEY, theme);
+  } catch {}
+  window.dispatchEvent(new Event("kontaa-bg"));
 }
 
 /** The value the stylesheet gives a token for the current mode, ignoring overrides. */

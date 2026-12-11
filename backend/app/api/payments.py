@@ -280,9 +280,10 @@ def admin_payment_config(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
     """What live payments still need. Lists setting names, never their values."""
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     missing = payment_config.missing(request)
     base = payment_config.public_base(request)
     return {
@@ -303,9 +304,10 @@ def admin_reconcile(
     days: int = 90,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
     """Checks every unsettled payment of the last [days] with InTouchPay now."""
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     return _payments().reconcile_all(days=max(1, min(int(days), 365)))
 
 
@@ -314,8 +316,9 @@ def admin_payments(
     limit: int = 200,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     return {"payments": _payments().list_payments(limit=limit)}
 
 
@@ -325,8 +328,9 @@ def admin_mark_paid(
     body: MarkPaidBody,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _payments().admin_mark_paid(payment_id, reference=body.reference, actor=actor)
     except PaymentError as exc:
@@ -337,8 +341,9 @@ def admin_mark_paid(
 def admin_coupons(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     return {"coupons": _payments().list_coupons()}
 
 
@@ -347,8 +352,9 @@ def admin_create_coupon(
     body: CouponBody,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         return _payments().create_coupon(
             code=body.code,
@@ -369,8 +375,9 @@ def admin_toggle_coupon(
     action: str,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     if action not in ("activate", "deactivate"):
         raise HTTPException(status_code=404, detail="Not found")
     try:
@@ -386,8 +393,9 @@ def admin_toggle_coupon(
 def admin_plans(
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _admin(x_admin_token, x_admin_actor)
+    _admin(x_admin_token, x_admin_actor, authorization)
     return {"plans": [p.to_json() for p in _payments().plans.list()]}
 
 
@@ -396,8 +404,9 @@ def admin_save_plan(
     body: PlanBody,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
     x_admin_actor: str | None = Header(default=None, alias="X-Admin-Actor"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    actor = _admin(x_admin_token, x_admin_actor)
+    actor = _admin(x_admin_token, x_admin_actor, authorization)
     try:
         plan = _payments().plans.save(body.model_dump())
     except PlanError as exc:

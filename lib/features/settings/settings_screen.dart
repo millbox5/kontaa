@@ -8,11 +8,14 @@ import 'package:lucide_flutter/lucide_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:kontaa/core/config/constants.dart';
+import 'package:kontaa/core/errors/exceptions.dart';
 import 'package:kontaa/core/logging/app_logger.dart';
 import 'package:kontaa/core/images/image_tools.dart';
 import 'package:kontaa/core/theme/app_colors.dart';
 import 'package:kontaa/domain/rwanda.dart';
 import 'package:kontaa/features/settings/signature_section.dart';
+import 'package:kontaa/features/backup/data_backup_screen.dart';
+import 'package:kontaa/features/update/android_install_screen.dart';
 import 'package:kontaa/services/profile/profile_uploads.dart';
 import 'package:kontaa/features/update/update_controller.dart';
 import 'package:kontaa/domain/models/school.dart';
@@ -22,6 +25,7 @@ import 'package:kontaa/features/common/loaders.dart';
 import 'package:kontaa/features/common/ui.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
 import 'package:kontaa/features/shell/destinations.dart';
+import 'package:kontaa/features/content/feedback_prompt.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:kontaa/features/sync/data_changes.dart';
 
@@ -128,6 +132,12 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => _openManual(context),
                 ),
                 EntryRow(
+                  title: 'Send feedback',
+                  subtitle: 'Share a suggestion or tell us about a problem.',
+                  trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                  onTap: () => _sendFeedback(context),
+                ),
+                EntryRow(
                   title: 'Log files',
                   subtitle:
                       AppLogger.logDirectory?.path ??
@@ -139,6 +149,67 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (session.can('settings.edit'))
+            SectionCard(
+              title: 'School data backup',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Create an encrypted backup of school records or restore '
+                    'one on this phone or computer. Device credentials and '
+                    'licences are never included.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const DataBackupScreen(),
+                        ),
+                      ),
+                      icon: const Icon(LucideIcons.shieldCheck),
+                      label: const Text('Back up or restore school data'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if ((Platform.isWindows || Platform.isLinux) &&
+              session.can('settings.edit'))
+            SectionCard(
+              title: 'Install on an Android phone',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Connect a phone by USB, follow the illustrated setup, '
+                    'and install the latest Kontaa release without uninstalling '
+                    'or clearing its local data.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AndroidInstallScreen(),
+                        ),
+                      ),
+                      icon: const Icon(LucideIcons.smartphone),
+                      label: const Text('Open phone install guide'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           SectionCard(
             title: 'Licence',
             child: EntryRow(
@@ -201,6 +272,16 @@ class SettingsScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _sendFeedback(BuildContext context) async {
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _DirectFeedbackDialog(),
+    );
+    if (sent == true && context.mounted) {
+      _showSnack(context, 'Thank you for your feedback.');
+    }
   }
 
   Future<void> _checkForUpdates(BuildContext context, WidgetRef ref) async {
@@ -474,6 +555,98 @@ class SettingsScreen extends ConsumerWidget {
     final extension = path.substring(dot + 1).toLowerCase();
     return const {'png', 'jpg', 'jpeg'}.contains(extension) ? extension : null;
   }
+}
+
+class _DirectFeedbackDialog extends ConsumerStatefulWidget {
+  const _DirectFeedbackDialog();
+
+  @override
+  ConsumerState<_DirectFeedbackDialog> createState() =>
+      _DirectFeedbackDialogState();
+}
+
+class _DirectFeedbackDialogState extends ConsumerState<_DirectFeedbackDialog> {
+  final _message = TextEditingController();
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _message.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(feedbackProvider.notifier)
+          .sendDirectMessage(_message.text);
+      if (mounted) Navigator.of(context).pop(true);
+    } on Object catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = error is AppException
+              ? error.message
+              : 'Feedback could not be sent: $error',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Send feedback'),
+    content: SizedBox(
+      width: 440,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Your message goes directly to the Kontaa team.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _message,
+            autofocus: true,
+            minLines: 4,
+            maxLines: 8,
+            maxLength: 4000,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              hintText: 'What would you like us to know?',
+              border: OutlineInputBorder(),
+              alignLabelWithHint: true,
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: const TextStyle(color: AppColors.danger)),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _sending ? null : () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton.icon(
+        onPressed: _sending || _message.text.trim().isEmpty ? null : _submit,
+        icon: _sending
+            ? const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(LucideIcons.send, size: 16),
+        label: Text(_sending ? 'Sending…' : 'Send'),
+      ),
+    ],
+  );
 }
 
 /// "Update automatically" on/off, stored with the updater itself.

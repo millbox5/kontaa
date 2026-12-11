@@ -1,10 +1,13 @@
 # Kontaa admin panel
 
-The operations side of Kontaa: issue and revoke licence keys, disable or delete
-school accounts, see which devices are syncing, and back the whole instance or a
-single school up. It talks to the same PocketBase the Flutter desktop and Android
-apps sync against, and it is the only place an operator can hold a licence signing
-key without holding the repository.
+The Kontaa control panel is moving its operator identity and data to the Python
+backend and MySQL. Admin sign-in now uses a MySQL-backed owner/team account,
+email verification codes, and per-operator permissions. The Overview and Team
+Access, Accounts, Licences, App Content/Feedback, Releases, IT/Android Rollout,
+Play Store, Payments, Plans, Backups, SMTP Settings, School Profiles, Devices,
+and Virtual Office screens use this path.
+Remaining PocketBase-dependent screens are disabled until their data paths are
+migrated.
 
 Next.js 16 App Router, styled with the app's own theme — `lib/core/theme/app_colors.dart`
 is the source of truth and `src/app/globals.css` mirrors it, including the Gilroy
@@ -13,9 +16,9 @@ faces in `public/fonts`.
 ## Prerequisites
 
 - Node 24 (the CI job and the Dockerfile both use 24).
-- A PocketBase **superuser** account. The panel signs in as that one account; its
-  email is configured server-side, so there is no user list to enumerate and nothing
-  to phish.
+- A running Python backend with MySQL and SMTP configured. The backend creates
+  the initial owner account without a password; the owner sets one after
+  verifying access to the configured email address.
 - The Ed25519 licence key pair, to issue keys. The private half is
   `tools/rssms-license/keys/private.pem` (gitignored) and its public half is what
   every installed app bundles as `assets/keys/public.pem`.
@@ -24,7 +27,7 @@ faces in `public/fonts`.
 
 ```bash
 cd admin
-cp .env.example .env.local    # fill in PB_ADMIN_EMAIL and ADMIN_SESSION_SECRET
+cp .env.example .env.local    # set LICENCE_SERVER_URL and ADMIN_SESSION_SECRET
 npm install
 npm run dev
 ```
@@ -52,15 +55,17 @@ documents the same list.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `PB_URL` | no | PocketBase to talk to. Defaults to the production host. |
-| `PB_ADMIN_EMAIL` | yes | The superuser the panel signs in as. |
+| `LICENCE_SERVER_URL` | yes | Python backend URL; Admin auth and migrated data are served here. |
 | `ADMIN_SESSION_SECRET` | yes | 32+ bytes, hex or base64. Seals the session cookie; rotating it signs every operator out. |
 | `KONTAA_LICENCE_KEY_PEM` | to issue | Private key inline. Preferred in production — nothing on disk to leak into an image. |
 | `KONTAA_LICENCE_KEY_PATH` | to issue | Private key on disk. Dev default `../tools/rssms-license/keys/private.pem`. |
 | `KONTAA_LICENCE_PUBLIC_KEY_PEM` / `KONTAA_LICENCE_PUBLIC_KEY_PATH` | to verify | The public half the app ships, used to answer "will this key activate?". |
-| `LICENCE_SERVER_URL` | no | FastAPI licensing service. When set, issuing creates server-managed six-digit codes instead of a local key, releases are managed on it, and the Play Store page can publish. |
-| `LICENCE_ADMIN_TOKEN` | with server | Shared secret sent as `X-Admin-Token` to the licensing service. |
 | `ADMIN_INSECURE_COOKIES` | no | `1` drops the cookie `Secure` flag. Only for a plain-HTTP deployment on a trusted segment; see Deploying. |
+
+On the Python backend, set `ADMIN_OWNER_EMAIL` to
+`tuyishimireemmanuel24@gmail.com` and `ADMIN_PANEL_URL` to the panel origin.
+Set a working SMTP relay: owner setup, sign-in 2FA, and team invitations fail
+closed when verification mail cannot be delivered in production.
 
 The standalone server (`node server.js`) does **not** read `.env` files — that is a
 `next dev` / `next start` convenience. In containers and systemd units, pass real
@@ -68,94 +73,76 @@ environment variables.
 
 ## What the panel does
 
-**Licences** (`/licences`) — issue a licence for a school (plan, seats, term,
-issued-to, notes, optional machine binding). With `LICENCE_SERVER_URL` set this
-creates single-use six-digit codes on the FastAPI licensing service and lists the
-server's licences, seats, codes and devices; without it the panel mints a local
-offline key. Operators can revoke a licence, revoke one device to free a seat,
-suspend/resume, extend, and reissue or revoke codes. Every server action is
+> Migration note: Admin login and migrated operational data use the
+> Python/MySQL backend. Destructive data tools remain unavailable.
+
+**Licences** (`/licences`) — manage server-issued licences, seats, activation
+codes, and devices through the Python backend. Operators can issue, revoke,
+suspend/resume, extend licences, and reissue or revoke codes. Actions are
 recorded in the licensing audit trail.
 
-**Schools** (`/schools`) — the tenant rows and their details, including the logo path
-the branded need-list PDF uses. Each row also carries the panel's Remove/Restore and
-Delete-permanently actions (see Records).
+**School profiles** (`/schools`) — read-only profiles synchronized to the
+Python/MySQL backend. Use Accounts to manage school and user access and Licences
+to manage seats. Operators with backup/export permission can download a
+per-school JSON export from this page; it is generated from MySQL and excludes
+authentication secrets and user signatures.
 
-**Records** (`/records`) — any row of the 17 synced collections plus `user_sessions`,
-one collection at a time, filterable by school and searchable by code/name/username.
-Deleting here is offered in two modes, and neither is PocketBase's raw delete:
+**Records** (`/records`) — read-only, paginated view of synced MySQL records,
+filterable by collection, school, search term, and removal status. Changes are
+made in the app; the Admin panel does not mutate synced records.
 
-- *Remove* stamps `deleted_at` — a tombstone. The row stays, no relation is
-  cleared, nothing cascades, the school's apps are told at their next pull
-  exactly as if the delete had come from inside the app, and Restore is one
-  click. Users also get the `status`/`is_active` flags the sync hooks honour.
-- *Delete permanently* is the only hard delete. It demands the record's label
-  typed in plus a written reason, and before deleting the panel runs a
-  dependency scan PocketBase does not: every relation field of every collection
-  is queried for live (untombstoned) rows pointing at this record. If anything
-  is found, the delete is refused and the answer names the collection, the field
-  and sample ids — the operator learns what to remove first instead of meeting
-  the fixed "record is part of a required relation reference" sentence. A
-  pointer that cannot be read counts as a blocker, never as a pass.
+**Accounts & access** (`/accounts`) — view schools and app accounts from the
+Python backend, search/filter accounts, pause a school, or deactivate an
+individual account. Access changes are server-enforced; they do not delete
+records, and access can be restored.
 
-Collections without a `deleted_at` field offer only the permanent mode. The
-migration `pb_migrations/1761780000_record_tombstones.js` adds `deleted_at` to
-every synced collection (importable by dropping it in and restarting
-PocketBase), so Remove works everywhere; `user_sessions` is left alone because
-its equivalent is `revoked_at`.
+**Devices** (`/devices`) — backend-registered installations, including install
+and machine ids, school, app version, last seen, and last pull.
 
-**Accounts** (`/accounts`) — every app user, filterable by school. Disable sets
-`status: suspended` and `is_active: false`, which is exactly what
-`pb_hooks/sync.js:69-80` honours, so that account's next sync call is refused. Re-enable
-restores `status: active`. Remove and Delete permanently are the Records actions on
-this screen too — the last `active` admin of a school cannot be disabled, removed or
-purged, and `_superusers` is never touched from either screen.
+**Issues** (`/issues`) — computer sign-in refusals recorded by the backend,
+filterable by open, resolved, or dismissed status. Operators can resolve,
+dismiss, or reopen a report.
 
-**Devices** (`/devices`) — `sync_devices`: install id, machine id, label, app version,
-last seen, last pull, and the same Remove/Delete actions for retiring stale rows.
+**Virtual office** (`/office`) — recent user sessions and registered devices
+from MySQL, with current presence calculated from session check-ins. Live
+feedback questions and answer counts appear alongside the session view, with a
+per-school character desk view and a link to push another question.
 
 **Play Store** (`/play`) — edit the Android store listing (title, short and full
 description, release notes, track and release status) and publish it. The panel
-holds neither the Play service account, the upload keystore nor a GitHub token:
+holds neither the Google OAuth client secret, Play refresh token, upload keystore
+nor a GitHub token:
 it asks the licensing server to dispatch `.github/workflows/play.yml` with the
 `GITHUB_RELEASES_REPO` and `GITHUB_TOKEN` that server already has (the token
 needs **Actions: write**). That workflow builds the signed AAB, renders the app's
 screens as 1080×1920 phone screenshots, writes the listing into
-`fastlane/metadata/android/en-US/` and uploads everything with `fastlane
-supply`. The page also lists recent runs. Pushing a `v*` tag runs the same
+`fastlane/metadata/android/en-US/` and uploads through the Play Developer API
+(or Fastlane for an existing service-account setup). The page also lists recent
+runs. Pushing a `v*` tag runs the same
 workflow with the checked-in listing and the internal/draft defaults.
 
-The same page saves the **Play credentials** the workflow reads: paste the
-service-account JSON (or pick the file), upload the `.jks`, type the passwords
-and alias, and the licensing server encrypts each value with the repository's
-public key and writes it as GitHub Actions secrets (`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`,
-`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD`) — no GitHub visit, no `.env` edit; the token then also
-needs **Secrets: write**. Secrets are write-only by design: after saving, the
-card shows only names and "set <when>", values can never be read back, and the
-audit row records which fields were written, never what. Keep your own copy of
-the key file and keystore — once saved here, the panel is not a backup.
+The **Connect Google Play** button opens Google's consent page; sign in with a
+Google account that has release access to this app in Play Console. The
+licensing server stores the returned OAuth refresh token, encrypted as the
+`GOOGLE_PLAY_OAUTH_JSON` GitHub Actions secret. Configure the OAuth web client,
+callback and return URLs on the licensing server as documented in
+`backend/deploy.env.example`; the OAuth callback URL must also be registered in
+Google Cloud. The GitHub token needs **Secrets: read** to show credential status,
+**Secrets: write** to save credentials and **Actions: write** to publish. The
+Android upload keystore, passwords and alias still need to be
+entered once on this page and are stored as `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
+Secrets are write-only by design; keep your own backup of the keystore.
+Existing `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` setups continue to work.
 
-**Backups** (`/backups`) — two kinds:
+**Backups** (`/backups`) — encrypted Python/MySQL backup archives stored in
+Google Drive. OAuth tokens are encrypted in MySQL and archives are encrypted
+before upload. The page supports scheduled backups, retention, restore
+confirmation, and pre-restore safety copies. Per-school exports are provided
+separately from School profiles.
 
-- *Whole instance* through PocketBase's own backup API: create, list with sizes,
-  download via the panel (the files token never reaches the browser), restore, delete.
-  Restore replaces the entire instance, so it sits behind a typed confirmation.
-- *Per school*: a portable JSON walk over the synced collections in foreign-key-safe
-  order with a `school` filter — PocketBase exposes no export endpoint — which is also
-  what makes "restore one school" possible later.
-
-Below them, the panel's own recent actions are listed, so an operator can see who did
-what.
-
-**Danger zone** (`/danger`) — one action that empties both stores before go-live, so
-a new deployment does not inherit test schools. It deletes every row in the 17 synced
-collections (including departments, department approvers and requisition approvals),
-`user_sessions`, `kontaa_licences` and the audit trail on PocketBase, and calls
-`POST /api/v1/admin/system/truncate` on the licensing server to clear licences, codes,
-devices, sessions, payments, coupons and its audit tables. Children are deleted before
-parents, and a final read proves every collection is empty. Superusers, backups, app
-releases and `plans` are kept. It needs `DELETE ALL DATA` typed in and a written
-reason, keeps no undo, and records itself as the first row of the fresh audit trail.
+**Unavailable legacy screens** — Danger Zone remains hidden/blocked; do not
+configure PocketBase for the Admin login or migrated screens.
 
 Every mutation is a POST, requires the CSRF header, requires the target named exactly
 in a confirmation box, and is written to `kontaa_admin_actions` with actor, action, target,
@@ -163,16 +150,15 @@ school and note.
 
 ## Security model
 
-- The superuser token never reaches the browser. It is AES-256-GCM sealed into an
-  `httpOnly`, `sameSite=lax` cookie and decrypted only on the server.
+- The Python backend's Admin session token never reaches the browser. It is
+  AES-256-GCM sealed into an `httpOnly`, `sameSite=lax` cookie and decrypted
+  only on the server.
 - Mutating requests must carry `x-kontaa-csrf` matching a value derived from that
   cookie and mirrored in a readable one (double submit). A cross-site form can send
   the cookie but cannot read it, so it cannot produce the header.
 - Every API response is `Cache-Control: no-store`: a licence key and an account row
   are both things a shared cache should never keep.
-- Login is throttled in memory — five failures in fifteen minutes locks the address
-  out for fifteen. That is a single-instance assumption; behind more than one
-  container, do the throttling in the proxy.
+- Login and verification attempts are rate-limited in MySQL by email and client.
 - `proxy.ts` bounces unauthenticated requests to `/login` with a `next` return path,
   and keeps `no-store` / `noindex` on panel routes.
 - Responses set `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
@@ -183,7 +169,10 @@ school and note.
 - Sessions last eight hours. An expired or invalidated token sends the operator back
   to the sign-in screen with an explanation instead of a 500.
 
-## Licence keys
+## Legacy licence-key notes
+
+This section describes the previous PocketBase-backed licence UI. It is not
+currently exposed while the operational screens are being migrated.
 
 A key is one long base64url line. The payload is `v, licence_id, school_id,
 school_name, plan, seats, issued_at, expires_at, duration_label, machine_id, issued_to,
@@ -203,7 +192,10 @@ app a school already installed.
 Rotating the pair means shipping a new `assets/keys/public.pem` in an app release; keys
 signed with the old key stop verifying in apps that carry the new one.
 
-## The two collections the panel owns
+## Legacy PocketBase implementation notes (disabled)
+
+The notes below describe the previous PocketBase implementation only. The
+current Admin login, Overview, and Team Access do not require PocketBase.
 
 `kontaa_licences` (the registry of keys this panel minted) and `kontaa_admin_actions`
 (the audit trail). On first use the panel creates them with the superuser token and
@@ -248,7 +240,7 @@ dashboard and reload; the panel recreates its own from the field lists above.
 # app's licence public key in
 docker build -f admin/Dockerfile -t kontaa-admin .
 docker run -d --name kontaa-admin -p 127.0.0.1:3000:3000 \
-  -e PB_ADMIN_EMAIL=ops@example.com \
+  -e LICENCE_SERVER_URL=https://api.kontaa.kaascan.com \
   -e ADMIN_SESSION_SECRET="$(cat /run/secrets/admin_session_secret)" \
   -e KONTAA_LICENCE_KEY_PEM="$(cat /run/secrets/licence_key_pem)" \
   kontaa-admin
@@ -267,56 +259,16 @@ sign-in screen. `ADMIN_INSECURE_COOKIES=1` drops the flag for a panel confined t
 network segment where nobody between the browser and the container can read the
 traffic — that is the entire reason the opt-out exists, and it is the whole risk.
 
-Two PocketBase host settings affect backups: the backup directory and
-`maxKeepBackupFiles` (older archives are pruned once the limit is reached), both under
-backup settings in `pb_data/pocketbase.yml` or the dashboard. The panel can only list
-and download what the host keeps.
+The backup UI and its PocketBase configuration are disabled during the migration.
 
-## Before this panel sees real data
+## Current backend configuration
 
-Verified against the production host while building this panel, and still true:
-
-1. **All 17 synced collections answer an unauthenticated `GET
-   /api/collections/{name}/records` with `200`.** Their `listRule`/`viewRule` are open
-   to guests. Sync itself is scoped (`pb_hooks/sync.js` refuses an account with no
-   school and filters every pull by it), but the REST API is not, so anyone can read
-   every school's rows directly. Scope the rules to mirror what sync already enforces —
-   for the tenant collections:
-
-   ```
-   @request.auth.id != "" && @request.auth.school = school
-   ```
-
-   and for `roles`, which also holds shared system rows:
-
-   ```
-   @request.auth.id != "" && (@request.auth.school = school || school = "")
-   ```
-
-   Confirm in the dashboard that `users.school` holds the same kind of value as a
-   record's `school` field — sync assumes it does at `sync.js:76` and `sync.js:229` —
-   and match `schools` on that same value (`= id` for a relation, `= code` for text).
-   An empty rule means superuser-only, which is the right setting for anything the app
-   does not read over REST.
-
-   The host has a 15th collection in the same state: `licences` answers `200` to an
-   unauthenticated list call and held 0 rows when this was checked. The panel does not
-   use it — it writes to `kontaa_licences`, which it creates itself — so close that
-   collection's rules or delete it. Leaving a guest-readable collection named for
-   licences invites the next person to put real keys in it.
-
-2. **`schools` has 0 rows.** `POST /api/rssms/school-signup` on the host is not
-   populating it, so there is nothing for the panel to list or export. That route is
-   registered host-side and is not in this repository's `pb_hooks/` — it needs looking
-   at there.
-
-3. `PB_ADMIN_EMAIL` must name a real `_superusers` account. Nothing in this directory
-   stores a password.
+Set `ADMIN_OWNER_EMAIL` and `ADMIN_PANEL_URL` on the Python backend, along with
+MySQL and SMTP settings. The owner account starts without a password and is
+activated through the emailed setup code.
 
 ## Unrelated, but easy to confuse
 
-`backend/` is a legacy FastAPI service with its own **HMAC** licence format
-(`<base64 payload>.<base64 hmac>`, camelCase fields, registry file
-`backend/data/licences.json`). This panel does not use it and does not issue that
-format. The app accepts the Ed25519 keys issued here; the legacy HMAC path in the app
-stays disabled unless a build is given `RSSMS_LICENCE_SECRET`.
+The Python backend handles Admin authentication, email verification, and
+team permissions. Licence signing remains Ed25519-based and is separate from
+the Admin identity store.

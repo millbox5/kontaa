@@ -6,7 +6,7 @@ import {
   ReconcileButton,
 } from "@/components/payments/payment-actions";
 import { Cell, Empty, Notice, Panel, Pill, Row, Table } from "@/components/ui";
-import { currentAdmin } from "@/lib/current-admin";
+import { currentAdminAccount } from "@/lib/admin-session";
 import { licenceServerConfigured } from "@/lib/env";
 import { listCoupons, listPayments, type Coupon, type Payment } from "@/lib/payments/server";
 import { formatMoment } from "@/lib/records";
@@ -28,7 +28,7 @@ function statusTone(status: string): "active" | "revoked" | "pending" | "neutral
  * off at checkout.
  */
 export default async function PaymentsPage() {
-  await currentAdmin();
+  await currentAdminAccount();
   const enabled = licenceServerConfigured();
 
   let coupons: Coupon[] = [];
@@ -54,7 +54,7 @@ export default async function PaymentsPage() {
 
       {!enabled ? (
         <Notice tone="error">
-          Set LICENCE_SERVER_URL and LICENCE_ADMIN_TOKEN to manage payments and coupons.
+          Set LICENCE_SERVER_URL to the Python backend to manage payments and coupons.
         </Notice>
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}

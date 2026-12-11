@@ -22,6 +22,7 @@ from app.sync import engine
 SESSION_TTL = timedelta(days=30)
 TOUCH_SECONDS = 60
 LIVE_MINUTES = 30
+PRESENCE_SECONDS = 45
 ENDED_PREFIX = "SESSION_ENDED: "
 
 
@@ -69,6 +70,19 @@ def build_auth(conn: Any, user: dict) -> dict:
         "permissions": [str(p) for p in perms],
         "status": user.get("status") or "active",
     }
+
+
+def deactivation_scope(user: dict) -> str | None:
+    """``"school"`` or ``"account"`` when access is blocked, else None.
+
+    The app keys its lock screen on this: a paused school locks every account
+    on the computer, a deactivated account only that person.
+    """
+    if user.get("school_deactivated_at") is not None:
+        return "school"
+    if user.get("deactivated_at") is not None:
+        return "account"
+    return None
 
 
 def deactivation_reason(user: dict) -> str | None:

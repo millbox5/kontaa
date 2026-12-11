@@ -1,4 +1,4 @@
-import { Forbidden, json, jsonError, requireAdmin } from "@/lib/auth";
+import { Forbidden, json, jsonError, requireAdminIdentity } from "@/lib/auth";
 import { licenceServerConfigured } from "@/lib/env";
 import {
   releaseDownloadStatus,
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     if (!licenceServerConfigured()) {
       throw new Forbidden(400, "The licensing server is not configured on this panel.");
     }
-    const { email } = requireAdmin(request, true);
+    const { email } = requireAdminIdentity(request, true);
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
     const url = String(body.url ?? "").trim();
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    requireAdmin(request);
+    requireAdminIdentity(request);
     const job = new URL(request.url).searchParams.get("job")?.trim();
     if (!job) throw new Forbidden(400, "The download job was not named.");
     return json(await releaseDownloadStatus(job));

@@ -153,6 +153,17 @@ void main() {
     expect(_pages(bytes), greaterThan(1));
   });
 
+  test('the food (kitchen) variant prints as a valid PDF', () async {
+    final bytes = await builder.build(
+      form(sig: await signature()),
+      variant: RequisitionFormVariant.food,
+    );
+    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    expect(_pages(bytes), 1);
+    final out = Platform.environment['KONTAA_FOOD_FORM_OUT'];
+    if (out != null && out.isNotEmpty) await File(out).writeAsBytes(bytes);
+  });
+
   test('a missing logo or coat of arms does not stop the print', () async {
     final bare = RequisitionFormPdf(loadAsset: (_) async => null);
     final bytes = await bare.build(form());

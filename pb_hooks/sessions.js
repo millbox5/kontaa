@@ -14,6 +14,7 @@
 
 const LIVE_MINUTES = 30;
 const TOUCH_SECONDS = 60;
+const PRESENCE_SECONDS = 45;
 const ENDED_PREFIX = "SESSION_ENDED: ";
 
 function text(value, max) {
@@ -91,8 +92,19 @@ function start(app, auth, body) {
   record.set("app_version", text(body.appVersion, 32));
   record.set("started_at", now);
   record.set("last_seen_at", now);
+  record.set("presence_at", "");
   app.save(record);
   return { status: 200, body: { sessionId: record.id, liveMinutes: LIVE_MINUTES } };
+}
+
+function touchPresence(app, auth, e) {
+  const id = sessionHeader(e);
+  if (!id) throw new BadRequestError("This device session is missing.");
+  check(app, auth, e);
+  const session = app.findRecordById("user_sessions", id);
+  session.set("presence_at", nowText());
+  app.save(session);
+  return { ok: true };
 }
 
 // Throws 401 when the request names a session that has ended.
@@ -160,6 +172,8 @@ function list(app, auth) {
       startedAt: s.getString("started_at"),
       lastSeenAt: s.getString("last_seen_at"),
       live: isLive(s, nowMs),
+      active: !s.getString("revoked_at") &&
+        nowMs - parseTime(s.getString("presence_at")) < PRESENCE_SECONDS * 1000,
     };
   });
 }
@@ -176,4 +190,14 @@ function revokeById(app, auth, id) {
   return true;
 }
 
-module.exports = { ENDED_PREFIX, LIVE_MINUTES, start, check, end, list, revokeById };
+module.exports = {
+  ENDED_PREFIX,
+  LIVE_MINUTES,
+  PRESENCE_SECONDS,
+  start,
+  check,
+  touchPresence,
+  end,
+  list,
+  revokeById,
+};

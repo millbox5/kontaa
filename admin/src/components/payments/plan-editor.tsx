@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
-import { PixelCard } from "@/components/effects/pixel-card";
 import { Button, Field, Input, Notice, Pill, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api-client";
 import type { Plan } from "@/lib/payments/server";
@@ -141,15 +140,14 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
       <div className="grid content-start gap-4 sm:grid-cols-2">
         {plans.map((plan) => (
-          <PixelCard
+          <article
             key={plan.code}
-            trigger="hover"
-            clickPulse
-            intro
-            className={`h-full bg-surface p-5 shadow-card ring-1 transition-colors ${
+            className={`relative isolate h-full overflow-hidden rounded-[10px] bg-surface p-5 shadow-card ring-1 transition-colors ${
               editing === plan.code ? "ring-primary/60" : "ring-line hover:ring-line-strong"
             } ${plan.active ? "" : "opacity-60"}`}
           >
+            <span aria-hidden className="admin-grid pointer-events-none absolute inset-0" />
+            <div className="relative z-10">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="truncate text-[16px] font-bold text-ink">{plan.name}</h3>
@@ -184,7 +182,8 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
             <Button type="button" className="mt-4 w-full" onClick={() => edit(plan)}>
               Edit plan
             </Button>
-          </PixelCard>
+            </div>
+          </article>
         ))}
       </div>
 
@@ -263,7 +262,6 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
               type="checkbox"
               checked={draft.active}
               onChange={(e) => set("active", e.target.checked)}
-              className="size-4 accent-[var(--primary)]"
             />
             Offered to schools
           </label>
@@ -272,7 +270,6 @@ export function PlanEditor({ plans }: { plans: Plan[] }) {
               type="checkbox"
               checked={draft.isDefault}
               onChange={(e) => set("isDefault", e.target.checked)}
-              className="size-4 accent-[var(--primary)]"
             />
             Default plan
           </label>

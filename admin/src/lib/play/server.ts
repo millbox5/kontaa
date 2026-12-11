@@ -4,7 +4,7 @@
  * The panel holds no Play credentials and no GitHub token. It sends the
  * listing to the licensing server, which already has a GitHub repository and
  * token, and that server dispatches .github/workflows/play.yml. The signed
- * AAB, upload keystore and Play service account stay in GitHub Actions.
+ * AAB, upload keystore and Play OAuth refresh credentials stay in GitHub Actions.
  */
 
 import { call } from "@/lib/licence/server";
@@ -50,6 +50,15 @@ export async function dispatchPlayPublish(
   });
 }
 
+/** Starts Google OAuth and returns the URL for the browser consent page. */
+export async function startPlayOAuth(actor: string): Promise<{ url: string }> {
+  return call("/api/v1/admin/play/oauth/start", {
+    method: "POST",
+    body: {},
+    actor,
+  });
+}
+
 /** The last few Play runs, newest first. */
 export async function listPlayRuns(limit = 10): Promise<PlayRun[]> {
   const payload = await call<PlayRuns>(`/api/v1/admin/play/runs?limit=${limit}`);
@@ -67,6 +76,7 @@ export async function listPlayRuns(limit = 10): Promise<PlayRun[]> {
  */
 export type PlayCredentialField =
   | "service_account_json"
+  | "oauth_credentials_json"
   | "keystore_base64"
   | "keystore_password"
   | "key_alias"

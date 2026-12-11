@@ -1,16 +1,16 @@
 /**
- * Client for the server-managed licensing authority.
+ * Client for the Python backend's Admin API.
  *
- * The panel never talks to MySQL directly. It presents a shared admin token to
- * the Python service, which owns seats, codes, devices and audit rows. Keeping
- * that boundary means the panel cannot accidentally bypass a seat limit.
+ * The panel never talks to MySQL directly. Its sealed Admin session is
+ * presented to the Python service, which owns the records and enforces the
+ * business rules.
  */
 
 import {
-  licenceAdminToken,
   licenceServerUrl,
   PanelConfigError,
 } from "@/lib/env";
+import { currentAdminToken } from "@/lib/admin-session";
 
 export interface ServerLicence {
   licenceId: string;
@@ -91,17 +91,18 @@ function baseUrl(): string {
   return url;
 }
 
-/** Calls the licensing authority with the shared admin token. */
+/** Calls the Python Admin API with the signed-in operator's session token. */
 export async function call<T>(
   path: string,
   init: { method?: string; body?: unknown; actor?: string } = {},
 ): Promise<T> {
   const method = init.method ?? (init.body === undefined ? "GET" : "POST");
+  const { token } = await currentAdminToken();
   const response = await fetch(`${baseUrl()}${path}`, {
     method,
     headers: {
       accept: "application/json",
-      "X-Admin-Token": licenceAdminToken(),
+      authorization: `Bearer ${token}`,
       ...(init.actor ? { "X-Admin-Actor": init.actor } : {}),
       ...(init.body === undefined ? {} : { "content-type": "application/json" }),
     },
@@ -128,6 +129,14 @@ function detailFrom(payload: unknown, status: number): string {
     return `The licensing server replied ${status}.`;
   }
   const detail = (payload as { detail: unknown }).detail;
+  // FastAPI's own 404 for a route it does not have: the backend predates the
+  // panel. Say so, instead of a bare "Not Found" that reads like a missing row.
+  if (status === 404 && detail === "Not Found") {
+    return (
+      "The Kontaa server does not have this feature yet: it is running an older " +
+      "build than the panel. Redeploy the backend (api.kontaa.kaascan.com) and reload."
+    );
+  }
   if (typeof detail === "string" && detail.trim()) return detail;
   if (Array.isArray(detail)) {
     const parts = detail.flatMap((item) => {

@@ -23,7 +23,7 @@ function subscribe(onChange: () => void) {
 
 /** Light / Dim / Dark / System, as a segmented control in the top bar. */
 export function ThemeToggle() {
-  const mode = useSyncExternalStore(subscribe, readMode, () => "app" as ThemeMode);
+  const mode = useSyncExternalStore(subscribe, readMode, () => "dark" as ThemeMode);
 
   return (
     <div

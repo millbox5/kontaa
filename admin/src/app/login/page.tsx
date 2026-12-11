@@ -1,7 +1,8 @@
 import Image from "next/image";
 
+import GridDistortion from "@/components/effects/grid-distortion";
 import { LoginForm } from "@/components/login-form";
-import { PanelConfigError, adminEmail } from "@/lib/env";
+import { OwnerSetupForm } from "@/components/owner-setup-form";
 
 export const metadata = { title: "Sign in" };
 
@@ -13,18 +14,31 @@ export default async function LoginPage({
   const { next, reason } = await searchParams;
   const target = safeTarget(next);
 
-  let email = "";
-  let configError = "";
-  try {
-    email = adminEmail();
-  } catch (error) {
-    configError =
-      error instanceof PanelConfigError ? error.message : "PB_ADMIN_EMAIL is not set.";
-  }
-
   return (
-    <main className="canvas-glow flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-[20px] bg-surface shadow-pop ring-1 ring-card-bd">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden p-4">
+      <div className="absolute inset-0 z-0" aria-hidden="true">
+        <GridDistortion
+          imageSrc="/assets/demo/night-landscape.webp"
+          grid={15}
+          radius={0.18}
+          strength={0.15}
+          relaxation={0.96}
+          mode="drag"
+          softness={0}
+          chroma={0}
+          idle={0.3}
+          clickRipple
+          intro
+        />
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.12) 35%, rgba(0,0,0,0.55) 100%)",
+          }}
+        />
+      </div>
+      <div className="relative z-10 w-full max-w-md rounded-[20px] bg-surface-solid shadow-pop ring-1 ring-card-bd">
         <header className="px-6 pt-7 pb-2">
           <div className="flex items-center gap-3">
             <Image
@@ -44,24 +58,15 @@ export default async function LoginPage({
           </div>
         </header>
 
-        {configError ? (
-          <div className="p-6">
-            <p className="rounded-[12px] bg-danger/10 px-4 py-3 text-[14px] text-danger ring-1 ring-danger/20">
-              {configError}
-            </p>
-          </div>
-        ) : (
-          <LoginForm
-            email={email}
-            target={target}
-            notice={
-              reason === "expired"
-                ? "Your previous session stopped working — the PocketBase token it " +
-                  "held is no longer accepted. Signing in again fixes it."
-                : undefined
-            }
-          />
-        )}
+        <LoginForm
+          target={target}
+          notice={
+            reason === "expired"
+              ? "Your previous Admin session expired. Sign in again."
+              : undefined
+          }
+        />
+        <OwnerSetupForm />
       </div>
     </main>
   );

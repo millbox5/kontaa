@@ -267,6 +267,32 @@ def test_the_panel_can_list_and_close_issues(api):
     assert invalid.status_code == 422
 
 
+def test_admin_session_bearer_authenticates_the_support_issue_routes(api, monkeypatch):
+    from app.api import admin_auth
+
+    client, store = api
+    principal = admin_auth.AdminPrincipal(
+        id="admin-id",
+        email="operator@example.com",
+        full_name="Operator",
+        permissions=("issues.manage",),
+        is_owner=False,
+    )
+    monkeypatch.setattr(admin_auth, "require_admin", lambda _authorization: principal)
+    headers = {"Authorization": "Bearer admin-session-token"}
+
+    listed = client.get("/api/v1/admin/support-issues", headers=headers)
+    updated = client.post(
+        "/api/v1/admin/support-issues/7/status",
+        headers=headers,
+        json={"status": "resolved", "resolution": "Backend session"},
+    )
+
+    assert listed.status_code == 200
+    assert updated.status_code == 200
+    assert store.statuses == [(7, "resolved", "operator@example.com", "Backend session")]
+
+
 def test_closing_a_school_reports_how_many_were_closed(api):
     client, store = api
 

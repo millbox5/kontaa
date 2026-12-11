@@ -1,26 +1,17 @@
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { PanelShell, type NavGroup } from "@/components/side-nav";
 import { SignOutButton } from "@/components/sign-out-button";
-import { PanelConfigError, isProduction } from "@/lib/env";
-import {
-  StaleAdminToken,
-  assertAdminTokenLive,
-  clientForToken,
-  pocketbaseMessage,
-} from "@/lib/pocketbase";
-import { ensureCollections } from "@/lib/registry";
-import { SESSION_COOKIE, openSession } from "@/lib/session";
+import { isProduction } from "@/lib/env";
+import { currentAdminAccount } from "@/lib/admin-session";
 
 const NAV: NavGroup[] = [
   {
     title: "Overview",
     items: [
       { href: "/overview", label: "Overview", hint: "Health, numbers and recent activity", icon: "overview" },
-      { href: "/issues", label: "Issues", hint: "What schools are stuck on, with one-click fixes", icon: "issues", live: "issues" },
-      { href: "/licences", label: "Legacy licences", hint: "Old keys and codes for 1.6.x installs", icon: "licence" },
+      { href: "/licences", label: "Licences", hint: "Manage school plans, seats, codes, and devices", icon: "licence" },
     ],
   },
   {
@@ -33,42 +24,66 @@ const NAV: NavGroup[] = [
   {
     title: "Schools",
     items: [
-      { href: "/schools", label: "Schools", hint: "Tenants and their details", icon: "schools" },
-      { href: "/accounts", label: "Accounts", hint: "Disable or remove users", icon: "accounts" },
-      { href: "/records", label: "Records", hint: "Remove, restore, or purge any row", icon: "records" },
-      { href: "/devices", label: "Devices", hint: "What has been syncing", icon: "devices" },
+      { href: "/schools", label: "School profiles", hint: "View school details stored by the backend", icon: "schools" },
+      { href: "/accounts", label: "Accounts & access", hint: "Pause a school or deactivate a person", icon: "accounts" },
+      { href: "/issues", label: "Issues", hint: "Review and resolve computer sign-in problems", icon: "overview" },
+      { href: "/office", label: "Virtual office", hint: "See recent user sessions and live feedback", icon: "overview" },
+      { href: "/devices", label: "Devices", hint: "Review computers registered with the backend", icon: "licence" },
     ],
   },
   {
     title: "Infrastructure",
     items: [
       { href: "/releases", label: "App releases", hint: "Publish updates to schools", icon: "releases" },
-      { href: "/play", label: "Play Store", hint: "Publish the AAB, listing and screenshots", icon: "play" },
-      { href: "/backups", label: "Backups", hint: "Whole instance and per school", icon: "backups" },
+      { href: "/rollout", label: "IT rollout", hint: "One command to sync and update school computers", icon: "rollout" },
+      { href: "/android-install", label: "Updating guide", hint: "Share a clean update guide for every device", icon: "android" },
+      { href: "/content", label: "App content", hint: "Manage announcements and in-app feedback", icon: "content" },
+      { href: "/feedback", label: "Feedback", hint: "Ask questions in the app and read responses", icon: "feedback" },
+      { href: "/play", label: "Play Store", hint: "Publish the AAB and listing", icon: "play" },
+      { href: "/backups", label: "Backups", hint: "Manage encrypted database backups", icon: "backups" },
     ],
   },
   {
     title: "Settings",
     items: [
-      { href: "/settings", label: "Settings", hint: "Email (SMTP) and server credentials", icon: "overview" },
-      { href: "/danger", label: "Danger zone", hint: "Erase all test data", icon: "danger" },
+      { href: "/settings", label: "Settings", hint: "Configure email delivery", icon: "overview" },
+      { href: "/team", label: "Team access", hint: "Invite Admins and manage permissions", icon: "accounts" },
     ],
   },
 ];
 
+const PERMISSION_BY_PAGE: Record<string, string> = {
+  "/plans": "payments.manage",
+  "/payments": "payments.manage",
+  "/accounts": "accounts.manage",
+  "/releases": "releases.manage",
+  "/rollout": "fleet.manage",
+  "/android-install": "fleet.manage",
+  "/content": "content.manage",
+  "/feedback": "content.manage",
+  "/play": "play.manage",
+  "/settings": "settings.manage",
+  "/team": "team.manage",
+  "/backups": "backups.manage",
+  "/licences": "licences.manage",
+  "/schools": "schools.manage",
+  "/office": "devices.manage",
+  "/devices": "devices.manage",
+  "/issues": "issues.manage",
+};
+
 /**
  * What the layout knows after it has looked at the cookie and the server.
  *
- * Deciding once, here, is what keeps a broken deployment readable. Without it a
- * dead token or an unreachable PocketBase surfaces three levels down — inside a
- * `getList` in a page — and comes back as a bare 500 with the real reason only in
- * the container log.
+ * Deciding once, here, is what keeps a broken deployment readable. Without it,
+ * a dead session or an unreachable backend surfaces here, not as a bare 500 in
+ * a child page.
  */
 type Guard =
   | { kind: "signed-out" }
   | { kind: "expired" }
   | { kind: "blocked"; message: string }
-  | { kind: "ready"; email: string };
+  | { kind: "ready"; email: string; permissions: string[]; isOwner: boolean };
 
 export default async function PanelLayout({ children }: { children: ReactNode }) {
   const guard = await inspectSession();
@@ -81,7 +96,18 @@ export default async function PanelLayout({ children }: { children: ReactNode })
 
   return (
     <PanelShell
-      groups={NAV}
+      groups={NAV.map((group) => ({
+        ...group,
+        items: group.items.filter((item) => {
+          const permission = PERMISSION_BY_PAGE[item.href];
+          return (
+            !permission ||
+            guard.isOwner ||
+            guard.permissions.includes("*") ||
+            guard.permissions.includes(permission)
+          );
+        }),
+      })).filter((group) => group.items.length > 0)}
       production={isProduction()}
       account={
         <div className="flex items-center gap-2.5 rounded-control px-1 py-1">
@@ -104,24 +130,21 @@ export default async function PanelLayout({ children }: { children: ReactNode })
 }
 
 /**
- * Opens the sealed cookie, proves the token inside it still works, and makes sure
- * the panel's own collections exist.
+ * Opens the sealed cookie and verifies the Admin session against Python/MySQL.
  */
 async function inspectSession(): Promise<Guard> {
   try {
-    const store = await cookies();
-    const session = openSession(store.get(SESSION_COOKIE)?.value);
-    if (!session) return { kind: "signed-out" };
-
-    const pb = clientForToken(session.token);
-    await assertAdminTokenLive(pb);
-    await ensureCollections(pb);
-    return { kind: "ready", email: session.email };
+    const account = await currentAdminAccount();
+    return {
+      kind: "ready",
+      email: account.email,
+      permissions: account.permissions,
+      isOwner: account.isOwner,
+    };
   } catch (error) {
-    if (error instanceof StaleAdminToken) return { kind: "expired" };
-    if (error instanceof PanelConfigError) return { kind: "blocked", message: error.message };
     if (error instanceof Error) {
-      return { kind: "blocked", message: pocketbaseMessage(error, error.message) };
+      if ("status" in error && error.status === 401) return { kind: "expired" };
+      return { kind: "blocked", message: error.message };
     }
     throw error;
   }
@@ -133,7 +156,7 @@ function CannotStart({ message }: { message: string }) {
       <h1 className="text-[28px] font-bold leading-tight">Kontaa admin</h1>
       <p className="mt-2 max-w-prose text-[15px] text-ink-soft">
         The panel is running but cannot show any data yet. This is a server-side
-        setting or a PocketBase problem, not something to fix from a browser.
+        setting or a Python backend problem, not something to fix from a browser.
       </p>
       <p className="mt-4 max-w-prose rounded-[12px] bg-danger/10 px-4 py-3 text-[14px] text-danger ring-1 ring-danger/20">
         {message}
@@ -142,7 +165,7 @@ function CannotStart({ message }: { message: string }) {
         <a className="underline" href="/overview">
           Try again
         </a>{" "}
-        after changing the setting, or see admin/README.md for what each variable is for.
+        after changing the setting, or see admin/README.md for the required configuration.
       </p>
     </main>
   );

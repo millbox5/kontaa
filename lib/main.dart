@@ -44,7 +44,7 @@ void main() {
       // backend is opt-in with --dart-define=RSSMS_ENV=development.
       final appConfig = AppConfig.fromEnvironment();
 
-      await AppLogger.initFileSink();
+      unawaited(AppLogger.initFileSink());
 
       // A verified update downloaded last time is installed before the window
       // opens: the helper replaces the files once this process has exited.

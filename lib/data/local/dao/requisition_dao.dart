@@ -403,6 +403,10 @@ class RequisitionLineDao extends BaseDao<RequisitionLine> {
   @override
   Map<String, Object?> toMap(RequisitionLine entity) => entity.toMap();
 
+  @override
+  int priorityFor(RequisitionLine entity) =>
+      entity.quantityIssued > 0 ? 6 : syncPriority;
+
   /// Updates a line's approved quantity without going through the header.
   Future<void> setApproved(String lineId, int quantity) async {
     final line = await findById(lineId);

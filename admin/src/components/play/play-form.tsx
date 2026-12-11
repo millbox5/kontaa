@@ -163,7 +163,7 @@ export function PlayPublishForm({
           checked={listing.generateScreenshots}
           onChange={(e) => update("generateScreenshots", e.target.checked)}
           disabled={busy}
-          className="mt-0.5 size-4 accent-[var(--primary)]"
+          className="mt-0.5"
         />
         <span>
           Generate phone screenshots from the app and upload them with the listing.

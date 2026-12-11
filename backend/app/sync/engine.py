@@ -193,6 +193,18 @@ def has_permission(auth: dict | None, code: str) -> bool:
     return code in perms
 
 
+def require_requisition_issue_permission(requisition: dict | None, auth: dict | None) -> None:
+    if has_permission(auth, "requisitions.bypass"):
+        return
+    if not requisition or requisition.get("status") not in ("approved", "fulfilled"):
+        raise Forbidden("Requisition items can only be issued after approval.")
+
+
+def require_issue_quantity_within_limit(quantity: int, limit: int) -> None:
+    if quantity > limit:
+        raise BadRequest("The issued quantity exceeds the requisition limit.")
+
+
 def local_user_id(auth: dict) -> str:
     return text(auth.get("id"), 64)
 
@@ -825,6 +837,31 @@ def recompute_requisition(conn: Any, requisition_id: str) -> None:
             )
 
 
+def requisition_item_totals(conn: Any, requisition_id: str, item_id: str) -> dict[str, int]:
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT COALESCE(SUM(quantity_requested), 0) AS requested, "
+            f"COALESCE(SUM(quantity_approved), 0) AS approved, "
+            f"COALESCE(SUM(quantity_issued), 0) AS issued "
+            f"FROM requisition_lines WHERE requisition_id = %s AND item_id = %s AND {_LIVE}",
+            (requisition_id, item_id),
+        )
+        lines = cur.fetchone()
+        cur.execute(
+            f"SELECT COALESCE(SUM(quantity), 0) AS issued "
+            f"FROM stock_movements WHERE requisition_id = %s AND item_id = %s "
+            f"AND type IN ('issue', 'transfer') AND {_LIVE}",
+            (requisition_id, item_id),
+        )
+        movements = cur.fetchone()
+    return {
+        "requested": as_int(lines["requested"]),
+        "approved": as_int(lines["approved"]),
+        "issued": as_int(lines["issued"]),
+        "movement_issued": as_int(movements["issued"]),
+    }
+
+
 def push_requisition_line(conn, auth, payload, existing):
     school = school_of(auth)
     requisition_id = resolve_relation(conn, "requisitions", payload.get("requisition_id"), school)
@@ -839,6 +876,22 @@ def push_requisition_line(conn, auth, payload, existing):
     if is_staff(auth):
         if not parent or parent.get("requested_by") != auth["id"]:
             raise Forbidden("You can only send your own requests.")
+    else:
+        issued = as_int(payload.get("quantity_issued"))
+        previous_issued = as_int((existing or {}).get("quantity_issued"))
+        if issued < previous_issued:
+            raise BadRequest("Issued quantities cannot be reduced; record a stock reversal instead.")
+        if issued > previous_issued:
+            bypass = has_permission(auth, "requisitions.bypass")
+            require_requisition_issue_permission(parent, auth)
+            limit = as_int(payload.get("quantity_requested")) if bypass else as_int(
+                (existing or {}).get("quantity_approved")
+            )
+            require_issue_quantity_within_limit(issued, limit)
+            totals = requisition_item_totals(conn, requisition_id, item_id)
+            other_issued = totals["issued"] - previous_issued
+            if other_issued + issued > totals["movement_issued"]:
+                raise BadRequest("The issued quantity does not match recorded stock movements.")
 
     row = _common(payload, school)
     row.update(
@@ -857,6 +910,23 @@ def push_requisition_line(conn, auth, payload, existing):
     _save_with_alias(conn, "requisition_lines", row, payload, existing, school)
     if chained:
         recompute_requisition(conn, requisition_id)
+    if parent and parent.get("status") == "approved":
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT COUNT(*) AS total, "
+                f"SUM(CASE WHEN quantity_issued >= quantity_approved THEN 1 ELSE 0 END) AS complete "
+                f"FROM requisition_lines WHERE requisition_id = %s AND {_LIVE}",
+                (requisition_id,),
+            )
+            completion = cur.fetchone()
+        if completion["total"] and completion["total"] == completion["complete"]:
+            now = now_text()
+            _update(
+                conn,
+                "requisitions",
+                requisition_id,
+                {"status": "fulfilled", "fulfilled_at": now, "fulfilled_by": auth["id"], "updated_at": now, "updated": now_cursor()},
+            )
     return row["id_effective"]
 
 
@@ -962,19 +1032,45 @@ def push_movement(conn, auth, payload, existing):
         raise BadRequest("The item has not reached the server yet.")
     if not store_id:
         raise BadRequest("The store has not reached the server yet.")
+    movement_type = text(payload.get("type"), 32) or "adjustment"
+    requested_requisition = text(payload.get("requisition_id"), 64)
+    requisition_id = resolve_relation(conn, "requisitions", requested_requisition, school)
+    quantity = as_int(payload.get("quantity"))
+    if movement_type in ("issue", "transfer") and requested_requisition and not requisition_id:
+        raise BadRequest("The requisition has not reached the server yet.")
+    if movement_type in ("issue", "transfer") and requisition_id:
+        parent = _get(conn, "requisitions", requisition_id)
+        bypass = has_permission(auth, "requisitions.bypass")
+        if not parent:
+            raise BadRequest("The requisition has not reached the server yet.")
+        require_requisition_issue_permission(parent, auth)
+        totals = requisition_item_totals(conn, requisition_id, item_id)
+        previously_moved = totals["movement_issued"]
+        if (
+            existing
+            and existing.get("requisition_id") == requisition_id
+            and existing.get("item_id") == item_id
+            and existing.get("type") in ("issue", "transfer")
+        ):
+            previously_moved -= as_int(existing.get("quantity"))
+        limit = totals["requested"] if bypass else totals["approved"]
+        if quantity <= 0:
+            raise BadRequest("The movement quantity must be greater than zero.")
+        if previously_moved + quantity > limit:
+            raise BadRequest("The movement exceeds the requisition quantity limit.")
     row = _common(payload, school)
     row.update(
         id=text(payload.get("id"), 64),
         item_id=item_id,
         store_id=store_id,
-        type=text(payload.get("type"), 32) or "adjustment",
-        quantity=as_int(payload.get("quantity")),
+        type=movement_type,
+        quantity=quantity,
         unit_cost=as_float(payload.get("unit_cost")),
         occurred_at=date_text(payload.get("occurred_at")) or now_text(),
         reference=text(payload.get("reference"), 96),
         lot_number=text(payload.get("lot_number"), 96),
         supplier_id=resolve_relation(conn, "suppliers", payload.get("supplier_id"), school),
-        requisition_id=resolve_relation(conn, "requisitions", payload.get("requisition_id"), school),
+        requisition_id=requisition_id,
         destination_store_id=resolve_relation(
             conn, "stores", payload.get("destination_store_id"), school
         ),

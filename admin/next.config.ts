@@ -13,6 +13,9 @@ import type { NextConfig } from "next";
  * and is neither.
  */
 const nextConfig: NextConfig = {
+  experimental: {
+    agentUpgrade: "security",
+  },
   // Dev only: allow the dev server to be reached from this LAN address (e.g.
   // opening the panel from another device on the network). Next blocks
   // cross-origin dev requests otherwise. Ignored in production builds.

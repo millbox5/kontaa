@@ -1,132 +1,188 @@
 import Link from "next/link";
 
-import { AccountActions } from "@/components/accounts/account-actions";
-import { Cell, Empty, Panel, Pill, Row, Table, pillTone } from "@/components/ui";
-import { currentAdmin } from "@/lib/current-admin";
-import { isRemoved, loadCollectionMetas } from "@/lib/deletions";
-import { pbFilter, type UnknownRecord } from "@/lib/pocketbase";
-import { moment, text } from "@/lib/records";
-import { listSchools } from "@/lib/schools";
+import { AccessSwitch } from "@/components/accounts/access-actions";
+import { Cell, Empty, Input, Notice, PageHeader, Panel, Pill, Row, Table } from "@/components/ui";
+import { accessSchools, accessUsers, type AccessSchool, type AccessUser } from "@/lib/access/server";
+import { currentAdminAccount } from "@/lib/admin-session";
+import { licenceServerConfigured } from "@/lib/env";
 
 /**
- * Every account, with the actions an operator actually needs: stop one from
- * syncing, remove it (a reversible tombstone, exactly what the app does from
- * inside a school), or — only when nothing points at it any more — delete it
- * permanently.
- *
- * The list is per school because that is how a call arrives — "the bursar at
- * GS Kigarama cannot sign in" — and the guard the route applies (a school's last
- * active admin cannot be switched off or removed) only makes sense once the
- * school is named.
+ * Who may use the app: every school and account on the Kontaa server, the one
+ * the app signs in and syncs against. Pausing or deactivating here is what the
+ * app obeys.
  */
+
+function when(iso: string | null): string {
+  if (!iso) return "never";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kigali" });
+}
+
+function userState(user: AccessUser): { tone: "active" | "revoked" | "pending" | "neutral"; label: string } {
+  if (user.schoolDeactivated) return { tone: "pending", label: "school paused" };
+  if (user.deactivated) return { tone: "revoked", label: "deactivated" };
+  if (user.status !== "active" || !user.isActive) return { tone: "neutral", label: user.status || "inactive" };
+  return { tone: "active", label: "active" };
+}
+
+function chip(active: boolean): string {
+  return `rounded-full px-3 py-1 text-[13px] font-medium ring-1 transition-colors ${
+    active ? "bg-primary/15 text-primary ring-primary/30" : "text-ink-soft ring-line hover:bg-surface-alt hover:text-ink"
+  }`;
+}
+
 export default async function AccountsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ school?: string }>;
+  searchParams: Promise<{ school?: string; q?: string }>;
 }) {
-  const { school: wanted } = await searchParams;
-  const { pb } = await currentAdmin();
+  await currentAdminAccount();
+  const { school: wanted = "", q = "" } = await searchParams;
+  const enabled = licenceServerConfigured();
 
-  const [schools, metas, list] = await Promise.all([
-    listSchools(pb),
-    loadCollectionMetas(pb),
-    pb.collection("users").getList<UnknownRecord>(1, 300, {
-      filter: wanted ? pbFilter("school", wanted) : "",
-      sort: "created",
-    }),
-  ]);
-  const usersTombstone = metas.find((meta) => meta.name === "users")?.hasDeletedAt ?? false;
-
-  const names = new Map(schools.map((school) => [school.id, text(school, "name") || text(school, "code")]));
+  let schools: AccessSchool[] = [];
+  let users: AccessUser[] = [];
+  let error = "";
+  if (enabled) {
+    try {
+      [schools, users] = await Promise.all([
+        accessSchools(),
+        accessUsers({ school: wanted || undefined, q: q.trim() || undefined }),
+      ]);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "The Kontaa server could not be read.";
+    }
+  }
+  const paused = schools.filter((school) => school.deactivated).length;
+  const shownSchools = wanted ? schools.filter((school) => school.code === wanted) : schools;
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-[28px] font-bold leading-tight text-ink">Accounts</h1>
-        <p className="mt-1.5 max-w-3xl text-[14px] text-ink-soft">
-          The people who sign in to the app. These are not the panel&apos;s own
-          accounts, which live in PocketBase&apos;s superuser list and are never
-          touched from here.
-        </p>
-      </header>
+      <PageHeader
+        eyebrow="Schools"
+        title="Accounts & access"
+        description="Every school and person on the Kontaa server. Pause a whole school or deactivate one person: their app locks within two minutes of being online, stays locked offline, and syncing stops. Data is never deleted, and restoring is one click."
+      />
+      {!enabled ? (
+        <Notice tone="error">Set LICENCE_SERVER_URL to the Python backend to manage access.</Notice>
+      ) : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
 
-      <nav className="flex flex-wrap gap-2 text-[15px]">
-        <Link
-          href="/accounts"
-          className={`rounded-full px-3 py-1 text-[13px] font-medium ring-1 transition-colors ${wanted ? "text-ink-soft ring-line hover:bg-surface-alt" : "bg-primary/15 text-primary ring-primary/30"}`}
-        >
-          All schools
-        </Link>
-        {schools.map((school) => {
-          const active = wanted === school.id;
-          return (
-            <Link
-              key={school.id}
-              href={`/accounts?school=${encodeURIComponent(school.id)}`}
-              className={`rounded-full px-3 py-1 text-[13px] font-medium ring-1 transition-colors ${active ? "bg-primary/15 text-primary ring-primary/30" : "text-ink-soft ring-line hover:bg-surface-alt hover:text-ink"}`}
-            >
-              {text(school, "name") || text(school, "code") || school.id}
-            </Link>
-          );
-        })}
-      </nav>
+      {enabled && !error ? (
+        <>
+          <Panel
+            title={`${schools.length} school${schools.length === 1 ? "" : "s"}${paused ? ` · ${paused} paused` : ""}`}
+            description="Pausing a school locks every account on every one of its computers."
+          >
+            {shownSchools.length === 0 ? (
+              <Empty>No schools on the server yet. A school appears here once it signs up from the app.</Empty>
+            ) : (
+              <Table head={["School", "Accounts", "Last sign-in", "Access", ""]}>
+                {shownSchools.map((school) => (
+                  <Row key={school.code}>
+                    <Cell>
+                      <Link href={`/accounts?school=${encodeURIComponent(school.code)}`} className="block text-[14.5px] font-medium text-ink hover:text-primary">
+                        {school.name}
+                      </Link>
+                      <span className="block font-mono text-[12px] text-ink-faint">{school.code}</span>
+                    </Cell>
+                    <Cell className="text-[13px]">
+                      {school.activeUsers} active of {school.users}
+                    </Cell>
+                    <Cell className="text-[13px]">{when(school.lastLoginAt)}</Cell>
+                    <Cell>
+                      {school.deactivated ? (
+                        <span className="flex flex-col gap-0.5">
+                          <Pill tone="pending">paused</Pill>
+                          <span className="text-[11.5px] text-ink-faint">since {when(school.deactivatedAt)}</span>
+                        </span>
+                      ) : (
+                        <Pill tone="active">active</Pill>
+                      )}
+                    </Cell>
+                    <Cell>
+                      <AccessSwitch
+                        kind="school"
+                        target={school.code}
+                        label={school.name}
+                        confirmText={school.code}
+                        blocked={school.deactivated}
+                      />
+                    </Cell>
+                  </Row>
+                ))}
+              </Table>
+            )}
+          </Panel>
 
-      <Panel
-        title={`${list.items.length} account${list.items.length === 1 ? "" : "s"}`}
-        description="Disabling stops a person from syncing on their next call. Remove is a reversible tombstone the apps sync too; Delete permanently only runs once no requisition, approval or session still points at the account."
-      >
-        {list.items.length === 0 ? (
-          <Empty>
-            No accounts match this filter. A school signs its users in from the
-            app; this panel does not create them.
-          </Empty>
-        ) : (
-          <Table head={["Account", "School", "Role", "Status", "Last seen", ""]}>
-            {list.items.map((user) => {
-              const status = text(user, "status") || "active";
-              const gone = isRemoved(user);
-              return (
-                <Row key={user.id}>
-                  <Cell>
-                    <span className="block text-[15px]">
-                      {text(user, "full_name", "name", "username") || "—"}
-                    </span>
-                    <span className="block text-[13px] text-ink-faint">
-                      {text(user, "username") || text(user, "email")}
-                    </span>
-                  </Cell>
-                  <Cell className="text-[13px]">
-                    {names.get(text(user, "school")) || "—"}
-                  </Cell>
-                  <Cell className="text-[13px] uppercase tracking-wide">
-                    {text(user, "role") || "—"}
-                  </Cell>
-                  <Cell>
-                    {gone ? (
-                      <Pill tone={pillTone("expired")}>removed</Pill>
-                    ) : (
-                      <Pill tone={pillTone(status)}>{status}</Pill>
-                    )}
-                  </Cell>
-                  <Cell className="text-[13px]">
-                    {moment(user, "last_login_at") || "never"}
-                  </Cell>
-                  <Cell>
-                    <AccountActions
-                      id={user.id}
-                      name={text(user, "username") || text(user, "email") || user.id}
-                      status={status}
-                      role={text(user, "role")}
-                      removed={gone}
-                      tombstone={usersTombstone}
-                    />
-                  </Cell>
-                </Row>
-              );
-            })}
-          </Table>
-        )}
-      </Panel>
+          <Panel
+            title={`${users.length} account${users.length === 1 ? "" : "s"}${users.length >= 500 ? " (first 500)" : ""}`}
+            description="Deactivating locks only that person; everyone else at the school keeps working."
+          >
+            <form className="mb-4 flex flex-wrap items-center gap-2" action="/accounts">
+              {wanted ? <input type="hidden" name="school" value={wanted} /> : null}
+              <Input name="q" defaultValue={q} placeholder="Search name, email or username" className="max-w-[320px]" />
+              <button type="submit" className="min-h-[40px] rounded-[10px] bg-surface-alt px-4 text-[14px] font-semibold text-ink ring-1 ring-line hover:bg-surface-raised">
+                Search
+              </button>
+              {q || wanted ? (
+                <Link href="/accounts" className="text-[13px] text-ink-soft hover:text-ink">
+                  Clear
+                </Link>
+              ) : null}
+            </form>
+            <nav className="mb-4 flex flex-wrap gap-2">
+              <Link href={q ? `/accounts?q=${encodeURIComponent(q)}` : "/accounts"} className={chip(!wanted)}>
+                All schools
+              </Link>
+              {schools.map((school) => (
+                <Link
+                  key={school.code}
+                  href={`/accounts?school=${encodeURIComponent(school.code)}${q ? `&q=${encodeURIComponent(q)}` : ""}`}
+                  className={chip(wanted === school.code)}
+                >
+                  {school.name}
+                  {school.deactivated ? " · paused" : ""}
+                </Link>
+              ))}
+            </nav>
+            {users.length === 0 ? (
+              <Empty>No accounts match. People are added from inside the app by a school admin.</Empty>
+            ) : (
+              <Table head={["Account", "School", "Role", "Access", "Last sign-in", ""]}>
+                {users.map((user) => {
+                  const state = userState(user);
+                  return (
+                    <Row key={user.id}>
+                      <Cell>
+                        <span className="block text-[14.5px] text-ink">{user.fullName || user.username || "—"}</span>
+                        <span className="block text-[12.5px] text-ink-faint">{user.email || user.username}</span>
+                      </Cell>
+                      <Cell className="text-[13px]">{user.schoolName || "—"}</Cell>
+                      <Cell className="text-[12.5px] uppercase tracking-wide">{user.role.replace(/_/g, " ") || "—"}</Cell>
+                      <Cell>
+                        <Pill tone={state.tone}>{state.label}</Pill>
+                      </Cell>
+                      <Cell className="text-[13px]">{when(user.lastLoginAt)}</Cell>
+                      <Cell>
+                        <AccessSwitch
+                          kind="user"
+                          target={user.id}
+                          label={user.fullName || user.email || user.username}
+                          confirmText={user.email || user.username || user.id}
+                          school={user.school}
+                          blocked={user.deactivated}
+                        />
+                      </Cell>
+                    </Row>
+                  );
+                })}
+              </Table>
+            )}
+          </Panel>
+        </>
+      ) : null}
     </div>
   );
 }

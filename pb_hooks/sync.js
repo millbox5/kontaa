@@ -107,10 +107,28 @@ function isSuperuser(e) {
   return typeof e.hasSuperuserAuth === "function" && e.hasSuperuserAuth();
 }
 
+function hasBearerCredential(e) {
+  try {
+    const value = String(e.request.header.get("Authorization") || "").trim();
+    return /^Bearer\s+\S+/i.test(value);
+  } catch (_) {
+    return false;
+  }
+}
+
 function requireActiveUser(e) {
   if (isSuperuser(e)) return null;
   const auth = e.auth;
-  if (!auth) throw new UnauthorizedError("Sign in to sync.");
+  if (!auth) {
+    // No credentials at all is the normal "not signed in yet" state — the app
+    // starts its background sync before the user signs in. Returning null lets
+    // the route answer 400 so the client does not treat it as a rejected
+    // session and wipe a valid saved token. A Bearer header that PocketBase
+    // did not accept really is invalid/expired, so that still earns a 401 and
+    // the client can ask the user to sign in again.
+    if (hasBearerCredential(e)) throw new UnauthorizedError("Sign in to sync.");
+    return null;
+  }
   if (auth.getString("status") !== "active") {
     throw new ForbiddenError("This account is not active.");
   }
@@ -391,11 +409,21 @@ function pushItem(app, auth, payload, existing) {
       resolveRelation(app, "departments", payload.department_id, school),
     );
   }
-  record.set("code", text(payload.code, 64));
+  const code = text(payload.code, 64);
+  // These four catalogue items are sold by weight. Older app builds still
+  // push "piece", which silently reverted the unit after the first sync.
+  // Keep the server authoritative so Qty stays editable and the label stays
+  // clean, but only for these known codes; every other item is unchanged.
+  const kilogramCodes = ["ITM-0015", "ITM-0016", "ITM-0017", "ITM-0018"];
+  const isKilogramItem =
+    kilogramCodes.indexOf(code) >= 0 ||
+    !!(existing && kilogramCodes.indexOf(existing.getString("code")) >= 0);
+
+  record.set("code", code);
   record.set("name", text(payload.name, 191));
   record.set("description", text(payload.description, 500));
   record.set("barcode", text(payload.barcode, 64));
-  record.set("unit", text(payload.unit, 32) || "piece");
+  record.set("unit", isKilogramItem ? "kilogram" : (text(payload.unit, 32) || "piece"));
   record.set("reorder_level", Math.max(0, asInt(payload.reorder_level)));
   record.set("reorder_quantity", Math.max(0, asInt(payload.reorder_quantity)));
   record.set("unit_cost", Math.max(0, asFloat(payload.unit_cost)));
@@ -724,6 +752,55 @@ function recomputeRequisition(app, requisition) {
   }
 }
 
+function requisitionItemTotals(app, requisitionId, itemId) {
+  const lines = app.findRecordsByFilter(
+    "requisition_lines",
+    "requisition = {:r} && item = {:i} && deleted_at = ''",
+    "",
+    0,
+    0,
+    { r: requisitionId, i: itemId },
+  );
+  const movements = app.findRecordsByFilter(
+    "stock_movements",
+    "requisition = {:r} && item = {:i} && (type = 'issue' || type = 'transfer') && deleted_at = ''",
+    "",
+    0,
+    0,
+    { r: requisitionId, i: itemId },
+  );
+  return {
+    requested: lines.reduce((total, line) => total + asInt(line.get("quantity_requested")), 0),
+    approved: lines.reduce((total, line) => total + asInt(line.get("quantity_approved")), 0),
+    issued: lines.reduce((total, line) => total + asInt(line.get("quantity_issued")), 0),
+    movementIssued: movements.reduce((total, movement) => total + asInt(movement.get("quantity")), 0),
+  };
+}
+
+function fulfillRequisitionWhenIssued(app, requisition, auth) {
+  if (!requisition || requisition.getString("status") !== "approved") return;
+  const lines = app.findRecordsByFilter(
+    "requisition_lines",
+    "requisition = {:r} && deleted_at = ''",
+    "",
+    0,
+    0,
+    { r: requisition.id },
+  );
+  if (
+    lines.length &&
+    lines.every(
+      (line) => asInt(line.get("quantity_issued")) >= asInt(line.get("quantity_approved")),
+    )
+  ) {
+    requisition.set("status", "fulfilled");
+    requisition.set("fulfilled_at", requisition.getString("fulfilled_at") || nowText());
+    requisition.set("fulfilled_by", auth.id);
+    requisition.set("updated_at", nowText());
+    app.save(requisition);
+  }
+}
+
 function pushRequisitionLine(app, auth, payload, existing) {
   const school = auth.getString("school");
   const requisitionId = resolveRelation(app, "requisitions", payload.requisition_id, school);
@@ -752,11 +829,42 @@ function pushRequisitionLine(app, auth, payload, existing) {
       throw new ForbiddenError("You can only send your own requests.");
     }
   } else {
-    record.set("quantity_issued", asInt(payload.quantity_issued));
+    const issued = asInt(payload.quantity_issued);
+    const previousIssued = existing ? asInt(existing.get("quantity_issued")) : 0;
+    if (issued < previousIssued) {
+      throw new BadRequestError(
+        "Issued quantities cannot be reduced; record a stock reversal instead.",
+      );
+    }
+    if (issued > previousIssued) {
+      const bypass = hasPermission(auth, "requisitions.bypass");
+      if (
+        !bypass &&
+        (!parent || !["approved", "fulfilled"].includes(parent.getString("status")))
+      ) {
+        throw new ForbiddenError("Requisition items can only be issued after approval.");
+      }
+      const limit = bypass
+        ? asInt(payload.quantity_requested)
+        : existing
+          ? asInt(existing.get("quantity_approved"))
+          : 0;
+      if (issued > limit) {
+        throw new BadRequestError("The issued quantity exceeds the requisition limit.");
+      }
+      const totals = requisitionItemTotals(app, requisitionId, itemId);
+      if (totals.issued - previousIssued + issued > totals.movementIssued) {
+        throw new BadRequestError(
+          "The issued quantity does not match recorded stock movements.",
+        );
+      }
+    }
+    record.set("quantity_issued", issued);
   }
   record.set("note", text(payload.note, 500));
   saveRecord(app, record);
   if (chained) recomputeRequisition(app, parent);
+  fulfillRequisitionWhenIssued(app, parent, auth);
   return record;
 }
 
@@ -914,20 +1022,56 @@ function pushMovement(app, auth, payload, existing) {
   const storeId = resolveRelation(app, "stores", payload.store_id, school);
   if (!itemId) throw new BadRequestError("The item has not reached the server yet.");
   if (!storeId) throw new BadRequestError("The store has not reached the server yet.");
+  const movementType = text(payload.type, 32) || "adjustment";
+  const requestedRequisition = text(payload.requisition_id, 64);
+  const requisitionId = resolveRelation(app, "requisitions", requestedRequisition, school);
+  const quantity = asInt(payload.quantity);
+  if (
+    ["issue", "transfer"].includes(movementType) &&
+    requestedRequisition &&
+    !requisitionId
+  ) {
+    throw new BadRequestError("The requisition has not reached the server yet.");
+  }
+  if (["issue", "transfer"].includes(movementType) && requisitionId) {
+    const parent = findById(app, "requisitions", requisitionId);
+    const bypass = hasPermission(auth, "requisitions.bypass");
+    if (!parent) throw new BadRequestError("The requisition has not reached the server yet.");
+    if (
+      !bypass &&
+      !["approved", "fulfilled"].includes(parent.getString("status"))
+    ) {
+      throw new ForbiddenError("Requisition items can only be issued after approval.");
+    }
+    const totals = requisitionItemTotals(app, requisitionId, itemId);
+    let previouslyMoved = totals.movementIssued;
+    if (
+      existing &&
+      existing.getString("requisition") === requisitionId &&
+      existing.getString("item") === itemId &&
+      ["issue", "transfer"].includes(existing.getString("type"))
+    ) {
+      previouslyMoved -= asInt(existing.get("quantity"));
+    }
+    const limit = bypass ? totals.requested : totals.approved;
+    if (quantity <= 0 || previouslyMoved + quantity > limit) {
+      throw new BadRequestError("The movement exceeds the requisition quantity limit.");
+    }
+  }
 
   const record = existing || new Record(app.findCollectionByNameOrId("stock_movements"));
   applySchool(record, school);
   applyCommon(record, payload);
   record.set("item", itemId);
   record.set("store", storeId);
-  record.set("type", text(payload.type, 32) || "adjustment");
-  record.set("quantity", asInt(payload.quantity));
+  record.set("type", movementType);
+  record.set("quantity", quantity);
   record.set("unit_cost", asFloat(payload.unit_cost));
   record.set("occurred_at", dateText(payload.occurred_at) || nowText());
   record.set("reference", text(payload.reference, 96));
   record.set("lot_number", text(payload.lot_number, 96));
   record.set("supplier", resolveRelation(app, "suppliers", payload.supplier_id, school));
-  record.set("requisition", resolveRelation(app, "requisitions", payload.requisition_id, school));
+  record.set("requisition", requisitionId);
   record.set(
     "destination_store",
     resolveRelation(app, "stores", payload.destination_store_id, school),
@@ -1100,7 +1244,15 @@ function pullItem(app, record, schema, auth) {
     category_id: localIdOf(app, "categories", record.getString("category")),
     description: record.getString("description"),
     barcode: record.getString("barcode"),
-    supplier_id: localIdOf(app, "suppliers", record.getString("supplier")),
+    // Normal staff never get a suppliers table on their device, so leaving a
+    // supplier reference here makes the client's foreign key reject the whole
+    // item. Emit NULL for staff (not "" — SQLite treats "" as a non-NULL FK
+    // value) so every item always inserts and is visible to them.
+    supplier_id: isStaff(auth) ? null : localIdOf(app, "suppliers", record.getString("supplier")),
+    // Keep the real unit for everyone. The requisition quantity field is
+    // controlled by the role/permission bundle, not by the item unit, so
+    // normal staff get the single correct label (e.g. Kilogram) and can still
+    // edit the quantity now that their role record is delivered to devices.
     unit: record.getString("unit"),
     reorder_level: asInt(record.get("reorder_level")),
     reorder_quantity: asInt(record.get("reorder_quantity")),

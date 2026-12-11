@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../local_database.dart';
+import '../../../services/notifications/windows_notifications.dart';
 
 /// One in-app notification.
 class AppNotification {
@@ -56,9 +59,11 @@ class AppNotification {
 /// data it holds, so a notification id is derived from the event (for example
 /// `ready:<requisition>`) and the same event never notifies twice.
 class NotificationDao {
-  NotificationDao(this.db);
+  NotificationDao(this.db, {WindowsNotifications? nativeNotifications})
+    : _nativeNotifications = nativeNotifications ?? WindowsNotifications();
 
   final LocalDatabase db;
+  final WindowsNotifications _nativeNotifications;
 
   /// Adds a notification unless one with the same id already exists.
   Future<bool> addOnce({
@@ -83,6 +88,9 @@ class NotificationDao {
       'entity_id': entityId,
       'created_at': DateTime.now().toUtc().toIso8601String(),
     }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    if (inserted > 0) {
+      unawaited(_nativeNotifications.show(id: id, title: title, body: body));
+    }
     return inserted > 0;
   }
 

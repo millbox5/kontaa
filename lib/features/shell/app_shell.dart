@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:kontaa/features/content/announcement_banner.dart';
+import 'package:kontaa/features/content/feedback_prompt.dart';
+import 'package:kontaa/features/access/access_locked_screen.dart';
+import 'package:kontaa/features/access/access_providers.dart';
 import 'package:kontaa/features/settings/signature_section.dart';
 import 'package:kontaa/features/update/update_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +23,7 @@ import 'package:kontaa/features/auth/sign_in_screen.dart';
 import 'package:kontaa/features/common/app_background.dart';
 import 'package:kontaa/features/common/pattern_top_bar.dart';
 import 'package:kontaa/features/dashboard/dashboard_screen.dart';
+import 'package:kontaa/features/documents/document_templates_screen.dart';
 import 'package:kontaa/features/files/files_screen.dart';
 import 'package:kontaa/features/inventory/inventory_screen.dart';
 import 'package:kontaa/features/licence/licence_screen.dart';
@@ -34,6 +39,7 @@ import 'package:kontaa/features/users/users_screen.dart';
 import 'package:kontaa/features/shell/providers/shell_providers.dart';
 import 'package:kontaa/services/licence/licence_providers.dart';
 import 'package:kontaa/domain/enums.dart';
+import 'package:kontaa/services/auth/auth_tokens.dart';
 
 /// Root widget: splash while the app initializes, then the app shell or an
 /// error screen if initialization fails.
@@ -48,24 +54,40 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
+class _AppShellState extends ConsumerState<AppShell>
+    with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   bool _booting = true;
+  bool _isForeground = true;
+  bool _presenceInFlight = false;
   String? _startupError;
   String? _fatalError;
   Timer? _licenceTimer;
+  Timer? _presenceTimer;
   UpdateScheduler? _updates;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _isForeground =
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden;
     _boot();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
+    if (_isForeground) unawaited(_presenceHeartbeat());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _licenceTimer?.cancel();
+    _presenceTimer?.cancel();
     _updates?.stop();
     super.dispose();
   }
@@ -126,6 +148,11 @@ class _AppShellState extends ConsumerState<AppShell> {
         const Duration(seconds: AppConstants.licenceHeartbeatCheckSeconds),
         (_) => _heartbeat(),
       );
+      _presenceTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => unawaited(_presenceHeartbeat()),
+      );
+      unawaited(_presenceHeartbeat());
       ref.read(syncCoordinatorProvider);
       // Realtime only speaks when a cloud session exists; start() checks that
       // itself and stays silent otherwise. The periodic sync is unaffected.
@@ -148,6 +175,38 @@ class _AppShellState extends ConsumerState<AppShell> {
               setState(() => _startupError = e.toString());
             }),
       );
+    }
+  }
+
+  Future<void> _presenceHeartbeat() async {
+    if (!_isForeground ||
+        _booting ||
+        _fatalError != null ||
+        _presenceInFlight) {
+      return;
+    }
+    _presenceInFlight = true;
+    try {
+      final data = await ref.read(appDataProvider.future);
+      final token = await data.school.setting(AuthStorageKeys.token);
+      final sessionId = await data.school.setting(AuthStorageKeys.sessionId);
+      if (token == null ||
+          token.isEmpty ||
+          sessionId == null ||
+          sessionId.isEmpty) {
+        return;
+      }
+      final client = DioClient(
+        config: ref.read(appConfigProvider),
+        timeout: const Duration(seconds: 8),
+        tokenProvider: () async => token,
+        headersProvider: () async => {'X-Kontaa-Session': sessionId},
+      );
+      await client.postJson('/api/v1/session/presence', const {});
+    } on Object catch (error, stack) {
+      AppLogger.debug('Presence heartbeat skipped: $error', stackTrace: stack);
+    } finally {
+      _presenceInFlight = false;
     }
   }
 
@@ -239,6 +298,16 @@ class _AppShellState extends ConsumerState<AppShell> {
     final sync = ref.watch(syncHealthProvider);
     final school = ref.watch(schoolProvider);
     final config = ref.watch(appConfigProvider);
+    // An operator paused the school or deactivated this person: nothing but
+    // the lock screen until the server says otherwise.
+    final block = session.isSignedIn
+        ? ref
+              .watch(accessGuardProvider)
+              .blockFor(
+                email: session.user?.email ?? '',
+                userId: session.user?.id ?? '',
+              )
+        : null;
 
     // A destination the current role cannot open falls back to the dashboard,
     // so signing out and back in as someone else never strands the sidebar.
@@ -271,9 +340,15 @@ class _AppShellState extends ConsumerState<AppShell> {
                 _LicenceBanner(session: session),
               if (_startupError != null)
                 _StartupBanner(message: _startupError!, onRetry: _retry),
-              if (session.isSignedIn) const UpdateBanner(),
+              if (session.isSignedIn && block == null) const UpdateBanner(),
+              if (session.isSignedIn && block == null)
+                const AnnouncementBanner(),
+              if (session.isSignedIn && block == null)
+                const FeedbackPromptHost(),
               Expanded(
-                child: session.isSignedIn
+                child: block != null
+                    ? AccessLockedScreen(block: block)
+                    : session.isSignedIn
                     ? _destinationBody(destination)
                     : const _AuthGate(),
               ),
@@ -297,6 +372,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         ShellDestination.movements => const MovementsScreen(),
         ShellDestination.suppliers => const SuppliersScreen(),
         ShellDestination.requisitions => const RequisitionsScreen(),
+        ShellDestination.documentTemplates => const DocumentTemplatesScreen(),
         ShellDestination.reports => const ReportsScreen(),
         ShellDestination.files => const FilesScreen(),
         ShellDestination.users => const UsersScreen(),

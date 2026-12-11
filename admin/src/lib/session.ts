@@ -1,15 +1,15 @@
 /**
- * The panel's own session: a PocketBase superuser token sealed in an
+ * The panel's own session: a short-lived Python Admin API token sealed in an
  * httpOnly, sameSite=lax cookie that the browser can never read.
  *
  * ## Why seal it rather than store the token directly
  *
- * A superuser token is a bearer credential for every collection on the server,
+ * An Admin token is a bearer credential for the permissions granted to its user,
  * including `_superusers` itself. Handing one to the browser in any readable
  * form would make a single XSS a full takeover, so it is encrypted with
  * AES-256-GCM under `ADMIN_SESSION_SECRET` and only ever decrypted on the
  * server. The cookie is opaque, authenticated, and expires on its own schedule
- * independently of the PocketBase token inside it.
+ * independently of the backend token inside it.
  *
  * ## CSRF
  *
@@ -41,7 +41,7 @@ export { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE };
 export const SESSION_TTL_SECONDS = 8 * 60 * 60;
 
 export interface SessionContents {
-  /** The PocketBase superuser token. Never leaves the server. */
+  /** The Python backend Admin token. Never leaves the server. */
   token: string;
   email: string;
   /** Unix seconds after which this cookie is worthless. */
@@ -109,7 +109,7 @@ export function openSession(sealed: string | undefined): SessionContents | null 
   }
 }
 
-/** Builds a fresh session for a signed-in superuser. */
+/** Builds a fresh session after the backend has verified password and 2FA. */
 export function newSession(token: string, email: string): SessionContents {
   return {
     token,

@@ -39,6 +39,15 @@ devices, suspension, extension and revocation. They require
 them. See `LICENSE.md` for the activation model and `backend/.env.example` for
 signing keys, code pepper and heartbeat policy.
 
+## Requisition fulfillment
+
+The server accepts linked issue/transfer movements and issued-quantity updates
+only after a requisition is approved, unless the signed-in user has
+`requisitions.bypass`. Issued quantities must match recorded movements and stay
+within the approved amount. The client syncs approvals before movements and
+issued line updates after movements, so processing starts only when the full
+approval chain is complete.
+
 ### Activation switch (PocketBase, 1.7+)
 
 The app no longer asks a school to type a key. It signs in, then calls
@@ -83,6 +92,55 @@ must additionally have **Actions: write** on the repository. Set
 `GITHUB_PLAY_WORKFLOW` / `GITHUB_PLAY_REF` only to use a different workflow or
 branch.
 
+To connect a Play Console account without creating a service-account key,
+configure `GOOGLE_PLAY_OAUTH_CLIENT_ID`, `GOOGLE_PLAY_OAUTH_CLIENT_SECRET`,
+`GOOGLE_PLAY_OAUTH_REDIRECT_URI`, `GOOGLE_PLAY_OAUTH_RETURN_URL`, and a random
+`GOOGLE_PLAY_OAUTH_STATE_SECRET` (at least 32 bytes). Register the exact
+redirect URI in the Google Cloud OAuth web client. The callback is
+`https://<API-host>/api/v1/admin/play/oauth/callback`; the return URL is the
+admin panel's `/play` page. The Google account must have release access to this
+app in Play Console, and the Android Publisher API must be enabled in the
+associated Google Cloud project. The GitHub token also needs **Secrets: read**
+to display credential status and **Secrets: write** to save the refresh token
+and signing credentials. The refresh token is exchanged server-side and stored
+only as the encrypted `GOOGLE_PLAY_OAUTH_JSON` Actions secret. The Play workflow
+uses it to refresh short-lived API tokens; the signing keystore remains a
+separate Actions secret. A pre-existing
+`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret remains supported.
+
+### Google Drive system backups
+
+The admin panel's **Backups → Google Drive system backup** connects the
+operator's Google account with the `drive.file` scope. Configure a Google Cloud
+OAuth web client, enable the Google Drive API, and set
+`GOOGLE_DRIVE_OAUTH_CLIENT_ID`, `GOOGLE_DRIVE_OAUTH_CLIENT_SECRET`,
+`GOOGLE_DRIVE_OAUTH_REDIRECT_URI`,
+`GOOGLE_DRIVE_OAUTH_RETURN_URL`, and a random
+`GOOGLE_DRIVE_OAUTH_STATE_SECRET` (at least 32 bytes). Register the exact
+callback URL `https://<API-host>/api/v1/admin/google-drive/oauth/callback`.
+`GOOGLE_DRIVE_BACKUP_ENCRYPTION_KEY` must be a Fernet URL-safe 32-byte key;
+generate one with:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Keep that key in the deployment secret store and a separate secure recovery
+location. It is not stored in the database or Drive; losing it makes encrypted
+backups unrecoverable. OAuth refresh tokens are encrypted with the same key
+before they are persisted in MySQL.
+
+Each Drive restore point includes a consistent Python backend MySQL snapshot,
+`/data` (including content, fleet snapshots and licence registry), and the
+`/releases` volume. PocketBase access is not required. The archive is encrypted
+with AES-256-GCM before upload. Daily automatic backups run at 02:00 UTC when
+enabled in the admin panel, and the selected retention period prunes old system
+archives. Full restore replaces MySQL rows and backend files; the panel
+requires the exact archive filename and saves a pre-restore safety copy first.
+Older version-1 archives remain readable, but their PocketBase data is not
+restored. Pause school writes before restoring. This is a whole-system
+operation, not a single-school restore.
+
 By hand, copy a build into the releases volume with this exact name:
 
 | Platform | File |
@@ -93,6 +151,74 @@ By hand, copy a build into the releases volume with this exact name:
 
 `<version>` is the release, e.g. `1.5.0`. Only a version higher than the
 installed one is offered.
+
+## IT rollout CLI
+
+The admin panel's **IT rollout** page hands a school's IT person one line to
+paste into a terminal. It works in cmd.exe, PowerShell and Windows Terminal on
+Windows 7 and later (PowerShell 2.0 is enough), and in any Linux shell:
+
+```text
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=3072;iex ((New-Object Net.WebClient).DownloadString('https://api.kontaa.kaascan.com/k/<code>.ps1'))"
+curl -fsSL https://api.kontaa.kaascan.com/k/<code> | bash          # add sudo for every user
+```
+
+On each computer the script, after showing the green KONTAA banner:
+
+1. finds the installed app (a running copy, shortcuts or launchers, the usual
+   folders) and every local database (`%APPDATA%\com.kontaa.app\Kontaa`,
+   `~/.local/share/com.kontaa.app`), for every user when run as administrator;
+2. closes Kontaa after a 10-second warning, so nothing is written mid-copy;
+3. backs the data up on the computer (`%ProgramData%\Kontaa\backups` or
+   `%LOCALAPPDATA%\Kontaa\backups`, `/var/backups/kontaa` or
+   `~/.local/share/kontaa-backups`; the last five are kept). If this fails,
+   nothing else happens;
+4. uploads each database, gzip'd. The server checks it, stores it under
+   `FLEET_DIR/snapshots` as a server-side backup, and replays every row still
+   in its `sync_queue` (rows the cloud never accepted) through the sync engine
+   as the school's administrator. Replay is idempotent, so the app pushing the
+   same outbox later duplicates nothing. A command scoped to a school only
+   replays that school's databases;
+5. downloads the newest published build (see **App updates**), checks its
+   SHA-256, and swaps the app folder, keeping `<folder>.previous` and rolling
+   back on failure;
+6. ensures a desktop shortcut and a quick-launch entry exist (Windows desktop
+   and Start menu; Linux desktop and applications menu), including when Kontaa
+   was already installed and needed no update;
+7. reopens Kontaa if it was open. `--no-launch` only skips reopening the app;
+   shortcuts are still ensured.
+
+Every step is posted to the server and shown live in the panel. Commands
+expire (or never, if chosen) and can be switched off. Routes live in
+`app/api/fleet.py`; the scripts are `app/fleet/scripts/kontaa.{sh,ps1}`.
+Storage is a SQLite file in `FLEET_DIR` (`/data/fleet` in Docker), so the
+rollout keeps reporting even while MySQL is being repaired. The pasted commands
+use `PUBLIC_BASE_URL` (or the address the panel reached the server on).
+
+## App content (dashboard illustration and announcements)
+
+The admin panel's **App content** page publishes two things the app shows:
+
+- **Dashboard illustration.** A PNG, JPEG, WebP, GIF or SVG (up to
+  `CONTENT_IMAGE_MAX_BYTES`, 8 MB by default) shown beside the greeting on the
+  dashboard. SVGs with scripts, `javascript:` links or `foreignObject` are
+  refused. It is served at `/api/v1/app/illustration?v=<sha>`, so apps cache it
+  until it changes. Hidden or removed, apps fall back to the built-in drawing.
+- **Announcements.** The bar at the top of every screen: a kind (information,
+  update, warning, good news), text in up to 12 languages (each computer shows
+  the closest match to its own language, then the default), an optional link,
+  one school or all, an optional start and end, and whether it can be closed.
+
+Apps read `GET /api/v1/app/content?school=<code>` at start and every
+minute. Feedback prompts are checked separately at
+`GET /api/v1/app/feedback?school=<code>` every 8 seconds, so a new prompt
+appears promptly without polling illustrations and announcements that often.
+The feedback screen can target an individual active account; the app sends a
+foreground presence heartbeat every 20 seconds, and the admin panel marks that
+person active for 45 seconds after the last heartbeat.
+Admin routes are under `/api/v1/admin/content` (`app/api/app_content.py`).
+Storage is a SQLite file and the image in `CONTENT_DIR` (`/data/content` in
+Docker).
 
 ## Licence payments (InTouchPay)
 

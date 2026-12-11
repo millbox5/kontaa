@@ -7,13 +7,18 @@ import {
   Layers,
   LayoutGrid,
   LifeBuoy,
+  Megaphone,
+  MessageSquareHeart,
   Menu,
   MonitorSmartphone,
+  PanelsTopLeft,
   Rocket,
   School,
   Sparkles,
   Store,
+  Smartphone,
   Table2,
+  Terminal,
   Trash2,
   Users,
   X,
@@ -25,6 +30,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useIssueCount } from "./issues/use-issue-count";
+import { AdminBackground } from "./admin-background";
 import { applyMode, readMode } from "./theme";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -35,10 +41,15 @@ export type NavIcon =
   | "plans"
   | "payments"
   | "releases"
+  | "rollout"
+  | "android"
+  | "content"
+  | "feedback"
   | "play"
   | "schools"
   | "accounts"
   | "devices"
+  | "office"
   | "records"
   | "backups"
   | "danger";
@@ -50,10 +61,15 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   plans: Layers,
   payments: CreditCard,
   releases: Rocket,
+  rollout: Terminal,
+  android: Smartphone,
+  content: Megaphone,
+  feedback: MessageSquareHeart,
   play: Store,
   schools: School,
   accounts: Users,
   devices: MonitorSmartphone,
+  office: PanelsTopLeft,
   records: Table2,
   backups: DatabaseBackup,
   danger: Trash2,
@@ -264,8 +280,9 @@ export function PanelShell({
           </div>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-hidden">
-          <div className="h-full overflow-y-auto">
+        <main className="relative min-h-0 flex-1 overflow-hidden">
+          <AdminBackground />
+          <div className="relative z-10 h-full overflow-y-auto">
             <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-8 lg:py-8">{children}</div>
           </div>
         </main>
